@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DEEPER — sound check</title>
+<style>
+  body{margin:0;min-height:100vh;background:#140c04;color:#f3e3b8;font-family:'Segoe UI',system-ui,sans-serif;display:flex;justify-content:center}
+  main{width:min(92vw,460px);padding:22px 0 40px}
+  h1{font-family:'Arial Black',sans-serif;letter-spacing:.25em;color:#ffd75a;font-size:1.5rem;margin:0 0 4px}
+  p{color:#cbb98a;font-size:.9rem;line-height:1.45;margin:6px 0 16px}
+  h2{font-size:.78rem;letter-spacing:.18em;color:#e2b24a;margin:22px 0 8px}
+  button{display:block;width:100%;margin:8px 0;padding:15px 16px;border-radius:14px;border:2px solid #6a4708;cursor:pointer;text-align:left;
+    font-family:'Arial Black',sans-serif;font-size:1rem;color:#2a1802;background:linear-gradient(180deg,#ffe066,#f4b52c 55%,#c47f12)}
+  button small{display:block;font-family:'Segoe UI',sans-serif;font-weight:700;font-size:.74rem;color:#4a2e06;margin-top:2px}
+  button.red{background:linear-gradient(180deg,#ff9a7a,#e0562c 55%,#a8340f);border-color:#5a1505;color:#2a0a02}
+  button.red small{color:#4a1206}
+  button.plain{background:#2a1c0a;color:#f3e3b8;border-color:#7a5a1d}
+  button.plain small{color:#cbb98a}
+  button:active{transform:translateY(2px)}
+  #state{font-size:.8rem;color:#9be07a;min-height:1.2em}
+</style>
+</head>
+<body>
+<main>
+  <h1>DEEPER</h1>
+  <p>Sound check. Tap a button to hear that sound exactly as the game plays it. Turn your volume up; on an iPhone, switch off silent mode.</p>
+  <div id="state"></div>
+
+  <h2>THE VAULT FALLS</h2>
+  <button class="red" data-s="collapse">Collapse<small>the full rockfall, about 4 seconds</small></button>
+
+  <h2>WINS (COINS POURING), ONE PER GAME MODE</h2>
+  <button data-s="w1">Win on EASY<small>about 2 seconds of coins</small></button>
+  <button data-s="w2">Win on MEDIUM<small>about 3.5 seconds</small></button>
+  <button data-s="w3">Win on HARD<small>about 5 seconds, two streams</small></button>
+  <button data-s="w4">Win on HARDCORE<small>about 6.5 seconds, two streams</small></button>
+
+  <h2>FOR COMPARISON</h2>
+  <button class="plain" data-s="steps">Footsteps<small>boots running on stone, as on the run to the next room</small></button>
+  <button class="plain" data-s="even">Cash-out at the stake<small>no win, so no coins: one plain tone</small></button>
+  <button class="plain" data-s="music">Music on / off<small>so you can hear the effects alone</small></button>
+</main>
+<script src="audio.js?v=12011400"></script>
+<script>
+let musicOff = false;
+const say = t => document.getElementById('state').textContent = t;
+document.querySelectorAll('button').forEach(b => b.onclick = () => {
+  AUDIO.unlock();
+  const s = b.dataset.s;
+  // give the engine a moment on the very first tap, while the sound files finish loading
+  const go = () => {
+    if (s === 'collapse') { AUDIO.setRound(true); AUDIO.collapse(1.75); setTimeout(() => AUDIO.setRound(false), 6200); }
+    else if (s === 'w1') AUDIO.escape(15, 10, .95, 0);
+    else if (s === 'w2') AUDIO.escape(15, 10, .95, 1);
+    else if (s === 'w3') AUDIO.escape(15, 10, .95, 2);
+    else if (s === 'w4') AUDIO.escape(15, 10, .95, 3);
+    else if (s === 'steps') AUDIO.run(1.25);
+    else if (s === 'even') AUDIO.escape(10, 10, .95);
+    else if (s === 'music') { musicOff = !musicOff; AUDIO._music(!musicOff); say(musicOff ? 'Music off' : 'Music on'); return; }
+    say('Playing: ' + b.firstChild.textContent.trim());
+  };
+  const st = AUDIO._stats();
+  if (st.loaded < st.wanted) { say('Loading sounds…'); setTimeout(go, 900); } else go();
+});
+</script>
+</body>
+</html>

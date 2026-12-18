@@ -1,0 +1,1216 @@
+// DEEPER — real-time 3D scene (three.js).
+// A torch-lit tomb corridor made of repeating rooms, and an animated 3D explorer who really runs
+// from room to room. play.html drives it through window.SCENE3D; if this file or WebGL fails to
+// load, play.html silently keeps its 2D picture scene.
+//
+// Everything in the tomb is built in code (no model files): five room dressings that rotate as he
+// goes deeper, dust in the torchlight, embers, a shadow-casting key light, and the two big
+// moments — the collapse and the escape.
+//
+// Character: body, outfit and animations from Quaternius' Universal Base Characters, Modular Character
+// Outfits and Universal Animation Library — all CC0 (licences in art/3d/explorer/), with our own hat and pack.
+import * as THREE from 'three';
+import { GLTFLoader } from './vendor/three/loaders/GLTFLoader.js';
+
+const ROOM = 14;            // length of one room (world units); the explorer is ~2.2 tall
+const HALF_W = 3.6;         // corridor half-width
+const HEIGHT = 6.2;
+const STAND = 5.0;          // how far inside a room he stops
+const SEGMENTS = 5;
+const KITS = 5;             // room dressings
+const HERO_SCALE = 1.28;    // the explorer model is 1.8 tall; the tomb is built for a 2.3 hero
+
+const canvas = document.getElementById('scene3d');
+const frame = document.getElementById('frame');
+let renderer, scene, camera, clock, mixer, hero, heroRoot, actions = {}, current = '';
+let room = 0, heroZ = -STAND, camZ = 0, runTween = null, facing = Math.PI, facingT = Math.PI;
+let simNow = 0, died = false, carry = null, carryW = 1, trickle = 2;
+let torchObj = null, torchHome = null, torchFall = null, loot = null, lootHand = null, fled = 0, coinT = 0;
+const LIE = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, .7, Math.PI / 2 - .06));   // a torch lying on the floor
+const Q = new THREE.Quaternion();
+let shake = 0, heat = 0, collapsed = false, cheering = false, eventT = 0, nextRumble = 6, stepT = 0;
+let key, keyTarget, winLight, farGlow, eyeMat, motes, embers, grit, mats, tex = {};
+const segs = [], rocks = [], coins = [], flames = [], glints = [], clouds = [];
+const cam = { x: 0, lx: 0, y: 3.1, z: 6.2, ly: 1.0, lz: -3.5, fov: 50 }, camT = { ...cam };
+const CAM_HOME = { x: 0, lx: 0, y: 3.1, z: 6.2, ly: 1.0, lz: -3.5, fov: 50 };
+const V = new THREE.Vector3(), C1 = new THREE.Color(), C2 = new THREE.Color();
+const rnd = (a, b) => a + Math.random() * (b - a);
+
+// ---------- procedural textures ----------
+function stoneTexture(kind) {
+  const c = document.createElement('canvas'); c.width = c.height = 512;
+  const g = c.getContext('2d');
+  g.fillStyle = kind === 'floor' ? '#1c150c' : '#22190e'; g.fillRect(0, 0, 512, 512);
+  const rows = kind === 'floor' ? 6 : 5, bh = 512 / rows;
+  for (let r = 0; r < rows; r++) {
+    const cols = kind === 'floor' ? 4 : 3, bw = 512 / cols, off = (r % 2) * bw / 2;
+    for (let i = -1; i <= cols; i++) {
+      const x = i * bw + off, y = r * bh, v = rnd(-16, 16);
+      const base = kind === 'floor' ? [96, 78, 54] : [124, 100, 66];
+      g.fillStyle = `rgb(${base[0] + v},${base[1] + v},${base[2] + v * .7})`;
+      g.fillRect(x + 4, y + 4, bw - 8, bh - 8);
+      // worn edges + speckle
+      const grd = g.createLinearGradient(x, y, x, y + bh);
+      grd.addColorStop(0, 'rgba(255,230,180,.12)'); grd.addColorStop(1, 'rgba(0,0,0,.30)');
+      g.fillStyle = grd; g.fillRect(x + 4, y + 4, bw - 8, bh - 8);
+      for (let k = 0; k < 46; k++) { g.fillStyle = `rgba(0,0,0,${rnd(.04, .18)})`; g.fillRect(x + rnd(5, bw - 9), y + rnd(5, bh - 9), rnd(1, 5), rnd(1, 4)); }
+      // a crack now and then
+      if (Math.random() < .3) {
+        g.strokeStyle = 'rgba(20,12,4,.6)'; g.lineWidth = 1.6; g.beginPath();
+        let cx = x + rnd(10, bw - 10), cy = y + 5; g.moveTo(cx, cy);
+        while (cy < y + bh - 8) { cx += rnd(-12, 12); cy += rnd(8, 18); g.lineTo(cx, cy); }
+        g.stroke();
+      }
+      // carved glyphs on some wall blocks
+      if (kind === 'wall' && Math.random() < .3) {
+        g.strokeStyle = 'rgba(30,18,6,.7)'; g.lineWidth = 3; g.lineCap = 'round';
+        g.save(); g.translate(x + bw / 2, y + bh / 2); g.scale(.5, .5); g.translate(-(x + bw / 2), -(y + bh / 2));
+        for (let k = 0; k < 5; k++) {
+          const gx = x + 20 + k * (bw - 40) / 5, gy = y + bh / 2;
+          g.beginPath();
+          const t = Math.floor(rnd(0, 4));
+          if (t === 0) { g.arc(gx + 10, gy, 11, 0, Math.PI * 2); g.moveTo(gx + 10, gy + 11); g.lineTo(gx + 10, gy + 30); }
+          else if (t === 1) { g.moveTo(gx, gy - 22); g.lineTo(gx + 20, gy - 22); g.lineTo(gx + 10, gy + 4); g.closePath(); g.moveTo(gx + 10, gy + 4); g.lineTo(gx + 10, gy + 28); }
+          else if (t === 2) { g.moveTo(gx, gy - 20); g.lineTo(gx, gy + 26); g.moveTo(gx + 12, gy - 20); g.lineTo(gx + 12, gy + 26); g.moveTo(gx - 4, gy); g.lineTo(gx + 18, gy); }
+          else { g.moveTo(gx, gy + 20); g.quadraticCurveTo(gx + 10, gy - 34, gx + 22, gy + 20); g.moveTo(gx + 4, gy + 6); g.lineTo(gx + 18, gy + 6); }
+          g.stroke();
+        }
+        g.restore();
+      }
+    }
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+  return t;
+}
+function radialTexture(stops, size = 128, cy = .5) {
+  const c = document.createElement('canvas'); c.width = c.height = size; const g = c.getContext('2d');
+  const r = g.createRadialGradient(size / 2, size * cy, 1, size / 2, size / 2, size / 2 - 2);
+  for (const [o, col] of stops) r.addColorStop(o, col);
+  g.fillStyle = r; g.fillRect(0, 0, size, size);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+}
+function glintTexture() {
+  const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d');
+  g.translate(32, 32);
+  for (const [a, len] of [[0, 30], [Math.PI / 2, 30], [Math.PI / 4, 12], [-Math.PI / 4, 12]]) {
+    g.save(); g.rotate(a);
+    const gr = g.createLinearGradient(-len, 0, len, 0);
+    gr.addColorStop(0, 'rgba(255,230,150,0)'); gr.addColorStop(.5, 'rgba(255,250,225,1)'); gr.addColorStop(1, 'rgba(255,230,150,0)');
+    g.fillStyle = gr; g.fillRect(-len, -1.3, len * 2, 2.6); g.restore();
+  }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+}
+function shaftTexture() {
+  const c = document.createElement('canvas'); c.width = 8; c.height = 128; const g = c.getContext('2d');
+  const r = g.createLinearGradient(0, 0, 0, 128);
+  r.addColorStop(0, 'rgba(255,255,255,.9)'); r.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = r; g.fillRect(0, 0, 8, 128);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+}
+
+// ---------- painted tomb walls (our own design, drawn in code) ----------
+// Laid out the way real painted tombs are: a dark dado at the foot, one tall register of striding
+// figures, columns of picture-writing and big emblems on cream plaster, and a spear-top frieze above.
+const PAL = { plaster: '#dcc48e', red: '#a8401e', teal: '#2f8f8a', blue: '#27508c', gold: '#e0a82e', ink: '#1e1a14', white: '#f1e8cf', green: '#5d8a3a', skin: '#9a4a26' };
+function poly(g, pts, fill) { g.beginPath(); pts.forEach((p, i) => i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1])); g.closePath(); g.fillStyle = fill; g.fill(); }
+function disc(g, x, y, r, fill) { g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fillStyle = fill; g.fill(); }
+// one small sign of picture-writing, in a box of size s centred on (x, y)
+function glyph(g, x, y, s, col) {
+  g.save(); g.translate(x, y); g.scale(s / 20, s / 20); g.fillStyle = g.strokeStyle = col; g.lineWidth = 2.4; g.lineCap = 'round'; g.lineJoin = 'round';
+  const t = (Math.random() * 10) | 0; g.beginPath();
+  if (t === 0) { g.ellipse(0, -4, 3.5, 5, 0, 0, 7); g.moveTo(0, 1); g.lineTo(0, 10); g.moveTo(-6, 3); g.lineTo(6, 3); g.stroke(); }                 // ankh
+  else if (t === 1) { for (const dy of [-5, 0, 5]) { g.moveTo(-9, dy); for (let k = 0; k < 6; k++) g.lineTo(-9 + (k + 1) * 3, dy + (k % 2 ? 2.5 : -2.5)); } g.stroke(); } // water
+  else if (t === 2) { g.moveTo(-9, 0); g.quadraticCurveTo(0, -9, 9, 0); g.quadraticCurveTo(0, 7, -9, 0); g.stroke(); disc(g, 0, 0, 2.6, col); }       // eye
+  else if (t === 3) { g.ellipse(-1, 0, 6, 4, 0, 0, 7); g.fill(); disc(g, 6, -4, 2.6, col); poly(g, [[8, -4], [11, -3], [8, -2.5]], col); g.fillRect(-2, 3, 1.6, 6); g.fillRect(1, 3, 1.6, 6); } // bird
+  else if (t === 4) { g.moveTo(-2, 9); g.quadraticCurveTo(-4, -4, 3, -9); g.quadraticCurveTo(6, -2, 0, 9); g.fill(); }                                // feather
+  else if (t === 5) { g.arc(0, 0, 7, 0, 7); g.stroke(); disc(g, 0, 0, 2.4, col); }                                                               // sun
+  else if (t === 6) { g.moveTo(-9, 5); g.quadraticCurveTo(-4, -8, 0, 2); g.quadraticCurveTo(4, 9, 9, -4); g.stroke(); disc(g, 9, -5, 2, col); }       // snake
+  else if (t === 7) { g.fillRect(-8, 3, 16, 3); g.fillRect(-6, -7, 2.6, 10); g.fillRect(-1.3, -7, 2.6, 10); g.fillRect(3.4, -7, 2.6, 10); }           // reeds
+  else if (t === 8) { g.moveTo(-8, 7); g.lineTo(0, -8); g.lineTo(8, 7); g.closePath(); g.stroke(); }                                              // hill
+  else { g.rect(-7, -5, 14, 10); g.stroke(); g.fillRect(-7, -1, 14, 2); }                                                                       // house
+  g.restore();
+}
+// a striding figure in the classic pose: head and legs in profile, shoulders square on.
+// Units: 10 tall, feet on the ground line, facing +x.
+function figure(g, x, ground, h, dir, kind) {
+  g.save(); g.translate(x, ground); g.scale(dir * h / 10, -h / 10);
+  const skin = kind === 'jackal' ? PAL.ink : kind === 'falcon' ? PAL.skin : (Math.random() < .3 ? '#c98a3e' : PAL.skin);
+  g.fillStyle = '#3a2a10'; g.fillRect(2.38, 0, .16, 8.9); disc(g, 2.46, 9.1, .3, PAL.gold);                // staff
+  poly(g, [[-.95, 0], [-.2, 0], [.1, 4.2], [-.65, 4.2]], skin); poly(g, [[.45, 0], [1.25, 0], [.75, 4.2], [0, 4.2]], skin);   // legs
+  poly(g, [[-.95, 0], [.35, 0], [.35, .32], [-.95, .32]], skin); poly(g, [[.45, 0], [1.9, 0], [1.9, .32], [.45, .32]], skin); // feet
+  poly(g, [[-.85, 3.3], [1.2, 3.3], [.75, 5.3], [-.6, 5.3]], PAL.white);                                   // kilt
+  poly(g, [[.2, 3.3], [.75, 3.3], [.55, 5.1], [.35, 5.1]], PAL.gold);
+  poly(g, [[-.62, 5.1], [.78, 5.1], [.78, 5.42], [-.62, 5.42]], Math.random() < .5 ? PAL.teal : PAL.red);  // belt
+  poly(g, [[-.55, 5.4], [.7, 5.4], [1.3, 7.6], [-1.2, 7.6]], skin);                                        // chest
+  poly(g, [[-1.2, 7.6], [-.86, 7.6], [-1.0, 4.9], [-1.32, 4.9]], skin);                                    // back arm
+  poly(g, [[1.3, 7.6], [.95, 7.2], [2.3, 5.95], [2.55, 6.3]], skin);                                       // front arm, on the staff
+  g.strokeStyle = PAL.ink; g.lineWidth = .1; g.beginPath(); g.ellipse(-1.16, 4.25, .22, .32, 0, 0, 7); g.moveTo(-1.16, 3.93); g.lineTo(-1.16, 3.3); g.moveTo(-1.45, 3.7); g.lineTo(-.87, 3.7); g.stroke(); // ankh in hand
+  poly(g, [[-.8, 7.62], [.9, 7.62], [.55, 6.95], [-.45, 6.95]], PAL.teal); poly(g, [[-.6, 7.62], [.7, 7.62], [.45, 7.25], [-.35, 7.25]], PAL.gold); // collar
+  poly(g, [[-.12, 7.6], [.42, 7.6], [.42, 8.2], [-.12, 8.2]], skin);                                       // neck
+  if (kind === 'jackal') {
+    poly(g, [[-.5, 8.0], [.6, 8.0], [1.9, 8.55], [1.85, 8.85], [.75, 9.3], [-.4, 9.3]], PAL.ink);
+    poly(g, [[-.35, 9.2], [-.2, 10.5], [.1, 9.3]], PAL.ink); poly(g, [[.15, 9.3], [.4, 10.5], [.6, 9.2]], PAL.ink);
+    poly(g, [[-.7, 9.0], [-.1, 9.0], [-.3, 7.3], [-.95, 7.3]], PAL.blue); disc(g, .75, 8.95, .1, PAL.gold);
+  } else if (kind === 'falcon') {
+    disc(g, .2, 8.75, .72, PAL.white); poly(g, [[.8, 8.95], [1.45, 8.55], [.85, 8.4]], PAL.gold);
+    poly(g, [[-.7, 9.1], [-.1, 9.2], [-.3, 7.3], [-.95, 7.3]], PAL.blue); disc(g, .5, 8.9, .13, PAL.ink); disc(g, .2, 10.2, .62, PAL.red);
+    g.strokeStyle = PAL.gold; g.lineWidth = .12; g.beginPath(); g.arc(.2, 10.2, .62, 0, 7); g.stroke();
+  } else {
+    disc(g, .2, 8.75, .72, skin);
+    poly(g, [[-.62, 9.25], [.5, 9.5], [.05, 8.7], [-.25, 7.5], [-.9, 7.5]], PAL.ink);                      // wig
+    if (kind === 'king') { poly(g, [[-.55, 9.2], [.85, 9.2], [.7, 10.1], [-.1, 11.0], [-.5, 10.6]], PAL.white); poly(g, [[-.55, 9.2], [.9, 9.2], [.85, 9.6], [-.55, 9.6]], PAL.red); disc(g, .95, 9.55, .16, PAL.gold); }
+    else poly(g, [[-.6, 9.1], [.85, 9.1], [.85, 9.3], [-.6, 9.3]], PAL.gold);
+    g.fillStyle = PAL.ink; g.fillRect(.3, 8.82, .5, .1);                                                    // eye
+  }
+  g.restore();
+}
+function emblem(g, cx, cy, s) {
+  const t = (Math.random() * 3) | 0; g.save(); g.translate(cx, cy); g.scale(s / 100, s / 100); g.lineCap = 'round';
+  if (t === 0) {           // winged sun
+    for (const d of [-1, 1]) for (let k = 0; k < 7; k++) poly(g, [[d * 22, -14 + k * 4], [d * (150 - k * 12), -18 + k * 9], [d * (150 - k * 12), -10 + k * 9], [d * 22, -8 + k * 4]], [PAL.teal, PAL.gold, PAL.red, PAL.blue][k % 4]);
+    disc(g, 0, 0, 30, PAL.red); g.strokeStyle = PAL.gold; g.lineWidth = 6; g.beginPath(); g.arc(0, 0, 30, 0, 7); g.stroke();
+  } else if (t === 1) {    // the eye
+    g.strokeStyle = PAL.ink; g.lineWidth = 11; g.beginPath(); g.moveTo(-70, 0); g.quadraticCurveTo(0, -62, 80, -6); g.quadraticCurveTo(0, 40, -70, 0); g.stroke();
+    disc(g, 2, -8, 22, PAL.blue); g.beginPath(); g.moveTo(-80, -52); g.quadraticCurveTo(0, -92, 96, -44); g.stroke();
+    g.beginPath(); g.moveTo(-6, 22); g.lineTo(-6, 74); g.moveTo(14, 22); g.quadraticCurveTo(40, 92, 86, 70); g.quadraticCurveTo(98, 60, 86, 52); g.stroke();
+  } else {                 // scarab holding the sun
+    g.fillStyle = PAL.blue; g.beginPath(); g.ellipse(0, 20, 38, 50, 0, 0, 7); g.fill(); disc(g, 0, -34, 24, PAL.ink);
+    g.strokeStyle = PAL.gold; g.lineWidth = 5; g.beginPath(); g.moveTo(0, -12); g.lineTo(0, 68); g.moveTo(-36, 6); g.lineTo(36, 6); g.stroke();
+    g.strokeStyle = PAL.ink; g.lineWidth = 8; for (const d of [-1, 1]) for (const [y, e] of [[-4, -30], [24, 20], [52, 70]]) { g.beginPath(); g.moveTo(d * 34, y); g.lineTo(d * 66, e); g.stroke(); }
+    disc(g, 0, -86, 26, PAL.red); g.strokeStyle = PAL.gold; g.lineWidth = 5; g.beginPath(); g.arc(0, -86, 26, 0, 7); g.stroke();
+  }
+  g.restore();
+}
+function stripes(g, y, h, W, cols) { const sh = h / cols.length; cols.forEach((c, i) => { g.fillStyle = c; g.fillRect(0, y + i * sh, W, sh + 1); }); }
+function spearFrieze(g, y, h, W, step) {          // row of spear-top ornaments
+  for (let x = step / 2, i = 0; x < W; x += step, i++) {
+    const c = [PAL.teal, PAL.red, PAL.blue][i % 3];
+    poly(g, [[x - step * .32, y + h], [x - step * .36, y + h * .45], [x, y + h * .04], [x + step * .36, y + h * .45], [x + step * .32, y + h]], c);
+    poly(g, [[x - step * .12, y + h], [x - step * .14, y + h * .5], [x, y + h * .22], [x + step * .14, y + h * .5], [x + step * .12, y + h]], PAL.gold);
+    disc(g, x, y + h * .78, step * .13, PAL.red); g.fillStyle = PAL.ink; g.fillRect(x - step * .36, y + h * .9, step * .72, h * .05);
+  }
+}
+function age(g, W, H, amount = 1) {                // paint loss, grime and cracks
+  for (let i = 0; i < 70 * amount; i++) { const x = Math.random() * W, y = Math.random() * H, r = rnd(8, 46); const gr = g.createRadialGradient(x, y, 1, x, y, r); gr.addColorStop(0, 'rgba(214,190,140,' + rnd(.25, .6) + ')'); gr.addColorStop(1, 'rgba(214,190,140,0)'); g.fillStyle = gr; g.fillRect(x - r, y - r, r * 2, r * 2); }
+  for (let i = 0; i < 2600 * amount; i++) { g.fillStyle = Math.random() < .5 ? 'rgba(40,26,10,' + rnd(.05, .2) + ')' : 'rgba(240,220,170,' + rnd(.05, .2) + ')'; g.fillRect(Math.random() * W, Math.random() * H, rnd(1, 4), rnd(1, 3)); }
+  g.strokeStyle = 'rgba(40,24,8,.55)'; g.lineWidth = 2;
+  for (let i = 0; i < 7 * amount; i++) { let x = Math.random() * W, y = Math.random() * H * .6; g.beginPath(); g.moveTo(x, y); for (let k = 0; k < rnd(5, 14); k++) { x += rnd(-22, 22); y += rnd(10, 34); g.lineTo(x, y); } g.stroke(); }
+  const v = g.createLinearGradient(0, 0, 0, H); v.addColorStop(0, 'rgba(20,10,2,.42)'); v.addColorStop(.16, 'rgba(20,10,2,0)'); v.addColorStop(.8, 'rgba(20,10,2,0)'); v.addColorStop(1, 'rgba(20,10,2,.5)');
+  g.fillStyle = v; g.fillRect(0, 0, W, H);
+}
+const SEAM_ROWS = 5, SEAM_COLS = 7;
+function seams(g, W, H, style, lw) {                // the stone courses under the plaster (shared with the bump map)
+  g.strokeStyle = style; g.lineWidth = lw; g.beginPath();
+  for (let r = 0; r <= SEAM_ROWS; r++) { const y = r * H / SEAM_ROWS; g.moveTo(0, y); g.lineTo(W, y); if (r < SEAM_ROWS) for (let c = 0; c <= SEAM_COLS; c++) { const x = (c + (r % 2) * .5) * W / SEAM_COLS; g.moveTo(x, y); g.lineTo(x, y + H / SEAM_ROWS); } }
+  g.stroke();
+}
+function finish(c, aniso = 8) { const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = aniso; t.wrapS = t.wrapT = THREE.RepeatWrapping; return t; }
+function muralTexture() {
+  const W = 2048, H = 1024, c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d');
+  g.fillStyle = PAL.plaster; g.fillRect(0, 0, W, H);
+  for (let i = 0; i < 500; i++) { g.fillStyle = 'rgba(' + (Math.random() < .5 ? '255,240,200' : '150,110,60') + ',' + rnd(.03, .09) + ')'; g.fillRect(Math.random() * W, Math.random() * H, rnd(20, 120), rnd(6, 40)); }
+  const top = 176, base = 846;                       // the picture register sits between these lines
+  // upper frieze
+  stripes(g, 0, 26, W, [PAL.ink, PAL.gold]); spearFrieze(g, 28, 104, W, 58); stripes(g, 134, 36, W, [PAL.ink, PAL.red, PAL.gold, PAL.teal, PAL.ink]);
+  // dado
+  stripes(g, base + 6, 40, W, [PAL.ink, PAL.gold, PAL.red, PAL.gold, PAL.ink]); g.fillStyle = '#6e2a14'; g.fillRect(0, base + 46, W, H - base - 46);
+  for (let x = 20; x < W; x += 92) { poly(g, [[x, H - 16], [x + 30, base + 62], [x + 60, H - 16]], '#8a3a1c'); poly(g, [[x + 16, H - 16], [x + 30, base + 96], [x + 44, H - 16]], PAL.gold); }
+  g.fillStyle = PAL.ink; g.fillRect(0, H - 16, W, 16);
+  // the register: scenes side by side
+  let x = 30, last = '';
+  while (x < W - 120) {
+    let kind = ['figs', 'text', 'figs', 'emblem'][(Math.random() * 4) | 0]; if (kind === last && kind !== 'figs') kind = 'figs'; last = kind;
+    if (kind === 'figs') {
+      const n = 2 + ((Math.random() * 2) | 0), dir = Math.random() < .5 ? 1 : -1, gap = 190; if (x + n * gap > W - 20) break;
+      for (let i = 0; i < n; i++) {
+        const fx = x + gap * (i + .5), kinds = ['man', 'man', 'king', 'jackal', 'falcon'];
+        figure(g, fx - dir * 20, base, 470, dir, kinds[(Math.random() * kinds.length) | 0]);
+        for (let k = 0; k < 4; k++) glyph(g, fx - 66 + k * 44, top + 44, 34, [PAL.ink, PAL.red, PAL.blue, PAL.green][(Math.random() * 4) | 0]);   // caption
+        for (let k = 0; k < 3; k++) glyph(g, fx - 44 + k * 44, top + 92, 34, [PAL.ink, PAL.red, PAL.blue][(Math.random() * 3) | 0]);
+      }
+      x += n * gap + 14;
+    } else if (kind === 'text') {
+      const cols = 2 + ((Math.random() * 3) | 0), cw = 62; if (x + cols * cw > W - 20) break;
+      g.fillStyle = 'rgba(240,226,180,.55)'; g.fillRect(x, top + 14, cols * cw, base - top - 22);
+      for (let i = 0; i <= cols; i++) { g.fillStyle = i % 2 ? PAL.red : PAL.blue; g.fillRect(x + i * cw - 3, top + 14, 6, base - top - 22); }
+      for (let i = 0; i < cols; i++) for (let y = top + 50; y < base - 30; y += 54) glyph(g, x + i * cw + cw / 2, y, 40, [PAL.ink, PAL.ink, PAL.red, PAL.blue, PAL.green, PAL.teal][(Math.random() * 6) | 0]);
+      x += cols * cw + 24;
+    } else {
+      const pw = 330; if (x + pw > W - 20) break;
+      g.strokeStyle = PAL.red; g.lineWidth = 7; g.strokeRect(x + 6, top + 60, pw - 12, base - top - 110); g.strokeStyle = PAL.gold; g.lineWidth = 4; g.strokeRect(x + 18, top + 72, pw - 36, base - top - 134);
+      emblem(g, x + pw / 2, (top + base) / 2 + 10, 150);
+      for (let k = 0; k < 6; k++) glyph(g, x + 46 + k * 48, top + 34, 32, PAL.ink);
+      x += pw + 24;
+    }
+  }
+  seams(g, W, H, 'rgba(60,38,14,.28)', 3); age(g, W, H);
+  return finish(c);
+}
+function wallBumpTexture() {
+  const W = 1024, H = 512, c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d');
+  g.fillStyle = '#8a8a8a'; g.fillRect(0, 0, W, H);
+  for (let i = 0; i < 5000; i++) { g.fillStyle = 'rgba(' + (Math.random() < .5 ? '0,0,0' : '255,255,255') + ',' + rnd(.03, .12) + ')'; g.fillRect(Math.random() * W, Math.random() * H, rnd(1, 5), rnd(1, 4)); }
+  seams(g, W, H, '#2a2a2a', 4);
+  const t = finish(c, 4); t.colorSpace = THREE.NoColorSpace; return t;
+}
+function starCeilingTexture() {
+  const S = 512, c = document.createElement('canvas'); c.width = c.height = S; const g = c.getContext('2d');
+  g.fillStyle = '#12224a'; g.fillRect(0, 0, S, S);
+  for (let r = 0; r < 6; r++) for (let q = 0; q < 6; q++) {
+    const x = (q + .5 + (r % 2) * .5) * S / 6 % S, y = (r + .5) * S / 6; g.beginPath();
+    for (let k = 0; k < 10; k++) { const a = k * Math.PI / 5 - Math.PI / 2, rr = k % 2 ? 7 : 22; g.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr); }
+    g.closePath(); g.fillStyle = '#f0c040'; g.fill(); disc(g, x, y, 4, PAL.red);
+  }
+  for (let i = 0; i < 1200; i++) { g.fillStyle = 'rgba(0,0,0,' + rnd(.05, .25) + ')'; g.fillRect(Math.random() * S, Math.random() * S, rnd(1, 6), rnd(1, 4)); }
+  return finish(c, 4);
+}
+function columnTexture() {                           // painted pilasters and door posts
+  const W = 256, H = 1024, c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d');
+  g.fillStyle = '#e2cc98'; g.fillRect(0, 0, W, H);
+  stripes(g, 0, 150, W, [PAL.ink, PAL.gold, PAL.teal, PAL.gold, PAL.red, PAL.gold, PAL.blue, PAL.gold, PAL.ink]);
+  for (let x = 16; x < W; x += 48) poly(g, [[x, 250], [x + 16, 156], [x + 32, 250]], [PAL.teal, PAL.red, PAL.blue][(x / 48 | 0) % 3]);   // lotus petals under the bands
+  stripes(g, H - 130, 130, W, [PAL.ink, PAL.gold, PAL.red, PAL.gold, PAL.teal, PAL.ink, '#6e2a14', '#6e2a14']);
+  g.fillStyle = PAL.red; g.fillRect(78, 280, 6, H - 430); g.fillRect(172, 280, 6, H - 430);
+  for (let y = 320; y < H - 170; y += 64) glyph(g, 128, y, 50, [PAL.ink, PAL.ink, PAL.red, PAL.blue, PAL.green][(Math.random() * 5) | 0]);
+  age(g, W, H, .35);
+  return finish(c, 4);
+}
+function lintelTexture() {
+  const W = 1024, H = 256, c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d');
+  g.fillStyle = '#e2cc98'; g.fillRect(0, 0, W, H);
+  stripes(g, 0, 40, W, [PAL.ink, PAL.gold, PAL.red]); spearFrieze(g, 44, 150, W, 64); stripes(g, 200, 56, W, [PAL.ink, PAL.teal, PAL.gold, PAL.blue, PAL.ink]);
+  age(g, W, H, .3);
+  return finish(c, 4);
+}
+
+// ---------- building blocks ----------
+const BOX = new THREE.BoxGeometry(1, 1, 1);
+function put(parent, geo, mat, x = 0, y = 0, z = 0, cast = false) {
+  const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = cast; m.receiveShadow = true; parent.add(m); return m;
+}
+function box(parent, mat, w, h, d, x, y, z, cast = false) { const m = put(parent, BOX, mat, x, y, z, cast); m.scale.set(w, h, d); return m; }
+function sprite(map, { blend = THREE.AdditiveBlending, opacity = 1, color = 0xffffff, fog = true } = {}) {
+  return new THREE.Sprite(new THREE.SpriteMaterial({ map, blending: blend, depthWrite: false, transparent: true, opacity, color, fog }));
+}
+function addGlint(parent, x, y, z, size = .5) {
+  const s = sprite(tex.glint, { opacity: 0 }); s.position.set(x, y, z); s.scale.setScalar(size); parent.add(s);
+  glints.push({ s, size, seed: Math.random() * 30, rate: rnd(.0016, .0034) });
+}
+
+function tongueTexture() {            // one lick of flame: a soft teardrop, white-hot at the root
+  const c = document.createElement('canvas'); c.width = 64; c.height = 128; const g = c.getContext('2d');
+  g.filter = 'blur(5px)';
+  const gr = g.createLinearGradient(0, 118, 0, 8);
+  gr.addColorStop(0, 'rgba(255,250,215,1)'); gr.addColorStop(.3, 'rgba(255,196,70,.95)'); gr.addColorStop(.65, 'rgba(255,110,24,.7)'); gr.addColorStop(1, 'rgba(210,40,0,0)');
+  g.fillStyle = gr; g.beginPath(); g.moveTo(32, 8); g.bezierCurveTo(46, 44, 58, 76, 50, 100); g.bezierCurveTo(44, 120, 20, 120, 14, 100); g.bezierCurveTo(6, 76, 20, 44, 32, 8); g.fill();
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+}
+function woodTexture() {
+  const c = document.createElement('canvas'); c.width = 64; c.height = 256; const g = c.getContext('2d');
+  g.fillStyle = '#6b4424'; g.fillRect(0, 0, 64, 256);
+  for (let i = 0; i < 60; i++) { g.strokeStyle = `rgba(${Math.random() < .5 ? '40,22,8' : '150,105,60'},${rnd(.15, .45)})`; g.lineWidth = rnd(.6, 2); const x = rnd(0, 64); g.beginPath(); g.moveTo(x, 0); g.bezierCurveTo(x + rnd(-5, 5), 80, x + rnd(-5, 5), 170, x + rnd(-3, 3), 256); g.stroke(); }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+}
+function ragTexture() {               // oil-soaked rag wrapped round the torch head, charred and glowing in the folds
+  const c = document.createElement('canvas'); c.width = 128; c.height = 128; const g = c.getContext('2d');
+  g.fillStyle = '#231509'; g.fillRect(0, 0, 128, 128);
+  for (let i = 0; i < 9; i++) { g.strokeStyle = `rgba(${Math.random() < .5 ? '90,60,30' : '8,5,2'},.8)`; g.lineWidth = rnd(5, 11); const y = i * 15 + rnd(-3, 3); g.beginPath(); g.moveTo(-5, y); g.lineTo(133, y + rnd(14, 26)); g.stroke(); }
+  for (let i = 0; i < 300; i++) { g.fillStyle = `rgba(0,0,0,${rnd(.1, .4)})`; g.fillRect(rnd(0, 128), rnd(0, 128), rnd(1, 4), rnd(1, 3)); }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; return t;
+}
+
+// A fire: a steady hot core, a soft halo, and tongues of flame that are born at the root, climb,
+// sway and thin out. `size` is the flame height in the units of `grp`.
+function addFlame(grp, y, size, light = null, base = 0) {
+  const halo = sprite(tex.halo, { opacity: .32 }); halo.position.y = y + size * .3; halo.scale.setScalar(3.2 * size); grp.add(halo);
+  const flame = sprite(tex.flame, { opacity: .85 }); flame.position.y = y + size * .22; flame.scale.set(.62 * size, .8 * size, 1); grp.add(flame);
+  const tongues = [];
+  for (let i = 0; i < 6; i++) { const s = sprite(tex.tongue, { opacity: 0 }); s.center.set(.5, .12); grp.add(s); tongues.push({ s, ph: Math.random(), rate: rnd(1.2, 2.1), seed: Math.random() * 9 }); }
+  const rec = { flame, halo, light, base, seed: Math.random() * 10, sx: .62 * size, sy: .8 * size, tongues, y, size };
+  flames.push(rec); return rec;
+}
+
+
+// The explorer's hand torch, in metres: turned ash handle with a leather grip, brass collar, and a
+// head of oil-soaked rag bound with cord. Its grip point is the origin, so it can be put straight in his fist.
+function makeHandTorch(intensity = 15) {
+  const grp = new THREE.Group(), GRIP = .15;
+  const lathe = (pts, mat, seg = 14) => { const m = new THREE.Mesh(new THREE.LatheGeometry(pts.map(p => new THREE.Vector2(p[0], p[1] - GRIP)), seg), mat); m.castShadow = true; grp.add(m); return m; };
+  lathe([[0, -.012], [.017, -.008], [.021, .0], [.017, .012], [.0165, .08], [.0175, .22], [.019, .4], [.02, .44]], mats.wood);                 // handle with a pommel
+  lathe([[.0185, .085], [.0205, .09], [.0205, .2], [.0185, .205]], mats.leather);                                                           // grip
+  for (const y of [.1, .125, .15, .175]) lathe([[.0206, y], [.0218, y + .006], [.0206, y + .012]], mats.leatherDark, 10);                    // grip stitching bands
+  lathe([[.0215, .425], [.027, .43], [.029, .445], [.026, .465], [.022, .468]], mats.brass);                                                // collar
+  lathe([[.02, .455], [.036, .47], [.047, .51], [.05, .55], [.046, .59], [.034, .625], [.016, .64], [0, .643]], mats.rag, 16);               // rag head
+  for (const [y, r] of [[.495, .046], [.535, .051], [.575, .049]]) { const t = new THREE.Mesh(new THREE.TorusGeometry(r, .0035, 6, 20), mats.cord); t.rotation.x = Math.PI / 2; t.rotation.y = rnd(-.15, .15); t.position.y = y - GRIP; grp.add(t); }
+  const ember = new THREE.Mesh(new THREE.SphereGeometry(.03, 10, 8), new THREE.MeshBasicMaterial({ color: 0xff7a1c })); ember.scale.y = .5; ember.position.y = .63 - GRIP; grp.add(ember);
+  // the fire stands upright in the world however he tilts the torch
+  const fire = new THREE.Group(); fire.position.y = .6 - GRIP; grp.add(fire);
+  const light = new THREE.PointLight(0xffc080, intensity, intensity > 20 ? 18 : 15, 1.7); light.position.y = .2; fire.add(light);
+  const rec = addFlame(fire, 0, .34, light, intensity);
+  rec.upright = fire; grp.userData = { rec, fire };
+  return grp;
+}
+
+// ---------- floor ----------
+// Worn sandstone flags: slabs of uneven size and tone, dark joints, chipped corners, cracks and pits,
+// with sand trodden into them. Returns the colour map and a matching height map for the relief.
+function flagstoneTextures() {
+  const S = 1024, mk = () => { const c = document.createElement('canvas'); c.width = c.height = S; return c; };
+  const cc = mk(), hc = mk(), g = cc.getContext('2d'), hgt = hc.getContext('2d');
+  g.fillStyle = '#231a10'; g.fillRect(0, 0, S, S); hgt.fillStyle = '#101010'; hgt.fillRect(0, 0, S, S);
+  const tones = [[156, 128, 90], [140, 113, 78], [166, 140, 102], [128, 104, 74], [150, 120, 82]];
+  const rows = [190, 240, 170, 220, 204]; let y = 0;
+  for (const rh of rows) {
+    const widths = []; let sum = 0;
+    while (sum < S - 200) { const w = rnd(200, 430); widths.push(w); sum += w; }
+    widths.push(S - sum);                                // the slabs of a row fill it exactly, so it tiles
+    let x = rnd(0, 300);
+    for (const w of widths) {
+      const t = tones[(Math.random() * tones.length) | 0], v = rnd(-12, 12), lvl = (150 + rnd(-22, 22)) | 0;
+      for (const sx of [x, x - S]) {                     // drawn twice so the pattern wraps across the edge
+        if (sx + w < 0 || sx > S) continue;
+        const gap = 5, px = sx + gap, py = y + gap, pw = w - gap * 2, ph = rh - gap * 2, rad = rnd(5, 12);
+        const path = c => { c.beginPath(); c.roundRect(px, py, pw, ph, rad); };
+        path(g); g.fillStyle = `rgb(${t[0] + v},${t[1] + v},${t[2] + v})`; g.fill();
+        path(hgt); hgt.fillStyle = `rgb(${lvl},${lvl},${lvl})`; hgt.fill();
+        g.save(); path(g); g.clip(); hgt.save(); path(hgt); hgt.clip();
+        for (let i = 0; i < 16; i++) { const bx = px + rnd(0, pw), by = py + rnd(0, ph), r = rnd(20, 90), gr = g.createRadialGradient(bx, by, 1, bx, by, r); gr.addColorStop(0, `rgba(${Math.random() < .5 ? '60,42,22' : '230,205,160'},${rnd(.08, .2)})`); gr.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = gr; g.fillRect(bx - r, by - r, r * 2, r * 2); }
+        for (let i = 0; i < 260; i++) { const bx = px + rnd(0, pw), by = py + rnd(0, ph), d = Math.random() < .5; g.fillStyle = d ? `rgba(30,20,8,${rnd(.1, .35)})` : `rgba(240,220,180,${rnd(.06, .2)})`; g.fillRect(bx, by, rnd(1, 4), rnd(1, 3)); if (d && Math.random() < .3) { hgt.fillStyle = 'rgba(0,0,0,.5)'; hgt.fillRect(bx, by, rnd(2, 5), rnd(2, 4)); } }
+        // worn, rounded edges
+        g.lineWidth = 9; g.strokeStyle = 'rgba(40,26,10,.28)'; path(g); g.stroke(); g.lineWidth = 3; g.strokeStyle = 'rgba(255,235,190,.12)'; g.beginPath(); g.moveTo(px + rad, py + 3); g.lineTo(px + pw - rad, py + 3); g.stroke();
+        hgt.lineWidth = 12; hgt.strokeStyle = 'rgba(0,0,0,.35)'; path(hgt); hgt.stroke();
+        if (Math.random() < .45) {                         // a crack
+          let qx = px + rnd(20, pw - 20), qy = py; g.beginPath(); hgt.beginPath(); g.moveTo(qx, qy); hgt.moveTo(qx, qy);
+          while (qy < py + ph) { qx += rnd(-22, 22); qy += rnd(14, 34); g.lineTo(qx, qy); hgt.lineTo(qx, qy); }
+          g.lineWidth = 1.8; g.strokeStyle = 'rgba(24,14,4,.75)'; g.stroke(); hgt.lineWidth = 3; hgt.strokeStyle = 'rgba(0,0,0,.8)'; hgt.stroke();
+        }
+        if (Math.random() < .35) { const cx = Math.random() < .5 ? px : px + pw, cy = Math.random() < .5 ? py : py + ph, r = rnd(14, 34); for (const c of [g, hgt]) { c.fillStyle = c === g ? '#231a10' : '#101010'; c.beginPath(); c.arc(cx, cy, r, 0, 7); c.fill(); } }   // chipped corner
+        g.restore(); hgt.restore();
+      }
+      x += w;
+    }
+    y += rh;
+  }
+  for (let i = 0; i < 26; i++) { const bx = rnd(0, S), by = rnd(0, S), r = rnd(40, 150), gr = g.createRadialGradient(bx, by, 1, bx, by, r); gr.addColorStop(0, 'rgba(206,176,122,.2)'); gr.addColorStop(1, 'rgba(206,176,122,0)'); g.fillStyle = gr; g.fillRect(bx - r, by - r, r * 2, r * 2); }   // sand
+  const map = finish(cc), bump = finish(hc, 4); bump.colorSpace = THREE.NoColorSpace; return { map, bump };
+}
+function sandTexture() {                              // drifted sand along the foot of a wall: thick at one edge, thinning to nothing
+  const c = document.createElement('canvas'); c.width = 256; c.height = 512; const g = c.getContext('2d');
+  for (let i = 0; i < 260; i++) { const y = rnd(0, 512), x = rnd(-10, 60 + 110 * Math.pow(Math.random(), 3)), r = rnd(18, 60), gr = g.createRadialGradient(x, y, 1, x, y, r); gr.addColorStop(0, `rgba(${200 + rnd(-14, 14) | 0},${170 + rnd(-12, 12) | 0},${118 + rnd(-10, 10) | 0},.5)`); gr.addColorStop(1, 'rgba(205,175,120,0)'); g.fillStyle = gr; g.fillRect(x - r, y - r, r * 2, r * 2); }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapT = THREE.RepeatWrapping; return t;
+}
+
+// ---------- props ----------
+function potteryTexture(base, band, line) {           // a painted jar: banded shoulder, zigzag, petals round the foot
+  const c = document.createElement('canvas'); c.width = 512; c.height = 256; const g = c.getContext('2d');
+  g.fillStyle = base; g.fillRect(0, 0, 512, 256);
+  for (let i = 0; i < 1400; i++) { g.fillStyle = `rgba(${Math.random() < .5 ? '0,0,0' : '255,235,200'},${rnd(.04, .14)})`; g.fillRect(rnd(0, 512), rnd(0, 256), rnd(1, 5), rnd(1, 3)); }
+  const V = v => 256 - v * 256;                        // v = 0 at the foot, 1 at the lip
+  g.fillStyle = band; g.fillRect(0, V(.80), 512, 14); g.fillRect(0, V(.60), 512, 8); g.fillRect(0, V(.97), 512, 10);
+  g.strokeStyle = line; g.lineWidth = 4; g.beginPath(); for (let x = 0; x <= 512; x += 32) { g.lineTo(x, V(.72)); g.lineTo(x + 16, V(.64)); } g.stroke();
+  for (let x = 0; x < 512; x += 64) { g.fillStyle = band; g.beginPath(); g.moveTo(x + 6, V(.08)); g.quadraticCurveTo(x + 32, V(.42), x + 58, V(.08)); g.fill(); g.fillStyle = line; g.beginPath(); g.moveTo(x + 20, V(.08)); g.quadraticCurveTo(x + 32, V(.3), x + 44, V(.08)); g.fill(); }
+  for (let i = 0; i < 30; i++) { const x = rnd(0, 512), y = rnd(0, 256), r = rnd(8, 30), gr = g.createRadialGradient(x, y, 1, x, y, r); gr.addColorStop(0, 'rgba(30,18,8,.3)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = gr; g.fillRect(x - r, y - r, r * 2, r * 2); }
+  return finish(c, 4);
+}
+function plankTexture() {                             // old boards with nail heads, for the chests
+  const c = document.createElement('canvas'); c.width = c.height = 256; const g = c.getContext('2d');
+  for (let i = 0; i < 4; i++) {
+    const y = i * 64, v = rnd(-14, 14); g.fillStyle = `rgb(${96 + v},${60 + v},${30 + v * .6})`; g.fillRect(0, y, 256, 62); g.fillStyle = '#1c0f05'; g.fillRect(0, y + 62, 256, 2);
+    for (let k = 0; k < 22; k++) { g.strokeStyle = `rgba(${Math.random() < .5 ? '40,22,8' : '160,110,60'},${rnd(.15, .4)})`; g.lineWidth = rnd(.6, 2); const yy = y + rnd(3, 58); g.beginPath(); g.moveTo(0, yy); g.bezierCurveTo(80, yy + rnd(-4, 4), 170, yy + rnd(-4, 4), 256, yy + rnd(-3, 3)); g.stroke(); }
+    for (const x of [14, 242]) { g.fillStyle = '#2a2420'; g.beginPath(); g.arc(x, y + 31, 4, 0, 7); g.fill(); }
+  }
+  return finish(c, 4);
+}
+function coffinTexture() {                            // a painted and gilded mummy case: feathered wings, bands of text, striped headcloth
+  const W = 512, H = 1024, c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d');
+  const GOLD = '#c99a2e', BLUE = '#1c3a7a', RED = '#9c3018', TEAL = '#2f8f8a', V = v => H - v * H;
+  g.fillStyle = GOLD; g.fillRect(0, 0, W, H);
+  for (let v = .82; v < 1; v += .022) { g.fillStyle = BLUE; g.fillRect(0, V(v + .011), W, H * .011); }                    // headcloth
+  for (let k = 0; k < 5; k++) { g.fillStyle = [BLUE, RED, TEAL, BLUE, RED][k]; g.fillRect(0, V(.80 - k * .016), W, H * .011); }   // collar
+  for (let row = 0; row < 9; row++) for (let x = (row % 2) * 16; x < W; x += 32) {                                           // feathers
+    const y = V(.70 - row * .035); g.fillStyle = [BLUE, TEAL, RED][row % 3]; g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo(x + 16, y + 44, x + 32, y); g.fill();
+    g.fillStyle = GOLD; g.beginPath(); g.moveTo(x + 9, y); g.quadraticCurveTo(x + 16, y + 26, x + 23, y); g.fill();
+  }
+  for (const v of [.36, .24, .12]) { g.fillStyle = BLUE; g.fillRect(0, V(v), W, 8); g.fillRect(0, V(v - .05), W, 8); for (let x = 12; x < W; x += 34) glyph(g, x, V(v - .025), 26, '#2a1a08'); }   // bands of text
+  g.fillStyle = RED; g.fillRect(0, V(.05), W, H * .05);
+  for (let i = 0; i < 2600; i++) { g.fillStyle = `rgba(${Math.random() < .6 ? '30,18,6' : '255,240,200'},${rnd(.05, .2)})`; g.fillRect(rnd(0, W), rnd(0, H), rnd(1, 5), rnd(1, 3)); }
+  return finish(c, 4);
+}
+function makeHeap(r, parent, x, z) {
+  const g = new THREE.Group(); g.position.set(x, 0, z);
+  const cone = put(g, G.heap, mats.heap, 0, 0, 0, true); cone.scale.set(r, r * .6, r);
+  const lump = put(g, G.heap, mats.heap, r * .7, 0, r * .3, false); lump.scale.set(r * .55, r * .3, r * .55);
+  for (let i = 0; i < 26; i++) {   // loose coins: some lying round the heap, some stuck on it
+    const a = Math.random() * 6.28, on = i > 12, d = on ? r * rnd(.15, .85) : r * rnd(1.0, 1.9);
+    const c = put(g, G.coin, mats.coin, Math.cos(a) * d, on ? r * .6 * Math.sqrt(Math.max(0, 1 - (d / r) ** 2)) + .01 : .02, Math.sin(a) * d);
+    c.rotation.set(rnd(-.5, .5), 0, rnd(-.5, .5));
+  }
+  if (r > .42) {                    // the bigger hoards have a goblet and a few cut stones in them
+    const cup = put(g, G.goblet, mats.gold, -r * .35, r * .5, r * .2, true); cup.scale.setScalar(.9 + r * .5); cup.rotation.set(.5, 0, .4);
+    for (let i = 0; i < 4; i++) { const a = rnd(0, 6.28), d = r * rnd(.2, .7), gem = put(g, G.gem, mats.gems[i % mats.gems.length], Math.cos(a) * d, r * .6 * Math.sqrt(1 - (d / r) ** 2) + .03, Math.sin(a) * d); gem.rotation.set(rnd(0, 3), rnd(0, 3), 0); }
+  }
+  const glow = sprite(tex.goldGlow, { opacity: .3 }); glow.position.y = r * .6; glow.scale.setScalar(r * 4.2); g.add(glow);
+  addGlint(g, rnd(-.2, .2) * r, r * .75, rnd(-.2, .2) * r, .55 + r * .4);
+  addGlint(g, r * .6, r * .35, r * .3, .4 + r * .3);
+  parent.add(g); return g;
+}
+// An upright mummy case on a low base: rounded, shouldered body, painted and gilded, with a gold
+// face, crossed arms and the crook and flail.
+function makeSarcophagus() {
+  const g = new THREE.Group();
+  box(g, mats.throne, 1.25, .28, .95, 0, .14, 0, true);
+  const c = new THREE.Group(); c.position.y = .28; c.rotation.x = -.09; g.add(c);
+  const body = put(c, G.coffin, mats.coffin, 0, 0, 0, true); body.scale.set(1, 1, .62); body.rotation.y = Math.PI;
+  const face = put(c, G.ball, mats.goldSmooth, 0, 2.5, .2, true); face.scale.set(.2, .25, .15);
+  const nose = put(c, G.ball, mats.goldSmooth, 0, 2.48, .345); nose.scale.set(.03, .07, .03);
+  for (const s of [-1, 1]) { const e = box(c, mats.dark, .075, .022, .02, s * .085, 2.56, .325); e.rotation.z = s * .08; const br = box(c, mats.dark, .09, .014, .02, s * .085, 2.61, .315); br.rotation.z = s * .1; }
+  const beard = put(c, G.beard, mats.nemes, 0, 2.2, .3); beard.scale.setScalar(1.6); beard.rotation.x = .2;
+  for (const s of [-1, 1]) {
+    const arm = box(c, mats.goldSmooth, .5, .11, .09, s * .12, 1.86 + s * .03, .29, true); arm.rotation.z = s * .5;
+    const rod = put(c, G.rod, mats.goldSmooth, s * .2, 2.02, .36); rod.rotation.z = -s * .45;
+  }
+  return g;
+}
+// A treasure chest: plank body with iron straps and corner studs, a barrel lid thrown back, and the
+// gold heaped inside.
+function makeChest() {
+  const g = new THREE.Group();
+  box(g, mats.plank, .95, .5, .62, 0, .27, 0, true);
+  for (const y of [.035, .5]) box(g, mats.iron, .98, .05, .65, 0, y, 0);
+  for (const s of [-1, 1]) { box(g, mats.iron, .07, .52, .65, s * .3, .27, 0); for (const z of [-1, 1]) box(g, mats.iron, .06, .5, .06, s * .46, .27, z * .3); }
+  const hinge = new THREE.Group(); hinge.position.set(0, .52, -.31); hinge.rotation.x = -1.2; g.add(hinge);
+  const lid = put(hinge, G.chestLid, mats.plank, 0, 0, .31, true); lid.rotation.z = Math.PI / 2;
+  for (const s of [-1, 1]) { const b = put(hinge, G.chestLid, mats.iron, s * .3, 0, .31); b.rotation.z = Math.PI / 2; b.scale.set(1.03, .075, 1.03); }
+  box(g, mats.iron, .16, .18, .04, 0, .4, .325); const lock = put(g, G.ball, mats.gold, 0, .38, .35); lock.scale.set(.035, .045, .02);
+  const hoard = put(g, G.heap, mats.heap, 0, .44, 0); hoard.scale.set(.4, .2, .25);
+  for (let i = 0; i < 9; i++) { const co = put(g, G.coin, mats.coin, rnd(-.33, .33), .56 + rnd(0, .06), rnd(-.18, .18)); co.rotation.set(rnd(-.6, .6), 0, rnd(-.6, .6)); }
+  addGlint(g, .1, .68, .05, .6);
+  return g;
+}
+// A painted jar with a foot, a full belly, a narrow neck, a rolled lip and two lug handles.
+function makeUrn(scale = 1, mat = mats.clay) {
+  const g = new THREE.Group();
+  put(g, G.urn, mat, 0, 0, 0, true);
+  for (const s of [-1, 1]) { const hd = put(g, G.lug, mat, s * .29, .84, 0, true); hd.rotation.z = -s * (Math.PI / 2 - .5); }
+  g.scale.setScalar(scale); g.rotation.y = rnd(0, 6);
+  return g;
+}
+function wallBitGeo(u0, v0) {                         // a jagged piece broken out of a painted wall, keeping its picture
+  const s = new THREE.Shape(), n = 9, pts = [];
+  for (let i = 0; i < n; i++) { const a = i / n * Math.PI * 2, r = rnd(.6, 1); pts.push([u0 + Math.cos(a) * .085 * r, v0 + Math.sin(a) * .17 * r]); }
+  s.moveTo(pts[0][0], pts[0][1]); for (let i = 1; i < n; i++) s.lineTo(pts[i][0], pts[i][1]); s.closePath();
+  const g = new THREE.ExtrudeGeometry(s, { depth: .22, bevelEnabled: false }); g.translate(-u0, -v0, -.11); return g;
+}
+function rockGeo(seed) {                              // a lumpy, faceted stone
+  const geo = new THREE.IcosahedronGeometry(1, 1), p = geo.attributes.position, v = new THREE.Vector3();
+  for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i); const n = 1 + .22 * Math.sin(v.x * 3.1 + seed) * Math.cos(v.y * 2.7 + seed * 2) + .14 * Math.sin(v.z * 5.3 + seed * 3); p.setXYZ(i, v.x * n, v.y * n * .8, v.z * n); }
+  geo.computeVertexNormals(); return geo;
+}
+// A column of the ruin: painted drum on a base. `broken` leaves a jagged stump; otherwise it carries a
+// spreading papyrus capital.
+function makeColumn(height, broken) {
+  const g = new THREE.Group();
+  const base = put(g, G.columnBase, mats.throne, 0, 0, 0, true);
+  const shaft = put(g, G.column, mats.columnRound, 0, .12 + height / 2, 0, true); shaft.scale.y = height / 3;
+  if (broken) { const top = put(g, G.rocks[1], mats.rock, 0, .12 + height, 0, true); top.scale.set(.42, .22, .42); }
+  else { put(g, G.capital, mats.columnRound, 0, .12 + height, 0, true); box(g, mats.throne, 1.2, .16, 1.2, 0, .12 + height + .58, 0, true); }
+  return g;
+}
+// ---------- pharaoh statue ----------
+// A real human figure (art/3d/explorer/StatueBody.web.glb) is posed seated with a clip from the animation
+// library, the pose is frozen into plain geometry once, and every statue is that geometry in stone,
+// dressed with the striped royal headcloth, cobra, false beard, broad collar and kilt, on a throne.
+// Everything he wears is placed by measuring the frozen figure with rays, so nothing floats off him.
+const STATUE = { parts: [], at: {} };
+const RAY = new THREE.Raycaster();
+// first point of `mesh` hit by a ray (the mesh must have an identity transform)
+function hit(mesh, ox, oy, oz, dx, dy, dz) { RAY.set(new THREE.Vector3(ox, oy, oz), new THREE.Vector3(dx, dy, dz).normalize()); const h = RAY.intersectObject(mesh, false)[0]; return h ? h.point : null; }
+// a band of quads between two polylines (u runs across the band, v along it)
+function bandGeo(A, B, closed = false) {
+  const n = A.length, pos = [], uv = [], idx = []; let len = 0;
+  for (let i = 0; i < n; i++) { if (i) len += A[i].distanceTo(A[i - 1]); pos.push(A[i].x, A[i].y, A[i].z, B[i].x, B[i].y, B[i].z); uv.push(0, len * 9, 1, len * 9); }
+  for (let i = 0; i < n - 1; i++) idx.push(i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 1, i * 2 + 3, i * 2 + 2);
+  if (closed) { const i = n - 1; idx.push(i * 2, i * 2 + 1, 0, i * 2 + 1, 1, 0); }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals(); return g;
+}
+function prepareStatue(body, clip) {
+  const root = body.scene, bone = n => root.getObjectByName(n), V3 = (x, y, z) => new THREE.Vector3(x, y, z);
+  const wp = n => { root.updateMatrixWorld(true); return bone(n).getWorldPosition(V3()); };
+  const wq = o => o.getWorldQuaternion(new THREE.Quaternion());
+  root.updateMatrixWorld(true);
+  const headRest = wq(bone('Head')), clavRest = { l: wq(bone('clavicle_l')), r: wq(bone('clavicle_r')) };
+  if (clip) { const mx = new THREE.AnimationMixer(root); mx.clipAction(clip).play(); mx.setTime(.02); }
+  // The library's sitting pose is a relaxed living man. It is only the starting point: every limb is
+  // then turned to the rigid, symmetrical pose of a carved king.
+  const turnWorld = (b, q) => { root.updateMatrixWorld(true); b.quaternion.copy(wq(b.parent).invert().multiply(q).multiply(wq(b))); };
+  const aim = (name, child, dir) => { const b = bone(name); if (!b || !bone(child)) return; const from = wp(child).sub(wp(name)).normalize(); turnWorld(b, new THREE.Quaternion().setFromUnitVectors(from, dir.clone().normalize())); };
+  const UP = V3(0, 1, 0);
+  aim('pelvis', 'spine_01', UP); aim('spine_01', 'spine_02', UP); aim('spine_02', 'spine_03', UP); aim('spine_03', 'neck_01', UP); aim('neck_01', 'Head', UP);
+  root.updateMatrixWorld(true); bone('Head').quaternion.copy(wq(bone('Head').parent).invert().multiply(headRest));     // face dead ahead
+  const sides = ['l', 'r'].map(s => ({ s, sx: Math.sign(wp('thigh_' + s).x) || 1 }));
+  for (const { s, sx } of sides) {
+    aim('thigh_' + s, 'calf_' + s, V3(0, -.02, 1)); aim('calf_' + s, 'foot_' + s, V3(0, -1, .02)); aim('foot_' + s, 'ball_' + s, V3(0, -.3, 1));
+    root.updateMatrixWorld(true); bone('clavicle_' + s).quaternion.copy(wq(bone('clavicle_' + s).parent).invert().multiply(clavRest[s]));
+    aim('upperarm_' + s, 'lowerarm_' + s, V3(sx, 0, 0)); aim('lowerarm_' + s, 'hand_' + s, V3(sx, 0, 0));   // arms out of the way for measuring
+  }
+  const bake = () => {
+    const out = []; root.updateMatrixWorld(true);
+    root.traverse(o => {
+      if (!o.isSkinnedMesh) return;
+      o.skeleton.update();
+      const src = o.geometry, pos = src.attributes.position, arr = new Float32Array(pos.count * 3), v = V3();
+      for (let i = 0; i < pos.count; i++) { v.fromBufferAttribute(pos, i); o.applyBoneTransform(i, v); v.applyMatrix4(o.matrixWorld); arr[i * 3] = v.x; arr[i * 3 + 1] = v.y; arr[i * 3 + 2] = v.z; }
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(arr, 3));
+      if (src.attributes.uv) g.setAttribute('uv', src.attributes.uv);
+      g.setIndex(src.index); g.computeVertexNormals();
+      out.push({ geo: g, eyes: pos.count < 2000 });
+    });
+    return out;
+  };
+  const probeMat = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
+  let probe = new THREE.Mesh(bake().find(p => !p.eyes).geo, probeMat);
+  // how thick is the thigh? the kilt lies on it and the hands lie on the kilt
+  const A = STATUE.at, th = {}, kn = {};
+  for (const { s } of sides) { th[s] = wp('thigh_' + s); kn[s] = wp('calf_' + s); }
+  const mid = th.l.clone().lerp(kn.l, .5), top = hit(probe, mid.x, mid.y + .5, mid.z, 0, -1, 0);
+  const thighR = top ? Math.max(.06, top.y - mid.y) : .09, KILT = .014;
+  // arms: a two-bone reach that brings each wrist to rest on the kilt, elbow back and a little out
+  for (const { s, sx } of sides) {
+    const S = wp('upperarm_' + s), a = S.distanceTo(wp('lowerarm_' + s)), b = wp('lowerarm_' + s).distanceTo(wp('hand_' + s));
+    const T = th[s].clone().lerp(kn[s], .5); T.y += thighR + KILT + .028;
+    const to = T.clone().sub(S), d = Math.min(to.length(), (a + b) * .999), dir = to.clone().normalize();
+    const along = (a * a - b * b + d * d) / (2 * d), rise = Math.sqrt(Math.max(0, a * a - along * along));
+    const pole = V3(sx * .18, -.75, -.6); pole.addScaledVector(dir, -pole.dot(dir)).normalize();
+    const E = S.clone().addScaledVector(dir, along).addScaledVector(pole, rise);
+    aim('upperarm_' + s, 'lowerarm_' + s, E.clone().sub(S)); aim('lowerarm_' + s, 'hand_' + s, T.clone().sub(E));
+    // hand flat on the thigh: fingers forward, knuckles level with the index finger on the inside
+    const fwd = V3(0, -.06, 1).normalize(); aim('hand_' + s, 'middle_01_' + s, fwd);
+    const across = wp('index_01_' + s).sub(wp('pinky_01_' + s)); across.addScaledVector(fwd, -across.dot(fwd)).normalize();
+    const want = V3(-sx, 0, 0); want.addScaledVector(fwd, -want.dot(fwd)).normalize();
+    turnWorld(bone('hand_' + s), new THREE.Quaternion().setFromUnitVectors(across, want));
+    for (const f of ['index', 'middle', 'ring', 'pinky']) { aim(f + '_01_' + s, f + '_02_' + s, V3(0, -.1, 1)); aim(f + '_02_' + s, f + '_03_' + s, V3(0, -.3, 1)); }
+    aim('thumb_01_' + s, 'thumb_02_' + s, V3(-sx * .5, -.1, 1)); aim('thumb_02_' + s, 'thumb_03_' + s, V3(-sx * .3, -.2, 1));
+  }
+  STATUE.parts = bake(); probe = new THREE.Mesh(STATUE.parts.find(p => !p.eyes).geo, probeMat);
+  for (const n of ['Head', 'pelvis', 'foot_l', 'foot_r']) A[n] = wp(n);
+  Object.assign(A, { thighR, KILT, thL: th.l, thR: th.r, knee: kn.l.clone().add(kn.r).multiplyScalar(.5) });
+  // measure the head, chin, chest and shoulders so that everything he wears is fitted to him
+  const H = A.Head, f = (x, y) => hit(probe, x, y, H.z + 1, 0, 0, -1);
+  A.top = (hit(probe, H.x, H.y + 1, H.z + .02, 0, -1, 0) || V3(0, H.y + .21, 0)).y;
+  A.side = Math.abs((hit(probe, 1, H.y + .11, H.z + .02, -1, 0, 0) || V3(.085, 0, 0)).x);
+  A.brow = (f(0, H.y + .15) || V3(0, 0, H.z + .1)).z; A.back = (hit(probe, 0, H.y + .11, H.z - 1, 0, 0, 1) || V3(0, 0, H.z - .1)).z;
+  let chin = null; for (let y = H.y + .08, prev = null; y > H.y - .08; y -= .004) { const p = f(0, y); if (prev && p && prev.z - p.z > .03) { chin = prev; break; } if (p) prev = p; }
+  A.chin = chin || V3(0, H.y + .01, H.z + .09);
+  A.lappets = [-1, 1].map(s => { const L = [], R = [];
+    for (let y = A.chin.y + .02; y > A.chin.y - .24; y -= .015) { const a = f(s * .07, y), b = f(s * .125, y); if (a && b && a.z > H.z + .03 && b.z > H.z + .03) { a.z += .01; b.z += .01; L.push(a); R.push(b); } }
+    if (L.length) { L.unshift(V3(s * .075, A.chin.y + .06, H.z + .02), V3(s * .072, L[0].y + .03, L[0].z - .02)); R.unshift(V3(s * .13, A.chin.y + .06, H.z + .02), V3(s * .128, R[0].y + .03, R[0].z - .02)); }
+    return [L, R]; });
+  A.collar = [[], []];
+  for (let i = 0; i < 40; i++) { const t = i / 40 * Math.PI * 2, c = Math.cos(t), sn = Math.sin(t);
+    [.08, .165].forEach((r, k) => { const zz = H.z - .015 + sn * r * (sn > 0 ? .5 : .7); let p = hit(probe, H.x + c * r, A.chin.y - .012, zz, 0, -1, 0); if (!p || p.y < A.chin.y - .17) p = V3(H.x + c * r, A.chin.y - (k ? .15 : .1), zz); p.y += .007; A.collar[k].push(p); }); }
+}
+function makeStatue() {
+  const g = new THREE.Group(), K = 2.25, BASE = .5;
+  box(g, mats.throne, 1.55, BASE, 2.15, 0, BASE / 2, .32, true);                                  // plinth
+  box(g, mats.gold, 1.59, .07, 2.19, 0, BASE - .035, .32);
+  if (!STATUE.parts.length) return g;
+  const fig = new THREE.Group(); fig.scale.setScalar(K); fig.position.y = BASE; g.add(fig);
+  for (const p of STATUE.parts) { const m = new THREE.Mesh(p.geo, p.eyes ? eyeMat : mats.statue); m.castShadow = !p.eyes; m.receiveShadow = !p.eyes; fig.add(m); }
+  const A = STATUE.at, H = A.Head, P = A.pelvis, foot = A.foot_l.clone().add(A.foot_r).multiplyScalar(.5);
+  // throne: seat block, high back with a gold rail, arm-height side slabs, footrest
+  const seat = A.thL.y - A.thighR - .005, backZ = P.z - .2;
+  box(fig, mats.throne, .62, seat, .52, P.x, seat / 2, P.z - .02, true);
+  box(fig, mats.throne, .66, H.y - .02, .13, P.x, (H.y - .02) / 2, backZ - .065, true);
+  box(fig, mats.gold, .68, .03, .15, P.x, H.y - .005, backZ - .065);
+  for (const s of [-1, 1]) box(fig, mats.gold, .03, seat + .01, .5, P.x + s * .325, (seat + .01) / 2, P.z - .02);
+  const rest = Math.max(.03, foot.y - .03);
+  box(fig, mats.throne, .56, rest, .42, P.x, rest / 2, foot.z + .07, true);
+  // the royal kilt: one pleated wrap over both thighs, from the waist to just above the knees
+  if (!G.kilt) {
+    const w = Math.abs(A.thR.x - A.thL.x) / 2 + A.thighR + A.KILT, hgt = A.thighR + A.KILT, r = hgt * .85, s = new THREE.Shape();
+    s.moveTo(-w + r, -hgt); s.lineTo(w - r, -hgt); s.quadraticCurveTo(w, -hgt, w, -hgt + r); s.lineTo(w, hgt - r); s.quadraticCurveTo(w, hgt, w - r, hgt); s.lineTo(-w + r, hgt); s.quadraticCurveTo(-w, hgt, -w, hgt - r); s.lineTo(-w, -hgt + r); s.quadraticCurveTo(-w, -hgt, -w + r, -hgt);
+    G.kilt = new THREE.ExtrudeGeometry(s, { depth: A.knee.z - P.z - .05, bevelEnabled: true, bevelSize: .008, bevelThickness: .008, bevelSegments: 2, curveSegments: 8 });
+    G.nemesDome = new THREE.SphereGeometry(1, 28, 14, 0, Math.PI * 2, 0, Math.PI * .5);
+    G.nemesHood = new THREE.SphereGeometry(1, 28, 18, Math.PI, Math.PI, 0, Math.PI * .76);
+    G.lappets = A.lappets.filter(([L]) => L.length > 2).map(([L, R]) => bandGeo(L, R));
+    G.collarBand = bandGeo(A.collar[0], A.collar[1], true);
+  }
+  put(fig, G.kilt, mats.linen, (A.thL.x + A.thR.x) / 2, A.thL.y, P.z - .03, true);
+  // headcloth: a fitted cap, a gold brow band, the cloth standing out behind the ears, two lappets on the chest
+  const cy = H.y + .14, cz = (A.brow + A.back) / 2, ry = A.top - cy + .014;
+  const dome = put(fig, G.nemesDome, mats.nemes, H.x, cy, cz, true); dome.scale.set(A.side + .016, ry, (A.brow - A.back) / 2 + .016); dome.rotation.x = -.22;
+  const band = put(fig, G.ring, mats.gold, H.x, cy + .004, cz + .002); band.rotation.x = Math.PI / 2 - .22; band.scale.set(A.side + .018, (A.brow - A.back) / 2 + .018, .11);
+  const hood = put(fig, G.nemesHood, mats.nemes2, H.x, H.y + .03, cz + .012, true); hood.scale.set(A.side + .095, A.top - H.y - .03 + .012, (A.brow - A.back) / 2 + .03);
+  for (const lg of G.lappets) { const m = new THREE.Mesh(lg, mats.nemes2); m.castShadow = true; fig.add(m); }
+  const cobra = put(fig, G.cobra, mats.gold, H.x, cy + .035, A.brow + .004); cobra.rotation.x = .3;
+  // false beard from the point of the chin, and the broad collar lying on chest and shoulders
+  const beard = put(fig, G.beard, mats.nemes, H.x, A.chin.y - .045, A.chin.z - .02, true); beard.rotation.x = .12; beard.scale.setScalar(.72);
+  const collar = new THREE.Mesh(G.collarBand, mats.collar); fig.add(collar);
+  return g;
+}
+function stripeTexture(a, b, n, vertical = false) {     // the blue-and-gold stripes of the royal headcloth
+  const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d');
+  for (let i = 0; i < n; i++) { g.fillStyle = i % 2 ? a : b; if (vertical) g.fillRect(i * 128 / n, 0, 128 / n + 1, 128); else g.fillRect(0, i * 128 / n, 128, 128 / n + 1); }
+  for (let i = 0; i < 500; i++) { g.fillStyle = `rgba(${Math.random() < .5 ? '0,0,0' : '230,200,140'},${rnd(.05, .2)})`; g.fillRect(rnd(0, 128), rnd(0, 128), rnd(1, 4), rnd(1, 3)); }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; return t;
+}
+function carvedStoneTexture() {                       // fine-grained stone with no block joints, for sculpture
+  const c = document.createElement('canvas'); c.width = c.height = 256; const g = c.getContext('2d');
+  g.fillStyle = '#b79a6c'; g.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 5000; i++) { g.fillStyle = `rgba(${Math.random() < .5 ? '60,40,20' : '240,220,180'},${rnd(.04, .16)})`; g.fillRect(rnd(0, 256), rnd(0, 256), rnd(1, 3), rnd(1, 3)); }
+  for (let i = 0; i < 40; i++) { const x = rnd(0, 256), y = rnd(0, 256), r = rnd(10, 40), gr = g.createRadialGradient(x, y, 1, x, y, r); gr.addColorStop(0, `rgba(${Math.random() < .5 ? '70,50,30' : '225,200,150'},.18)`); gr.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = gr; g.fillRect(x - r, y - r, r * 2, r * 2); }
+  g.strokeStyle = 'rgba(50,32,14,.5)'; g.lineWidth = 1.2;
+  for (let i = 0; i < 7; i++) { let x = rnd(0, 256), y = rnd(0, 256); g.beginPath(); g.moveTo(x, y); for (let k = 0; k < 8; k++) { x += rnd(-14, 14); y += rnd(6, 20); g.lineTo(x, y); } g.stroke(); }   // hairline cracks
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; return t;
+}
+
+// ---------- wall lights ----------
+// A full-size version of the explorer's torch, set in a wrought-iron holder: wall plate, two arms,
+// a ring that grips the shaft and a cup that takes its foot. Built facing +x; buildSegment turns it
+// to face into the corridor. The torch leans out from the wall and its fire still burns straight up.
+function makeSconce(intensity = 34) {
+  const grp = new THREE.Group(), LEAN = -.42, S = 2.5;
+  box(grp, mats.iron, .05, .95, .2, .025, -.25, 0);
+  for (const y of [.14, -.64]) { const stud = put(grp, G.ball, mats.iron, .06, y, 0); stud.scale.set(.03, .045, .045); }
+  const foot = new THREE.Vector3(.2, -.62, 0), dir = new THREE.Vector3(Math.sin(-LEAN), Math.cos(LEAN), 0), at = d => foot.clone().addScaledVector(dir, d);
+  // lower arm and cup
+  box(grp, mats.iron, foot.x + .02, .045, .06, (foot.x + .02) / 2, foot.y - .02, 0, true);
+  const cup = put(grp, G.holderCup, mats.iron, foot.x, foot.y, 0, true); cup.rotation.z = LEAN;
+  // upper arm and ring
+  const ringAt = at(.55);
+  box(grp, mats.iron, ringAt.x - .07, .04, .05, (ringAt.x - .07) / 2, ringAt.y, 0, true);
+  const ring = put(grp, G.holderRing, mats.iron, ringAt.x, ringAt.y, 0, true); ring.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), dir);
+  const curl = put(grp, G.holderRing, mats.iron, .09, ringAt.y - .09, 0); curl.scale.setScalar(.7);
+  // the torch itself
+  const torch = makeHandTorch(intensity); torch.scale.setScalar(S); torch.rotation.z = LEAN; torch.position.copy(at(.15 * S + .03)); grp.add(torch);
+  return grp;
+}
+
+function buildKit(i, g) {
+  const k = new THREE.Group(); g.add(k);
+  const X = HALF_W;
+  if (i === 0) {            // guardians: two seated statues watching the path
+    for (const s of [-1, 1]) { const st = makeStatue(); st.position.set(s * (X - 1.0), 0, -9.7); st.rotation.y = -s * .6; k.add(st); }
+    makeHeap(.5, k, -(X - 1.0), -3.0); const u0 = makeUrn(1.1); u0.position.set(X - .8, 0, -3.2); k.add(u0);
+  } else if (i === 1) {     // treasure room
+    makeHeap(1.05, k, -(X - 1.2), -9.2); makeHeap(.8, k, X - 1.1, -10.0); makeHeap(.6, k, X - .9, -3.0); makeHeap(.45, k, -(X - .8), -3.6);
+    const ch = makeChest(); ch.position.set(X - 1.0, 0, -8.2); ch.rotation.y = -1.1; k.add(ch);
+    const ch2 = makeChest(); ch2.position.set(-(X - .9), 0, -11.2); ch2.rotation.y = 1.3; k.add(ch2);
+  } else if (i === 2) {     // sarcophagi standing against the walls
+    for (const s of [-1, 1]) {
+      const sc = makeSarcophagus(); sc.position.set(s * (X - .75), 0, -9.4); sc.rotation.y = -s * Math.PI / 2; k.add(sc);
+      for (const dz of [-1.5, 1.5]) { const u = makeUrn(rnd(.8, 1.15)); u.position.set(s * (X - .65), 0, -9.4 + dz); k.add(u); }
+    }
+    makeHeap(.5, k, X - .9, -3.1);
+  } else if (i === 3) {     // ruin: broken columns, rubble, a shaft of cool light from a crack above
+    const c1 = makeColumn(2.4, true); c1.position.set(-(X - 1.1), 0, -9.6); k.add(c1);
+    const c2 = makeColumn(4.3, false); c2.position.set(X - 1.1, 0, -9.6); k.add(c2);
+    const d1 = put(k, G.column, mats.columnRound, -(X - 1.9), .46, -7.6, true); d1.scale.y = .5; d1.rotation.set(0, .5, Math.PI / 2);
+    const d2 = put(k, G.column, mats.columnRound, -(X - 1.2), .46, -3.4, true); d2.scale.y = .3; d2.rotation.set(0, -.3, Math.PI / 2);
+    for (let n = 0; n < 9; n++) { const r = put(k, G.rocks[n % 3], mats.rock, (Math.random() < .5 ? -1 : 1) * rnd(X - 1.9, X - .5), .14, rnd(-11.5, -2.5), true); const s = rnd(.18, .5); r.scale.set(s, s * .7, s); r.rotation.set(rnd(0, 6), rnd(0, 6), 0); }
+    const shaft = new THREE.Mesh(G.shaft, new THREE.MeshBasicMaterial({ map: tex.shaft, color: 0x9fe0d0, transparent: true, opacity: .2, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+    shaft.position.set(X - 2.2, HEIGHT / 2, -6.0); shaft.rotation.z = .12; k.add(shaft);
+    const pool = sprite(tex.goldGlow, { opacity: .22, color: 0x9fe0d0 }); pool.position.set(X - 2.5, .3, -6.0); pool.scale.set(3.4, 1.2, 1); k.add(pool);
+    makeHeap(.4, k, X - 2.4, -6.1);
+  } else {                  // offering room: rows of urns and gold bowls
+    for (const s of [-1, 1]) {
+      for (let n = 0; n < 4; n++) { const u = makeUrn(rnd(.85, 1.35), n % 2 ? mats.clay : mats.clay2); u.position.set(s * (X - .7 - (n % 2) * .25), 0, -8.2 - n * .95); k.add(u); }
+      const bowl = put(k, G.bowl, mats.gold, s * (X - .9), .62, -3.2, true); box(k, mats.pillar, .9, .5, .9, s * (X - .9), .25, -3.2, true);
+      addGlint(k, s * (X - .9), .9, -3.2, .6); bowl.rotation.y = 1;
+    }
+    makeHeap(.55, k, -(X - 1.5), -10.4);
+  }
+  return k;
+}
+
+let wallN = 0;
+function buildSegment() {
+  const g = new THREE.Group();
+  const floor = put(g, G.floor, mats.floor, 0, 0, -ROOM / 2); floor.rotation.x = -Math.PI / 2;
+  const ceil = put(g, G.floor, mats.ceil, 0, HEIGHT, -ROOM / 2); ceil.rotation.x = Math.PI / 2;
+  for (const z of [-ROOM * .3, -ROOM * .66]) box(g, mats.beam, HALF_W * 2, .4, .7, 0, HEIGHT - .2, z);
+  for (const s of [-1, 1]) {
+    const wall = put(g, G.wall, mats.walls[wallN++ % mats.walls.length], s * HALF_W, HEIGHT / 2, -ROOM / 2); wall.rotation.y = -s * Math.PI / 2;
+    box(g, mats.pillar, .3, .4, ROOM, s * (HALF_W - .15), .2, -ROOM / 2);                       // skirting
+    const sand = put(g, G.sand, mats.sand, s * (HALF_W - 1.1), .02, -ROOM / 2); sand.rotation.set(-Math.PI / 2, 0, s > 0 ? Math.PI : 0); sand.receiveShadow = true;
+    for (const z of [-1.3, -7.7]) { box(g, mats.column, .42, HEIGHT, .9, s * (HALF_W - .2), HEIGHT / 2, z); box(g, mats.gold, .5, .14, 1.0, s * (HALF_W - .2), HEIGHT * .845, z); }
+    // doorway at the far end of the room
+    // the jambs stop under the lintel: running them to the ceiling put their faces in exactly the same plane as the
+    // lintel's, and the two flickered through each other in the top corners whenever the camera moved a hair
+    box(g, mats.column, 1.5, 4.7, 1.2, s * (HALF_W - .75), 4.7 / 2, -ROOM + .6, true);
+    box(g, mats.trim, 1.8, .4, 1.5, s * (HALF_W - .75), 4.5, -ROOM + .6);
+    box(g, mats.pillar, 1.8, .5, 1.5, s * (HALF_W - .75), .25, -ROOM + .6);
+    box(g, mats.gold, .1, 3.75, .12, s * (HALF_W - 1.52), 2.4, -ROOM + 1.22);
+    const wing = box(g, mats.gold, 1.5, .2, .08, s * 1.25, 5.42, -ROOM + 1.24); wing.rotation.z = s * .14;
+    // torch in an iron holder on the wall, mid-room
+    const t = makeSconce(); t.scale.setScalar(.68); t.position.set(s * (HALF_W - .02), 2.35, -ROOM * .42); t.rotation.y = s > 0 ? Math.PI : 0; g.add(t);
+    // hanging roots
+    for (let n = 0; n < 3; n++) { const len = rnd(.7, 2.4); box(g, mats.vine, .05, len, .05, s * rnd(HALF_W - 1.3, HALF_W - .15), HEIGHT - len / 2, rnd(-ROOM + 2, -1)); }
+    // a little spilled gold in every room
+    makeHeap(rnd(.28, .4), g, s * (HALF_W - rnd(.7, 1.2)), -ROOM + rnd(1.8, 2.6));
+  }
+  box(g, mats.lintel, HALF_W * 2, HEIGHT - 4.7, 1.2, 0, 4.7 + (HEIGHT - 4.7) / 2, -ROOM + .6);       // lintel
+  box(g, mats.gold, HALF_W * 2 - 3, .2, 1.3, 0, 4.6, -ROOM + .6);
+  const disc = put(g, G.disc, mats.gold, 0, 5.42, -ROOM + 1.24); disc.rotation.x = Math.PI / 2;
+  addGlint(g, 0, 5.42, -ROOM + 1.4, .9);
+  g.userData.kits = []; for (let i = 0; i < KITS; i++) g.userData.kits.push(buildKit(i, g));
+  scene.add(g); return g;
+}
+const kitOf = r => r <= 0 ? 0 : (r * 3 + (r >> 2)) % KITS;
+function placeSegments() {
+  // rooms room-1 .. room+3 are on stage; each segment object keeps showing the same room until it scrolls off
+  for (let r = room - 1; r < room - 1 + SEGMENTS; r++) {
+    const s = segs[((r % SEGMENTS) + SEGMENTS) % SEGMENTS]; s.position.z = -r * ROOM;
+    const kit = kitOf(r); s.userData.kits.forEach((k, i) => k.visible = i === kit);
+  }
+}
+
+// ---------- particles ----------
+function makePoints(n, size, map, color, opacity, blending = THREE.AdditiveBlending) {
+  const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 3), 3));
+  const pts = new THREE.Points(geo, new THREE.PointsMaterial({ size, map, color, opacity, transparent: true, depthWrite: false, blending, sizeAttenuation: true }));
+  pts.frustumCulled = false; scene.add(pts);
+  return { pts, pos: geo.attributes.position, n, v: new Float32Array(n * 3), life: new Float32Array(n) };
+}
+function cloud(x, y, z, size, life, vx = 0, vy = .4, vz = 0, opacity = .5, color = 0x8a7458) {
+  let c = clouds.find(c => c.t >= c.life);
+  if (!c) { if (clouds.length > 40) return; const s = sprite(tex.puff, { blend: THREE.NormalBlending, opacity: 0 }); scene.add(s); c = { s }; clouds.push(c); }
+  c.s.position.set(x, y, z); c.s.material.color.setHex(color); c.s.material.rotation = Math.random() * 6;
+  Object.assign(c, { t: 0, life, size, vx, vy, vz, op: opacity });
+}
+function dropRock(x, y, z, s, mesh) {
+  const m = mesh || new THREE.Mesh(G.rocks[(Math.random() * G.rocks.length) | 0], mats.rubble);
+  if (!mesh) m.scale.set(s * rnd(.8, 1.2), s * rnd(.55, 1.0), s * rnd(.8, 1.2));
+  m.position.set(x, y, z); m.rotation.set(rnd(0, 6), rnd(0, 6), rnd(0, 6)); m.castShadow = true;
+  m.userData = { vy: -rnd(0, 3), spin: rnd(-3, 3), rest: mesh ? mesh.userData.rest : s * .35, big: !!mesh || s > .7 };
+  scene.add(m); rocks.push(m);
+}
+
+// ---------- explorer ----------
+function play(name, { once = false, fade = .18, speed = 1 } = {}) {
+  if (current === name || !actions[name]) return;
+  const next = actions[name];
+  next.reset(); next.timeScale = speed; next.setLoop(once ? THREE.LoopOnce : THREE.LoopRepeat, Infinity); next.clampWhenFinished = once;
+  next.fadeIn(fade).play();
+  if (actions[current]) actions[current].fadeOut(fade);
+  current = name;
+}
+function finishRun() { const res = runTween.res; runTween = null; room++; placeSegments(); camT.fov = 50; if (!collapsed) play('Idle'); res(); }
+const ease = k => k < .5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
+
+// The pack ships one palette texture: turn the rogue's greens into khaki and his greys into leather.
+function recolour(mat) {
+  const img = mat.map && mat.map.image; if (!img) return;
+  const c = document.createElement('canvas'); c.width = img.width; c.height = img.height;
+  const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(img, 0, 0);
+  const d = g.getImageData(0, 0, c.width, c.height), p = d.data;
+  for (let i = 0; i < p.length; i += 4) {
+    const r = p[i], gr = p[i + 1], b = p[i + 2], mx = Math.max(r, gr, b), mn = Math.min(r, gr, b), v = mx / 255, s = mx ? (mx - mn) / mx : 0;
+    if (s > .25 && gr >= r && gr >= b * .8) { const k = Math.min(1, v * 1.3); p[i] = 30 + 190 * k; p[i + 1] = 24 + 160 * k; p[i + 2] = 14 + 104 * k; }
+    else if (s < .2 && v < .9) { const t = Math.min(1, (0.9 - v) / .2); p[i] = r + (34 + 128 * v - r) * t; p[i + 1] = gr + (22 + 88 * v - gr) * t; p[i + 2] = b + (12 + 56 * v - b) * t; }
+  }
+  g.putImageData(d, 0, 0);
+  const t = new THREE.CanvasTexture(c), o = mat.map;
+  t.flipY = o.flipY; t.colorSpace = o.colorSpace; t.wrapS = o.wrapS; t.wrapT = o.wrapT; t.magFilter = o.magFilter; t.minFilter = o.minFilter; t.generateMipmaps = o.generateMipmaps;
+  mat.map = t; mat.needsUpdate = true;
+}
+
+// ---------- public API (used by play.html) ----------
+const API = {
+  ready: false,
+  /** run into the next room; resolves when he has arrived */
+  run(ms = 1200) {
+    return new Promise(res => {
+      facingT = Math.PI; play('Running_A', { speed: 1.25 }); camT.fov = 57; stepT = 0;
+      const tw = runTween = { from: heroZ, to: -(room + 1) * ROOM - STAND, t0: simNow, ms, res };
+      // frames stop while the tab is in the background; never leave the round waiting on them
+      setTimeout(() => { if (runTween === tw) { heroZ = tw.to; finishRun(); } }, ms + 500);
+    });
+  },
+  /** arrive without the run (turbo) */
+  jump() { room++; heroZ = -room * ROOM - STAND; camZ = heroZ; placeSegments(); play('Idle'); },
+  /** the ceiling comes down on him */
+  collapse() {
+    collapsed = true; eventT = 0; shake = 1; runTween = null;
+    Object.assign(camT, { y: 3.6, z: 5.8, ly: .6, lz: -2.0, fov: 56 });
+    play('Hit_B', { once: true, fade: .06 });
+    died = false;
+    // small rocks all through the room
+    for (let i = 0; i < 80; i++) {
+      let x = rnd(-1, 1) * (HALF_W - .4), z = heroZ + 5 - rnd(0, 18); const s = rnd(.2, .95);
+      if (Math.abs(x) < 1.2 && Math.abs(z - heroZ) < 1.3 && s > .4) x = (x < 0 ? -1 : 1) * rnd(1.3, 2.4);   // do not bury him out of sight
+      dropRock(x, HEIGHT + rnd(0, 11), z, s);
+    }
+    // the big pieces are the tomb's own: painted column drums and broken pieces of the painted walls.
+    // Some come down around him, and a pile of them seals the doorway ahead.
+    const doorZ = heroZ - (ROOM - STAND) + 1.4;
+    const big = [['wall', -1.7, heroZ - 2.2, .12, 0], ['col', 1.9, heroZ + 1.0, .47, .15], ['wall', .4, heroZ - 3.6, .12, .35],
+      // across the doorway: two drums side by side, a third in the dip between them, wall pieces propped against the heap
+      ['door', -.3, doorZ - .5, .47, .5], ['door', .3, doorZ + .5, .47, .6], ['door', 0, doorZ, 1.25, .8], ['lean', -1.2, doorZ + 1.35, .7, .95], ['lean', 1.3, doorZ + 1.3, .65, 1.05], ['wall', .2, doorZ + 2.4, .12, 1.1]];
+    big.forEach(([kind, x, z, rest, delay], i) => {
+      let m;
+      if (kind === 'col') { m = new THREE.Mesh(G.column, mats.columnRound); m.scale.set(1, rnd(.5, .85), 1); m.rotation.set(rnd(-.12, .12), rnd(0, 3), Math.PI / 2 + rnd(-.1, .1)); }
+      else if (kind === 'door') { m = new THREE.Mesh(G.column, mats.columnRound); m.scale.set(1, rnd(1.0, 1.25), 1); m.rotation.set(0, rnd(-.12, .12), Math.PI / 2); }
+      else { m = new THREE.Mesh(G.wallBits[i % G.wallBits.length], [mats.walls[i % mats.walls.length], mats.rubble]); m.scale.set(ROOM, HEIGHT, 1); m.rotation.set(kind === 'lean' ? -.75 + rnd(-.1, .1) : -Math.PI / 2 + rnd(-.18, .18), rnd(-.15, .15), kind === 'lean' ? rnd(-.3, .3) : rnd(0, 6)); }
+      m.receiveShadow = true; m.userData.rest = rest;
+      const lie = m.rotation.clone();
+      dropRock(x, HEIGHT + 2 + delay * 22, z, 1, m); m.rotation.copy(lie); m.userData.spin = rnd(-.4, .4); m.userData.settle = lie;
+    });
+    // dust bursts out of the ceiling straight away
+    for (let i = 0; i < 8; i++) cloud(rnd(-3, 3), HEIGHT - rnd(.3, 1.2), heroZ + rnd(-9, 5), rnd(2.5, 4.5), rnd(1.2, 2), 0, -1.6, 0, .5);
+  },
+  /** he escaped: turns round, cheers, and the gold flies */
+  cheer() {
+    cheering = true; eventT = 0; facingT = 0; play('Cheer', { fade: .15 });
+    Object.assign(camT, { y: 2.2, z: 4.6, ly: 1.35, lz: 0, fov: 46 });
+    for (let i = 0; i < 190; i++) {
+      const late = i >= 100, m = new THREE.Mesh(G.coin, mats.coin), a = Math.random() * 6.28, sp = late ? rnd(2, 5.6) : rnd(1.2, 4.2);
+      m.position.set(Math.cos(a) * .5, rnd(.3, 1.2), heroZ + Math.sin(a) * .5);
+      m.rotation.set(rnd(0, 6), rnd(0, 6), rnd(0, 6)); m.scale.setScalar(1.5);
+      m.userData = { vx: Math.cos(a) * sp, vy: rnd(6, 12.5), vz: Math.sin(a) * sp, spin: rnd(-12, 12), delay: late ? rnd(.55, 1.3) : rnd(0, .5) };
+      m.visible = false; scene.add(m); coins.push(m);
+    }
+  },
+  /** back to the vault entrance for a new round */
+  reset() {
+    collapsed = false; cheering = false; shake = 0; runTween = null; eventT = 0; nextRumble = 6;
+    for (const r of rocks) scene.remove(r); rocks.length = 0;
+    for (const c of coins) scene.remove(c); coins.length = 0;
+    for (const c of clouds) { c.t = c.life; c.s.material.opacity = 0; }
+    if (torchObj && torchHome) { torchHome.parent.add(torchObj); torchObj.position.copy(torchHome.p); torchObj.quaternion.copy(torchHome.q); torchObj.scale.copy(torchHome.s); torchObj.userData.rec.base = torchHome.base; torchObj.userData.fire.scale.setScalar(1); }
+    torchFall = null; fled = 0; if (heroRoot) heroRoot.position.y = 0; if (loot) loot.visible = false; if (renderer) renderer.toneMappingExposure = 1.08;
+    Object.assign(camT, CAM_HOME); Object.assign(cam, CAM_HOME);
+    room = 0; heroZ = -STAND; camZ = heroZ; facing = facingT = Math.PI; placeSegments(); play('Idle', { fade: .01 });
+  },
+  setHeat(f) { heat = f; },
+  /** testing aid: run the scene forward by hand, e.g. when the tab is in the background */
+  _view(o, face) { Object.assign(camT, o); Object.assign(cam, o); if (face !== undefined) facing = facingT = face; },
+  _advance(s) { for (let t = 0; t < s; t += 1 / 60) step(1 / 60); renderer.render(scene, camera); },
+};
+
+function resize() {
+  const r = frame.getBoundingClientRect(); if (!r.width) return;
+  renderer.setSize(r.width, r.height, false);
+  camera.aspect = r.width / r.height;
+  // an upright phone sees a narrow slice of the corridor, so open the lens up to keep the walls and statues in view
+  fovK = camera.aspect < 1 ? Math.min(1.5, 1 + (1 - camera.aspect) * .9) : 1;
+  camera.fov = cam.fov * fovK; camera.updateProjectionMatrix();
+}
+let fovK = 1;
+
+// if the machine cannot keep up, drop the expensive things instead of the frame rate
+let perfN = 0, perfSum = 0, lowQ = false;
+function watchPerf(raw) {
+  if (lowQ || raw > .25 || document.visibilityState !== 'visible') return;
+  perfSum += raw; if (++perfN < 120) return;
+  if (perfSum / perfN > 1 / 38) { lowQ = true; renderer.setPixelRatio(1); key.castShadow = false; motes.pts.visible = false; resize(); }
+  perfN = 0; perfSum = 0;
+}
+
+function tick() {
+  requestAnimationFrame(tick);
+  const raw = clock.getDelta();
+  watchPerf(raw); step(Math.min(raw, .05), Math.min(raw, 1)); renderer.render(scene, camera);
+}
+// one step of the whole scene; time is the scene's own clock so it can also be stepped by hand (API._advance)
+function step(dt, real = dt) {
+  // the run keeps real time even when frames are slow, so a round never drags
+  simNow += real * 1000; const now = simNow;
+  eventT += dt;
+  if (collapsed && !died && eventT > .5) {
+    died = true; play('Death_A', { once: true, fade: .12 });
+    if (torchObj) { scene.attach(torchObj); torchFall = { vx: rnd(-.9, .9), vy: 1.2, vz: -1.4 }; torchObj.userData.rec.base = 5; torchObj.userData.fire.scale.setScalar(.5); }
+  }
+  if (torchFall && !torchFall.done) {            // the torch drops, bounces once and gutters on the floor
+    const f = torchFall, o = torchObj; f.vy -= 22 * dt; o.position.x += f.vx * dt; o.position.y += f.vy * dt; o.position.z += f.vz * dt; o.quaternion.slerp(LIE, Math.min(1, dt * 7));
+    if (o.position.y <= .07) { o.position.y = .07; if (Math.abs(f.vy) > 1.6) { f.vy *= -.28; f.vx *= .5; f.vz *= .5; } else { f.done = true; o.quaternion.copy(LIE); } }
+  }
+
+  const running = !!runTween;
+  if (runTween) {
+    const k = Math.min(1, (now - runTween.t0) / runTween.ms);
+    heroZ = runTween.from + (runTween.to - runTween.from) * ease(k);
+    stepT -= dt; if (stepT <= 0) { stepT = .17; cloud(rnd(-.2, .2), .15, heroZ + .4, rnd(.5, .8), .55, 0, .5, 1.2, .28, 0xa89070); }
+    if (k >= 1) finishRun();
+  }
+  heroRoot.position.z = heroZ;
+  facing += (facingT - facing) * Math.min(1, dt * 9); heroRoot.rotation.y = facing;
+  if (carry) { carryW += ((current === 'Idle' || current === 'Running_A' ? 1 : 0) - carryW) * Math.min(1, dt * 9); carry.setEffectiveWeight(carryW); }
+  mixer.update(dt);
+
+  // chase camera: he pulls ahead, the camera catches up
+  camZ += (heroZ - camZ) * (1 - Math.exp(-dt * 3.0));
+  const ck = 1 - Math.exp(-dt * 2.6); for (const p in cam) cam[p] += (camT[p] - cam[p]) * ck;
+  if (Math.abs(camera.fov - cam.fov * fovK) > .01) { camera.fov = cam.fov * fovK; camera.updateProjectionMatrix(); }
+  // the deeper he is, the more the vault grumbles
+  if (heat > .3 && !collapsed && !cheering) { nextRumble -= dt; if (nextRumble <= 0) { nextRumble = rnd(4, 9) - heat * 2.5; shake = Math.min(1, shake + .1 + heat * .18); for (let i = 0; i < 3; i++) dropRock(rnd(-1, 1) * (HALF_W - .6), HEIGHT, heroZ - rnd(1.5, 8), rnd(.08, .2)); cloud(rnd(-2, 2), HEIGHT - .5, heroZ - rnd(1, 7), 1.6, 1.3, 0, -1.2, 0, .3); } }
+  if (heat > .06 && !collapsed && !cheering) {
+    trickle -= dt;
+    if (trickle <= 0) {
+      trickle = rnd(.5, 1.6) / (.35 + heat * 2.2);
+      const x = rnd(-1, 1) * (HALF_W - .5), z = heroZ - rnd(-3, 10);
+      for (let i = 0, n = 1 + ((heat * 3) | 0); i < n; i++) dropRock(x + rnd(-.3, .3), HEIGHT - .1 + rnd(0, .6), z + rnd(-.3, .3), rnd(.035, .07 + heat * .09));
+      cloud(x, HEIGHT - .4, z, rnd(.5, .9) + heat * .6, rnd(1.1, 1.7), 0, -2.4, 0, .16 + heat * .22);          // a puff where it breaks loose
+      if (window.AUDIO) setTimeout(() => window.AUDIO.pebble(heat > .6 && Math.random() < .3), 520);   // it takes about half a second to reach the floor
+      if (heat > .45 && Math.random() < .5) cloud(x, HEIGHT - 1.6, z, .5 + heat * .5, 1.4, 0, -3.2, 0, .14 + heat * .14);   // and a thread of dust after it
+    }
+    if (rocks.length > 140) { for (let i = rocks.length - 1; i >= 0; i--) { const r = rocks[i]; if (r.userData.done && r.position.z > heroZ + 16) { scene.remove(r); rocks.splice(i, 1); } } }
+  }
+  shake *= Math.pow(collapsed ? .45 : .25, dt); const sh = shake * .35 + heat * .012;
+  const bob = running ? Math.sin(now * .021) * .05 : 0, orbit = cheering ? Math.sin(eventT * .7) * .9 : 0;
+  // The steady unease that grows with depth is a smooth sway. The frame-by-frame random tremble belongs to real jolts only
+  // (a rumble, the collapse): applied all the time it made the walls shimmer whenever he stood still deep in the vault.
+  const jolt = shake * .35 * .25;
+  const rx = (Math.sin(now * .047) + Math.sin(now * .083 + 1.3) * .6) * sh * .5 + (Math.random() - .5) * jolt, ry = (Math.sin(now * .061 + .7) + Math.sin(now * .029) * .7) * sh * .5 + (Math.random() - .5) * jolt;
+  camera.position.set(cam.x + orbit + rx, cam.y + bob + ry, camZ + cam.z);
+  camera.lookAt(cam.lx, cam.ly, camZ + cam.lz);
+  camera.rotation.z += Math.sin(now * .038 + 2) * sh * .035;
+
+  // key light with the only real shadow: it follows him
+  key.position.set(1.6, HEIGHT - .5, heroZ + 3.2); keyTarget.position.set(0, .6, heroZ - .6);
+  key.intensity = collapsed ? 60 : 30;
+  winLight.position.set(0, 2.4, heroZ + 1.6);
+  winLight.intensity += ((cheering ? 30 + 10 * Math.sin(now * .012) : 0) - winLight.intensity) * Math.min(1, dt * 5);
+  farGlow.position.set(0, 2.6, camZ - 43); farGlow.material.opacity = collapsed ? Math.max(0, .5 - eventT) : .5 - heat * .3;
+
+  // mood: cool and still at the entrance, hot and dusty the deeper he goes; choking dust when it falls
+  C1.setHex(0x0b1714).lerp(C2.setHex(0x1b0b05), heat);
+  if (collapsed) C1.lerp(C2.setHex(0x4a3a27), Math.min(1, eventT * 1.4));
+  scene.fog.color.copy(C1); scene.background.copy(C1);
+  const fogNear = collapsed ? Math.max(6, 12 - eventT * 6) : 12, fogFar = collapsed ? Math.max(30, 46 - eventT * 16) : 46 - heat * 6;
+  scene.fog.near = fogNear; scene.fog.far = fogFar;
+  eyeMat.color.setHex(0x40ffd8).lerp(C2.setHex(0xff3a18), heat); if (collapsed) eyeMat.color.setHex(0xff2a10);
+  const dim = collapsed ? Math.max(.7, 1 - eventT * .6) : 1;
+  C1.setHex(0xffb070).lerp(C2.setHex(0xff6a34), collapsed ? .6 : heat * .8);
+  for (const f of flames) {
+    // torch flicker: smooth waves that get livelier with depth. No frame-by-frame random jump, which strobed the light
+    // on the walls beside each torch; that is kept for the collapse alone.
+    const n = .82 + .18 * Math.sin(now * .013 + f.seed) + .10 * Math.sin(now * .031 + f.seed * 3) + Math.sin(now * .043 + f.seed * 5) * Math.sin(now * .0171 + f.seed * 2) * (.06 + heat * .08) + (collapsed ? (Math.random() - .5) * .5 : 0);
+    f.flame.scale.set(f.sx * (.9 + n * .15), f.sy * n, 1); f.halo.material.opacity = .3 * n * dim;
+    if (f.upright) { f.upright.parent.getWorldQuaternion(Q); f.upright.quaternion.copy(Q.invert()); }
+    for (const t of f.tongues) {
+      t.ph += dt * t.rate * (1 + heat * .4); const k = t.ph % 1, sway = k * f.size * (running && f.upright ? .5 : .2);
+      t.s.position.set(Math.sin(t.ph * 5 + t.seed) * sway, f.y + k * f.size * .55, Math.cos(t.ph * 4.3 + t.seed) * sway + (running && f.upright ? k * f.size * .5 : 0));
+      const sc = f.size * (1.05 - k * .6); t.s.scale.set(.42 * sc, 1.0 * sc, 1); t.s.material.opacity = Math.pow(Math.sin(k * Math.PI), .8) * .8 * dim;
+    }
+    if (f.light) { f.light.intensity = f.base * n * dim; if (f.wall) f.light.color.copy(C1); }
+  }
+  for (const g of glints) {
+    const k = Math.pow(Math.max(0, Math.sin(now * g.rate + g.seed)), 14);
+    g.s.material.opacity = k * .95; g.s.scale.setScalar(g.size * (.5 + k * .7)); g.s.material.rotation = now * .0004 + g.seed;
+  }
+
+  // dust motes drifting in the torchlight (they wrap around the camera, so there are always some)
+  { const p = motes.pos.array, v = motes.v;
+    for (let i = 0; i < motes.n; i++) { const j = i * 3;
+      p[j] += (v[j] + Math.sin(now * .0006 + i) * .08) * dt; p[j + 1] += (v[j + 1] + Math.cos(now * .0005 + i * 1.7) * .06) * dt; p[j + 2] += v[j + 2] * dt;
+      if (p[j + 1] > HEIGHT - .2) p[j + 1] = .2; if (p[j + 1] < .1) p[j + 1] = HEIGHT - .3;
+      if (p[j + 2] > camZ + 9) p[j + 2] -= 32; else if (p[j + 2] < camZ - 23) p[j + 2] += 32;
+    } motes.pos.needsUpdate = true; motes.pts.material.opacity = collapsed ? .9 : .55 + heat * .25; }
+  // embers rising from the torches
+  { const p = embers.pos.array, v = embers.v, L = embers.life;
+    for (let i = 0; i < embers.n; i++) { const j = i * 3; L[i] -= dt;
+      if (L[i] <= 0) { const f = flames[(Math.random() * flames.length) | 0]; f.flame.getWorldPosition(V); if (Math.abs(V.z - camZ) > 30) { p[j + 1] = -99; L[i] = rnd(.1, .5); continue; }
+        p[j] = V.x + rnd(-.1, .1); p[j + 1] = V.y + .1; p[j + 2] = V.z + rnd(-.1, .1); v[j] = rnd(-.25, .25); v[j + 1] = rnd(.7, 1.9); v[j + 2] = rnd(-.25, .25); L[i] = rnd(.7, 1.9); }
+      p[j] += (v[j] + Math.sin(now * .004 + i) * .3) * dt; p[j + 1] += v[j + 1] * dt; p[j + 2] += v[j + 2] * dt;
+    } embers.pos.needsUpdate = true; }
+  // grit sifting from the ceiling when the vault is restless
+  { const p = grit.pos.array, v = grit.v, active = collapsed ? grit.n : Math.floor(grit.n * Math.min(1, heat * 1.1));
+    for (let i = 0; i < grit.n; i++) { const j = i * 3;
+      if (p[j + 1] > 0) { p[j + 1] -= v[j + 1] * dt; }
+      else if (i < active && Math.random() < dt * (collapsed ? 6 : 1.2)) { p[j] = rnd(-1, 1) * (HALF_W - .3); p[j + 1] = HEIGHT - .1; p[j + 2] = heroZ + rnd(-10, 6); v[j + 1] = rnd(5, 9); }
+      else p[j + 1] = -99;
+    } grit.pos.needsUpdate = true; }
+  // dust clouds and footstep puffs
+  for (const c of clouds) { if (c.t >= c.life) continue; c.t += dt; const k = c.t / c.life;
+    c.s.position.x += c.vx * dt; c.s.position.y += c.vy * dt; c.s.position.z += c.vz * dt; c.vy *= 1 - dt * 1.5;
+    c.s.scale.setScalar(c.size * (.5 + k * 1.3)); c.s.material.opacity = k >= 1 ? 0 : c.op * Math.sin(Math.min(1, k * 4) * Math.PI / 2) * (1 - k); }
+  // the dust wave that rolls up the corridor at him a moment after the ceiling goes
+  if (collapsed && eventT > .35 && eventT < 1.5 && Math.random() < dt * 22) cloud(rnd(-3, 3), rnd(.4, 3.4), heroZ - rnd(2, 8), rnd(4, 7), rnd(1.6, 2.6), rnd(-.3, .3), .5, rnd(5, 9), .55);
+
+  for (const r of rocks) {
+    const u = r.userData; if (u.done) continue;
+    u.vy -= 26 * dt; r.position.y += u.vy * dt; r.rotation.x += u.spin * dt; r.rotation.z += u.spin * .6 * dt;
+    if (r.position.y <= u.rest) {
+      r.position.y = u.rest;
+      if (Math.abs(u.vy) > 3) { if (u.big) { shake = Math.min(1.2, shake + (u.settle ? .45 : .14)); cloud(r.position.x, u.rest + .4, r.position.z, u.settle ? 4 : 2, 1.5, rnd(-.6, .6), 1.2, rnd(-.4, .8), .5); } u.vy *= u.settle ? -.08 : -.22; if (u.settle) { r.rotation.copy(u.settle); u.spin = 0; } }
+      else u.done = true;
+    }
+  }
+  for (const c of coins) {
+    const u = c.userData; if (u.done) continue;
+    if (u.delay > 0) { u.delay -= dt; if (u.delay <= 0) c.visible = true; continue; }
+    u.vy -= 22 * dt; c.position.x += u.vx * dt; c.position.y += u.vy * dt; c.position.z += u.vz * dt; c.rotation.x += u.spin * dt; c.rotation.y += u.spin * .7 * dt;
+    if (Math.abs(c.position.x) > HALF_W - .2) { c.position.x = Math.sign(c.position.x) * (HALF_W - .2); u.vx *= -.4; }
+    if (c.position.y <= .05) { c.position.y = .05; if (Math.abs(u.vy) > 2.5) { u.vy *= -.38; u.vx *= .6; u.vz *= .6; u.spin *= .5; } else { u.done = true; c.rotation.set(rnd(-.08, .08), rnd(0, 6), rnd(-.08, .08)); } }
+  }
+}
+
+const G = {};
+async function init() {
+  renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+  renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
+  renderer.outputColorSpace = THREE.SRGBColorSpace; renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.08;
+  renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  scene = new THREE.Scene(); scene.background = new THREE.Color(0x0b1714); scene.fog = new THREE.Fog(0x0b1714, 12, 46);
+  camera = new THREE.PerspectiveCamera(50, 16 / 9, .1, 90); clock = new THREE.Clock();
+  scene.add(new THREE.HemisphereLight(0x5a5a50, 0x120b05, .34));
+
+  // key light: warm, from above and behind the camera, and the one light that casts shadows
+  key = new THREE.SpotLight(0xffd6a0, 42, 22, .5, .8, 1.4); key.castShadow = true;
+  key.shadow.mapSize.set(1024, 1024); key.shadow.camera.near = 1; key.shadow.camera.far = 20; key.shadow.bias = -.0015; key.shadow.normalBias = .03; key.shadow.radius = 5;
+  keyTarget = new THREE.Object3D(); key.target = keyTarget; scene.add(key, keyTarget);
+  winLight = new THREE.PointLight(0xffd870, 0, 14, 1.6); scene.add(winLight);
+
+  tex.flame = radialTexture([[0, 'rgba(255,244,200,1)'], [.25, 'rgba(255,170,60,.9)'], [.6, 'rgba(255,90,20,.25)'], [1, 'rgba(255,60,0,0)']], 128, .6);
+  tex.halo = radialTexture([[0, 'rgba(255,170,80,.9)'], [.4, 'rgba(255,120,40,.3)'], [1, 'rgba(255,90,20,0)']]);
+  tex.goldGlow = radialTexture([[0, 'rgba(255,205,110,.9)'], [.5, 'rgba(255,170,60,.25)'], [1, 'rgba(255,150,40,0)']]);
+  tex.dot = radialTexture([[0, 'rgba(255,255,255,1)'], [.4, 'rgba(255,255,255,.5)'], [1, 'rgba(255,255,255,0)']], 32);
+  tex.puff = radialTexture([[0, 'rgba(255,255,255,.95)'], [.45, 'rgba(255,255,255,.5)'], [1, 'rgba(255,255,255,0)']]);
+  tex.far = radialTexture([[0, 'rgba(120,235,215,.9)'], [.35, 'rgba(50,150,140,.35)'], [1, 'rgba(20,80,80,0)']]);
+  tex.glint = glintTexture(); tex.shaft = shaftTexture(); tex.tongue = tongueTexture();
+
+  const wallTex = stoneTexture('wall'); wallTex.repeat.set(3, 1.5);
+  const floorTex = stoneTexture('floor'); floorTex.repeat.set(1.5, 3);
+  const runTex = stoneTexture('floor'); runTex.repeat.set(.5, 3);
+  const pilTex = stoneTexture('wall'); pilTex.repeat.set(.5, 1);
+  const slabTex = stoneTexture('floor'); slabTex.repeat.set(.5, .5);
+  const starTex = starCeilingTexture(); starTex.repeat.set(3, 6); tex.wallBump = wallBumpTexture();
+  const colTex = columnTexture(), linTex = lintelTexture();
+  const flag = flagstoneTextures(); flag.map.repeat.set(1.5, 3); flag.bump.repeat.set(1.5, 3);
+  const std = (o) => new THREE.MeshStandardMaterial({ roughness: .92, metalness: 0, ...o });
+  mats = {
+    wall: std({ map: wallTex, bumpMap: wallTex, bumpScale: 2.2 }), floor: std({ map: flag.map, bumpMap: flag.bump, bumpScale: 3.2, roughness: .88, color: 0xb39c7c }),
+    runner: std({ map: runTex, bumpMap: runTex, bumpScale: 1.5, color: 0xffe2b0, roughness: .7 }),
+    ceil: std({ map: starTex, emissive: 0xffffff, emissiveMap: starTex, emissiveIntensity: .16 }), beam: std({ map: pilTex, color: 0x8a7a66 }),
+    pillar: std({ map: pilTex, bumpMap: pilTex, bumpScale: 2, color: 0xe2d2b0 }), stone: std({ color: 0x9c8a68, roughness: .85 }),
+    slab: std({ map: slabTex, bumpMap: slabTex, bumpScale: 2, color: 0xbfae90 }),
+    trim: std({ color: 0x8a5a2a, roughness: .7 }), metal: std({ color: 0x4a2f18, roughness: .6, metalness: .3 }),
+    wood: std({ color: 0x5a3519, roughness: .8 }), clay: std({ color: 0xa25a32, roughness: .75, side: THREE.DoubleSide }), clay2: std({ color: 0x3f6f78, roughness: .6, side: THREE.DoubleSide }),
+    vine: std({ color: 0x2f4a22 }), rock: std({ color: 0xa88e68, flatShading: true }),
+    heap: new THREE.MeshStandardMaterial({ color: 0xe9a92e, metalness: .8, roughness: .42, emissive: 0x4a2c00 }),
+    gold: new THREE.MeshStandardMaterial({ color: 0xf2b53a, metalness: .9, roughness: .32, emissive: 0x4a2c00, flatShading: true }),
+    coin: new THREE.MeshStandardMaterial({ color: 0xffc94a, metalness: .85, roughness: .25, emissive: 0x6a4200 }),
+  };
+  mats.walls = [0, 1, 2, 3].map(() => std({ map: muralTexture(), bumpMap: tex.wallBump, bumpScale: 1.6, roughness: .9, color: 0xa8926e }));
+  mats.column = std({ map: colTex, roughness: .9, color: 0xb09a76 }); mats.lintel = std({ map: linTex, roughness: .9, color: 0xb09a76 });
+  const woodTex = woodTexture(), ragTex = ragTexture(); ragTex.repeat.set(2, 1);
+  Object.assign(mats, { wood: std({ map: woodTex, roughness: .7 }), rag: std({ map: ragTex, roughness: 1, emissive: 0xff5a10, emissiveMap: ragTex, emissiveIntensity: 1.6 }),
+    leather: std({ color: 0x3d2412, roughness: .6 }), leatherDark: std({ color: 0x1f1208, roughness: .7 }), cord: std({ color: 0x8a7446, roughness: .95 }),
+    brass: new THREE.MeshStandardMaterial({ color: 0xb58d3c, metalness: .9, roughness: .35 }) });
+  const carved = carvedStoneTexture(); carved.repeat.set(3, 3); const nemesTex = stripeTexture('#1b3166', '#c2922c', 8); nemesTex.repeat.set(1, 3); const collarTex = stripeTexture('#1b3166', '#c2922c', 6, true); collarTex.repeat.set(1, 1);
+  Object.assign(mats, { statue: std({ map: carved, bumpMap: carved, bumpScale: .6, roughness: .78, color: 0xd8c4a0 }), throne: std({ map: carved, bumpMap: carved, bumpScale: .6, roughness: .82, color: 0xc4b08c }),
+    linen: std({ map: carved, roughness: .9, color: 0xf2ead6 }), nemes: std({ map: nemesTex, roughness: .6 }), nemes2: std({ map: nemesTex, roughness: .6, side: THREE.DoubleSide }), collar: std({ map: collarTex, roughness: .5, metalness: .3, side: THREE.DoubleSide }),
+    bronze: new THREE.MeshStandardMaterial({ color: 0x8a5a26, metalness: .85, roughness: .42 }), iron: new THREE.MeshStandardMaterial({ color: 0x2b2724, metalness: .7, roughness: .55, side: THREE.DoubleSide }), coal: new THREE.MeshStandardMaterial({ color: 0x1a0c05, emissive: 0xff4a0a, emissiveIntensity: 1.4, roughness: 1 }) });
+  const sandTex = sandTexture(); sandTex.repeat.set(1, 3);
+  Object.assign(mats, { clay: std({ map: potteryTexture('#a8603a', '#3a2010', '#ead6a4'), roughness: .72, side: THREE.DoubleSide }), clay2: std({ map: potteryTexture('#2c7c84', '#c99a2e', '#0f2f3a'), roughness: .32, side: THREE.DoubleSide }),
+    plank: std({ map: plankTexture(), roughness: .8, side: THREE.DoubleSide }), coffin: std({ map: coffinTexture(), roughness: .42, metalness: .35 }),
+    goldSmooth: new THREE.MeshStandardMaterial({ color: 0xe0a93a, metalness: .85, roughness: .32, emissive: 0x3a2200 }), dark: std({ color: 0x14100c, roughness: .5 }),
+    columnRound: std({ map: colTex, roughness: .9, color: 0xb09a76 }), sand: new THREE.MeshStandardMaterial({ map: sandTex, transparent: true, opacity: .75, color: 0xcbb590, depthWrite: false, roughness: 1, polygonOffset: true, polygonOffsetFactor: -2 }),
+    gems: [0xc2182a, 0x1a8f5a, 0x2a52c8].map(c => new THREE.MeshStandardMaterial({ color: c, emissive: c, emissiveIntensity: .35, roughness: .15, metalness: .2, flatShading: true })) });
+  mats.rubble = std({ map: carved, bumpMap: carved, bumpScale: 1.2, roughness: .95, color: 0xbfa27a });
+  eyeMat = new THREE.MeshBasicMaterial({ color: 0x40ffd8 });
+  { const s = new THREE.Shape(); s.moveTo(-.12, .2); s.lineTo(.12, .2); s.quadraticCurveTo(.2, .16, .225, .0); s.lineTo(.205, -.19); s.lineTo(-.205, -.19); s.lineTo(-.225, .0); s.quadraticCurveTo(-.2, .16, -.12, .2);
+    G.nemesDrape = new THREE.ExtrudeGeometry(s, { depth: .05, bevelEnabled: true, bevelSize: .012, bevelThickness: .012, bevelSegments: 2 }); }
+  Object.assign(G, {
+    dome: new THREE.SphereGeometry(1, 24, 12, 0, Math.PI * 2, 0, Math.PI * .56), ring: new THREE.TorusGeometry(1, .1, 8, 28),
+    cobra: new THREE.ConeGeometry(.014, .07, 8), beard: new THREE.CylinderGeometry(.017, .026, .13, 10), collar: new THREE.CylinderGeometry(.065, .165, .06, 28, 1, true),
+    holderRing: new THREE.TorusGeometry(.075, .014, 8, 20), holderCup: new THREE.CylinderGeometry(.075, .05, .1, 12, 1, true),
+    firebowl: new THREE.LatheGeometry([[0, 0], [.08, 0], [.1, .04], [.07, .1], [.2, .2], [.33, .3], [.37, .37], [.34, .37], [.2, .27], [0, .23]].map(p => new THREE.Vector2(p[0], p[1])), 20), petal: new THREE.ConeGeometry(.05, .15, 4),
+    floor: new THREE.PlaneGeometry(HALF_W * 2, ROOM), runner: new THREE.PlaneGeometry(2.4, ROOM), wall: new THREE.PlaneGeometry(ROOM, HEIGHT),
+    stick: new THREE.CylinderGeometry(.06, .09, .9, 6), cup: new THREE.CylinderGeometry(.16, .08, .2, 8),
+    heap: new THREE.SphereGeometry(1, 14, 6, 0, Math.PI * 2, 0, Math.PI / 2), coin: new THREE.CylinderGeometry(.085, .085, .025, 10), rock: rockGeo(1),
+    nemes: new THREE.CylinderGeometry(.36, .62, .82, 4), eye: new THREE.SphereGeometry(.045, 8, 6), ball: new THREE.SphereGeometry(1, 12, 10),
+    sarc: new THREE.CylinderGeometry(.66, .44, 2.9, 6), column: new THREE.CylinderGeometry(.44, .5, 3, 12), disc: new THREE.CylinderGeometry(.5, .5, .1, 24),
+    shaft: new THREE.CylinderGeometry(.25, 1.5, HEIGHT, 16, 1, true),
+    urn: new THREE.LatheGeometry([[0, 0], [.14, 0], [.165, .03], [.13, .07], [.2, .2], [.3, .42], [.335, .6], [.3, .78], [.2, .9], [.13, .96], [.12, 1.04], [.17, 1.1], [.19, 1.125], [.16, 1.125], [.1, 1.06]].map(p => new THREE.Vector2(p[0], p[1])), 24),
+    lug: new THREE.TorusGeometry(.075, .02, 6, 12, Math.PI), goblet: new THREE.LatheGeometry([[0, 0], [.07, 0], [.075, .015], [.02, .04], [.018, .14], [.05, .17], [.085, .28], [.09, .3], [.075, .3], [.04, .19], [0, .18]].map(p => new THREE.Vector2(p[0], p[1])), 14), gem: new THREE.OctahedronGeometry(.05),
+    coffin: new THREE.LatheGeometry([[0, 0], [.3, 0], [.35, .05], [.31, .25], [.34, .9], [.43, 1.6], [.52, 2.05], [.48, 2.2], [.31, 2.3], [.275, 2.38], [.3, 2.5], [.31, 2.62], [.26, 2.75], [.14, 2.84], [0, 2.86]].map(p => new THREE.Vector2(p[0], p[1])), 28),
+    rod: new THREE.CylinderGeometry(.014, .014, .55, 6), chestLid: new THREE.CylinderGeometry(.31, .31, .95, 14, 1, false, 0, Math.PI), sand: new THREE.PlaneGeometry(2.2, ROOM),
+    rocks: [rockGeo(1), rockGeo(2.3), rockGeo(4.1)], wallBits: [wallBitGeo(.2, .52), wallBitGeo(.5, .5), wallBitGeo(.78, .55), wallBitGeo(.35, .45)], columnBase: new THREE.CylinderGeometry(.6, .66, .12, 18).translate(0, .06, 0),
+    capital: new THREE.LatheGeometry([[.44, 0], [.47, .1], [.62, .42], [.72, .5], [.66, .5], [0, .5]].map(p => new THREE.Vector2(p[0], p[1])), 20),
+    bowl: new THREE.LatheGeometry([[0, 0], [.16, 0], [.2, .06], [.5, .3], [.46, .3], [.18, .1], [0, .1]].map(p => new THREE.Vector2(p[0], p[1])), 14),
+  });
+
+  const loader = new GLTFLoader();
+  // download progress for the loading screen: each file counts by its share of the total size (MB)
+  const SHARE = { 'Moves.glb': .85, 'StatueBody.web.glb': .6, 'Explorer.web.glb': 1.65 }, got = {};
+  const load = url => { const k = url.split('/').pop();
+    const tell = f => { got[k] = f; let s = 0, t = 0; for (const n in SHARE) { s += (got[n] || 0) * SHARE[n]; t += SHARE[n]; } document.dispatchEvent(new CustomEvent('scene3d-progress', { detail: s / t })); };
+    return loader.loadAsync(url, e => { if (e.total) tell(e.loaded / e.total); }).then(g => { tell(1); return g; }); };
+  const [lib, statueBody] = await Promise.all([load('art/3d/explorer/Moves.glb'), load('art/3d/explorer/StatueBody.web.glb').catch(() => null)]);
+  if (statueBody) prepareStatue(statueBody, lib.animations.find(c => c.name === 'Sitting_Idle_Loop'));
+  for (let i = 0; i < SEGMENTS; i++) segs.push(buildSegment());
+  for (const f of flames) f.wall = true;
+
+  farGlow = sprite(tex.far, { fog: false, opacity: .9 }); farGlow.scale.set(30, 22, 1); farGlow.renderOrder = -1; scene.add(farGlow);
+  motes = makePoints(260, .07, tex.dot, 0xffc890, .6);
+  for (let i = 0; i < motes.n; i++) { motes.pos.setXYZ(i, rnd(-HALF_W, HALF_W), rnd(.2, HEIGHT - .3), rnd(-23, 9) - STAND); motes.v[i * 3] = rnd(-.06, .06); motes.v[i * 3 + 1] = rnd(-.03, .07); motes.v[i * 3 + 2] = rnd(-.05, .05); }
+  embers = makePoints(46, .09, tex.dot, 0xff8a30, 1); for (let i = 0; i < embers.n; i++) { embers.pos.setY(i, -99); embers.life[i] = rnd(0, 2); }
+  grit = makePoints(160, .1, tex.dot, 0xb39a78, .8, THREE.NormalBlending); for (let i = 0; i < grit.n; i++) grit.pos.setY(i, -99);
+
+  // The explorer: a realistic-proportioned body, outfit, head, hat and pack assembled by
+  // tools/build_explorer.py; his movements come from the animation library, which shares the skeleton.
+  const gltf = await load('art/3d/explorer/Explorer.web.glb');
+  hero = gltf.scene; hero.scale.setScalar(HERO_SCALE);
+  hero.traverse(o => {
+    if (!o.isMesh) return;
+    o.frustumCulled = false; o.castShadow = true;
+    const m = o.material;
+    if (/Hair/i.test(m.name)) { m.color.setHex(0x4a2e18); m.transparent = false; m.alphaTest = .35; m.side = THREE.DoubleSide; m.depthWrite = true; }   // the pack's hair is grey, made to be tinted
+    if (m.normalScale) m.normalScale.multiplyScalar(.8);
+    const tint = { Canvas: 0x6b5a34, CanvasDark: 0x4f4226, Bedroll: 0x7a3526, Leather: 0x4a2a13, Brass: 0xb58d3c, Rope: 0xa58c58, Canteen: 0x3f4d3c, Felt: 0x553a1c, Band: 0x1c1108 }[m.name]; if (tint) m.color.setHex(tint);
+  });
+  heroRoot = new THREE.Group(); heroRoot.add(hero); scene.add(heroRoot);
+  const blob = new THREE.Mesh(new THREE.CircleGeometry(.55, 20), new THREE.MeshBasicMaterial({ color: 0, transparent: true, opacity: .16, depthWrite: false }));
+  blob.rotation.x = -Math.PI / 2; blob.position.y = .02; heroRoot.add(blob);
+  mixer = new THREE.AnimationMixer(hero);
+  // The game's five moves come from the library, but his torch arm (the left: that is the hand the library's torch pose raises) is layered separately:
+  //  - "grip": the fingers of that hand always stay closed round the torch;
+  //  - "carry": while he stands or runs, that arm keeps the torch-carrying pose, so the torch is
+  //    held up and steady instead of being pumped like a sprinter's fist.
+  const ARM = /^(clavicle_r|upperarm_r|lowerarm_r|hand_r)\./, FINGERS = /^(index|middle|ring|pinky|thumb)_\d\d(_leaf)?_r\./;
+  const pick = (clip, name, keep) => new THREE.AnimationClip(name, clip.duration, clip.tracks.filter(keep));
+  const src = n => lib.animations.find(c => c.name === n);
+  const torchIdle = src('Idle_Torch_Loop');
+  const MOVES = { Idle: ['Idle_Torch_Loop', true], Running_A: ['Sprint_Loop', true], Hit_B: ['Hit_Head', false], Death_A: ['Death01', false], Cheer: ['Dance_Loop', false] };
+  for (const [name, [clipName, carries]] of Object.entries(MOVES)) {
+    const clip = src(clipName); if (!clip) { console.warn('animation missing:', clipName); continue; }
+    actions[name] = mixer.clipAction(pick(clip, name, t => !FINGERS.test(t.name) && !(carries && ARM.test(t.name))));
+  }
+  mixer.clipAction(pick(torchIdle, 'grip', t => FINGERS.test(t.name))).play();
+  carry = mixer.clipAction(pick(torchIdle, 'carry', t => ARM.test(t.name))); carry.play();
+
+  // he carries a torch: it lights the room around him as he goes. Put it in his fist: the handle lies
+  // along the row of knuckles, through the middle of the curled fingers, flame on the thumb side.
+  const torch = makeHandTorch(), hand = hero.getObjectByName('hand_l');
+  if (hand) {
+    actions.Idle.play(); mixer.update(0); hero.updateMatrixWorld(true);
+    const local = n => { const b = hero.getObjectByName(n); return b ? hand.worldToLocal(b.getWorldPosition(new THREE.Vector3())) : null; };
+    const joints = ['index', 'middle', 'ring', 'pinky'].flatMap(f => ['_01_l', '_02_l', '_03_l'].map(s => local(f + s))).filter(Boolean);
+    const a = local('index_01_l'), b = local('pinky_01_l');
+    if (joints.length && a && b) {
+      const centre = joints.reduce((s, p) => s.add(p), new THREE.Vector3()).multiplyScalar(1 / joints.length);
+      torch.position.copy(centre); torch.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), a.sub(b).normalize());
+    }
+    actions.Idle.stop();
+    hand.add(torch);
+  } else { torch.position.set(.3, 1.1, 0); hero.add(torch); }
+  API._torch = torch; torchObj = torch; torchHome = { parent: torch.parent, p: torch.position.clone(), q: torch.quaternion.clone(), s: torch.scale.clone(), base: torch.userData.rec.base };
+  // the sack of loot he carries out in his free hand when he escapes
+  loot = new THREE.Group(); lootHand = hero.getObjectByName('hand_r');
+  { const sackM = std({ color: 0x5e4a2c, roughness: 1 }), sack = put(loot, G.ball, sackM, 0, -.16, 0, true); sack.scale.set(.2, .22, .2);
+    const neck = put(loot, G.cup, sackM, 0, .06, 0, true); neck.scale.set(.5, .6, .5); const tie = put(loot, G.holderRing, mats.cord, 0, .04, 0); tie.rotation.x = Math.PI / 2; tie.scale.setScalar(.55);
+    for (let i = 0; i < 5; i++) { const c = put(loot, G.coin, mats.coin, rnd(-.05, .05), .1 + i * .012, rnd(-.05, .05)); c.rotation.set(rnd(-.8, .8), 0, rnd(-.8, .8)); }
+    loot.visible = false; scene.add(loot); }
+
+  resize(); addEventListener('resize', resize);
+  API.reset();
+  // take over from the 2D picture scene
+  canvas.style.display = 'block';
+  for (const id of ['scenegl', 'scene', 'scene2', 'torch']) { const el = document.getElementById(id); if (el) el.style.display = 'none'; }
+  API.ready = true; window.SCENE3D = API; document.dispatchEvent(new Event('scene3d-ready'));
+  tick();
+}
+init().catch(e => { console.warn('3D scene unavailable — using the 2D scene', e); document.dispatchEvent(new Event('scene3d-failed')); });

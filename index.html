@@ -1,0 +1,2299 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>DEEPER — Playable Prototype · Vaultic Games</title>
+<style>
+  /* Fonts. The design uses Arial Black (headings, numbers) and Segoe UI (text), which exist on Windows only.
+     Without a named stand-in, an iPhone falls back to its default serif face, thin and badly spaced. So:
+     --fh is the heavy face: Arial Black where it exists, otherwise the phone's own heaviest sans-serif;
+     --ft is the text face: Segoe UI where it exists, otherwise the phone's system font. */
+  @font-face{font-family:'DeeperHeavy';font-weight:100 900;font-display:swap;
+    src:local('Arial Black'),local('Arial-Black'),local('AvenirNext-Heavy'),local('Avenir Next Heavy'),local('Roboto Black'),local('Roboto-Black'),
+        local('HelveticaNeue-Bold'),local('Helvetica Neue Bold'),local('Roboto Bold'),local('Roboto-Bold'),local('Arial Bold'),local('Arial-BoldMT')}
+  :root{--fh:'DeeperHeavy','Arial Black',system-ui,-apple-system,Roboto,'Helvetica Neue',Arial,sans-serif;
+        --ft:'Segoe UI',system-ui,-apple-system,Roboto,'Helvetica Neue',Arial,sans-serif}
+  :root{
+    --gold:#f3c14b; --gold-dim:#caa64a; --gold-dark:#7a5a1d;
+    --green-hi:#8be05a; --green:#4caf36; --green-deep:#2f8a25; --green-edge:#1d5a14;
+    --red:#ff5a3c; --text:#f5ecd8; --muted:#bfa97a;
+  }
+  *{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  body{background:#070503;font-family:var(--fh);color:var(--text);min-height:100vh;
+    display:flex;align-items:center;justify-content:center;overflow:hidden}
+
+  .frame{position:relative;width:min(100vw,1180px);aspect-ratio:16/9;border-radius:12px;overflow:hidden;
+    border:1px solid #3a2c12;box-shadow:0 30px 90px rgba(0,0,0,.7);background:#000;user-select:none}
+
+  /* STAGE — everything that moves with the camera */
+  .stage{position:absolute;inset:0;transform-origin:50% 42%;will-change:transform,filter}
+  .scene{position:absolute;inset:-4%;background-size:cover;background-position:center 32%;
+    filter:saturate(1.1) contrast(1.05)}
+  .scene2{position:absolute;inset:-4%;background-size:cover;background-position:center 32%;
+    filter:saturate(1.1) contrast(1.05);opacity:0;transition:opacity .35s}
+  /* living scene: the painted still drawn through a WebGL warp so the explorer and flames move */
+  #scenegl{position:absolute;left:-4%;top:-4%;width:108%;height:108%;display:none;filter:saturate(1.1) contrast(1.05)}
+  /* real-time 3D scene (scene3d.js). Hidden until it has loaded; the 2D scene is the fallback */
+  #scene3d{position:absolute;inset:0;width:100%;height:100%;display:none}
+  #fx{position:absolute;inset:0;pointer-events:none}
+  .torch{position:absolute;inset:0;pointer-events:none;mix-blend-mode:screen;
+    background:radial-gradient(circle 30% 34% at 50% 40%,rgba(255,170,70,.28),rgba(255,120,40,.06) 55%,transparent 72%)}
+  .vig{position:absolute;inset:0;box-shadow:inset 0 0 160px 40px rgba(0,0,0,.7);pointer-events:none;transition:box-shadow .5s}
+  .vig.danger{box-shadow:inset 0 0 210px 70px rgba(120,22,0,.6),inset 0 0 160px 40px rgba(0,0,0,.82)}
+  .flash{position:absolute;inset:0;background:radial-gradient(circle,#fff,#ffd98a);opacity:0;pointer-events:none}
+  .flash.go{animation:fl .55s ease-out}
+  .torch{animation:flick 1.7s infinite}
+  @keyframes flick{0%,100%{filter:brightness(1)}18%{filter:brightness(1.3)}34%{filter:brightness(.82)}52%{filter:brightness(1.18)}71%{filter:brightness(.9)}86%{filter:brightness(1.22)}}
+  .scene.flip,.scene2.flip{transform:scaleX(-1)}
+  /* doorway pass — dips to dark as the explorer runs through into the next room */
+  .pass{position:absolute;inset:0;pointer-events:none;opacity:0;transition:opacity .13s ease-in;
+    background:radial-gradient(circle at 50% 42%,rgba(0,0,0,.55) 0%,#000 62%)}
+  .pass.on{opacity:1}
+  .pass.fall{opacity:.8;transition:opacity .5s;background:radial-gradient(circle at 50% 42%,rgba(90,14,0,.55) 0%,#000 70%)}
+  .floaty{position:absolute;left:50%;top:44%;transform:translate(-50%,0);z-index:7;pointer-events:none;
+    font-size:2rem;letter-spacing:1px;color:#fff3c4;text-shadow:0 0 22px rgba(243,193,75,.9),0 2px 0 #5a3f0a;animation:floatup .95s ease-out forwards}
+  @keyframes floatup{0%{opacity:0;transform:translate(-50%,14px) scale(.6)}18%{opacity:1;transform:translate(-50%,0) scale(1.15)}100%{opacity:0;transform:translate(-50%,-70px) scale(1)}}
+  .steps{position:absolute;left:50%;top:118px;transform:translateX(-50%);display:flex;gap:7px;z-index:5;opacity:0;transition:opacity .3s}
+  .steps.show{opacity:1}
+  .steps i{width:13px;height:13px;border-radius:50%;background:rgba(10,6,2,.8);border:1.5px solid #5a4418;transition:background .3s,box-shadow .3s,transform .3s}
+  .steps i.on{background:var(--gold);border-color:#ffe9a8;box-shadow:0 0 12px rgba(243,193,75,.8)}
+  .steps i.now{transform:scale(1.35)}
+  @keyframes fl{0%{opacity:.6}100%{opacity:0}}
+
+  /* HERO sprite (optional, see art/hero) — stays in place while the world rushes past */
+  .hero{position:absolute;left:50%;bottom:0;z-index:3;pointer-events:none;background-repeat:no-repeat;display:none;
+    filter:drop-shadow(0 10px 14px rgba(0,0,0,.65))}
+
+  /* HUD (does not move with camera) */
+  .logo{position:absolute;top:16px;left:18px;letter-spacing:6px;color:var(--gold);font-size:1.05rem;text-shadow:0 0 18px rgba(243,193,75,.4);z-index:6}
+  .logo small{display:block;font-family:var(--ft);font-size:.54rem;letter-spacing:2px;color:var(--muted);font-weight:400;margin-top:2px}
+  .topright{position:absolute;top:14px;right:16px;display:flex;gap:8px;align-items:center;z-index:6}
+  .pill{background:rgba(14,9,3,.78);border:1.5px solid var(--gold-dark);border-radius:9px;padding:6px 13px;backdrop-filter:blur(3px);text-align:right}
+  .pill .v{color:var(--gold);font-size:.92rem;letter-spacing:1px}
+  .pill .k{font-family:var(--ft);font-size:.52rem;letter-spacing:2px;color:var(--muted)}
+  .ico{background:rgba(14,9,3,.78);border:1.5px solid #3a2c12;border-radius:8px;width:34px;height:34px;display:flex;align-items:center;justify-content:center;color:var(--muted);font-size:.9rem;cursor:pointer}
+  .ico:hover{border-color:var(--gold-dark);color:var(--gold)}
+
+  .plaque{position:absolute;top:20px;left:50%;transform:translateX(-50%);text-align:center;z-index:5;
+    background:linear-gradient(180deg,#241a08,#120c04);padding:8px 44px;
+    clip-path:polygon(18px 0,calc(100% - 18px) 0,100% 50%,calc(100% - 18px) 100%,18px 100%,0 50%);
+    box-shadow:0 0 0 3px var(--gold-dim) inset,0 0 0 5px #3a2a0c inset,0 8px 30px rgba(0,0,0,.7);opacity:0;transition:opacity .3s}
+  .plaque.show{opacity:1}
+  .plaque .x{font-size:2.7rem;letter-spacing:2px;color:var(--gold);text-shadow:0 0 26px rgba(243,193,75,.55),0 2px 0 #5a3f0a;font-variant-numeric:tabular-nums;display:inline-block}
+  .plaque.danger .x{color:var(--red);text-shadow:0 0 28px rgba(255,90,60,.6),0 2px 0 #4a1004}
+  .plaque.punch .x{animation:punch .4s cubic-bezier(.2,1.4,.4,1)}
+  @keyframes punch{0%{transform:scale(1)}35%{transform:scale(1.4);filter:brightness(2)}100%{transform:scale(1)}}
+  .plaque .cap{font-family:var(--ft);font-size:.6rem;letter-spacing:3px;color:var(--muted);margin-top:1px}
+
+  .feed{position:absolute;right:16px;top:70px;width:210px;background:rgba(10,6,2,.55);border:1px solid rgba(202,166,74,.3);
+    border-radius:11px;backdrop-filter:blur(4px);overflow:hidden;font-family:var(--ft);z-index:5}
+  .feed h3{font-size:.56rem;letter-spacing:3px;color:var(--gold-dim);padding:8px 11px 6px;border-bottom:1px solid rgba(202,166,74,.18)}
+  .feed h3 b{color:#6ee387;animation:blink 1.4s infinite}
+  .feed .list{max-height:150px;overflow:hidden}
+  .fi{display:flex;justify-content:space-between;align-items:center;padding:5px 11px;font-size:.7rem;border-bottom:1px solid rgba(202,166,74,.07);animation:slidein .35s}
+  @keyframes slidein{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:none}}
+  .fi .n{color:var(--text);font-weight:600;font-size:.72rem}
+  .fi .t{display:block;font-size:.5rem;color:var(--muted);letter-spacing:1px}
+  .fi .r{font-weight:800;text-align:right;font-variant-numeric:tabular-nums;font-size:.72rem}
+  .r.w{color:#6ee387}.r.l{color:var(--red)}
+  .fi .r small{display:block;font-weight:400;font-size:.54rem;color:var(--muted)}
+
+  .winbox{position:absolute;left:18px;bottom:118px;background:linear-gradient(180deg,#1d1406,#0f0a03);
+    border:2.5px solid var(--gold-dim);border-radius:10px;padding:8px 20px;box-shadow:0 0 0 2px #3a2a0c inset,0 10px 30px rgba(0,0,0,.6);
+    z-index:5;opacity:0;transition:opacity .3s}
+  .winbox.show{opacity:1}
+  .winbox .v{color:var(--gold);font-size:1.5rem;letter-spacing:1px;text-shadow:0 0 18px rgba(243,193,75,.45);font-variant-numeric:tabular-nums}
+  .winbox .k{font-family:var(--ft);font-size:.56rem;letter-spacing:3px;color:var(--muted);margin-top:1px}
+
+  .hz{position:absolute;bottom:122px;left:50%;transform:translateX(-50%);font-family:var(--ft);font-weight:700;
+    font-size:.82rem;letter-spacing:2px;color:#f0e2bb;text-shadow:0 2px 8px #000;z-index:5;text-align:center;width:80%}
+  .hz.danger{color:#ffb09a;animation:blink 1s infinite}
+  @keyframes blink{50%{opacity:.5}}
+
+  .runbar{position:absolute;left:18px;right:18px;bottom:86px;height:24px;display:flex;align-items:center;gap:10px;z-index:5;opacity:0;transition:opacity .3s}
+  .runbar.show{opacity:1}
+  .runbar .cap{font-family:var(--ft);font-size:.6rem;letter-spacing:2px;color:var(--muted);white-space:nowrap}
+  .rb{flex:1;height:9px;background:rgba(10,6,2,.85);border:1px solid #3a2c12;border-radius:99px;position:relative}
+  .rb .fill{position:absolute;left:0;top:0;bottom:0;border-radius:99px;background:linear-gradient(90deg,#8a6516,var(--gold));box-shadow:0 0 14px rgba(243,193,75,.5);transition:width .45s,background .4s}
+  .rb .fill.hot{background:linear-gradient(90deg,#b8531a,var(--red));box-shadow:0 0 16px rgba(255,90,60,.6)}
+  .rb .runner{position:absolute;top:-13px;transform:translateX(-50%);font-size:16px;filter:drop-shadow(0 2px 6px rgba(0,0,0,.8));transition:left .45s}
+  .rb .runner.sprint{animation:bob .25s infinite}
+  @keyframes bob{50%{transform:translateX(-50%) translateY(-3px)}}
+
+  .actions{position:absolute;right:18px;bottom:18px;display:flex;gap:12px;z-index:6}
+  .abtn,.gbtn{border-radius:14px;padding:18px 38px;min-width:210px;cursor:pointer;text-align:center;font-family:var(--fh);font-size:1.4rem;letter-spacing:2px;transition:transform .1s,box-shadow .2s,opacity .2s;border:2px solid}
+  .abtn:active,.gbtn:active{transform:scale(.96)}
+  .abtn{color:#2a1802;background:linear-gradient(180deg,#ffd34d 0%,#e8a82a 55%,#b87a14 100%);border-color:#7a5510;
+    box-shadow:0 0 0 2px #ffe9a8 inset,0 8px 22px rgba(230,170,40,.35),0 5px 0 #7a5510;text-shadow:0 1px 0 rgba(255,255,255,.4)}
+  .abtn.breathe{animation:breathe 1.7s infinite}
+  @keyframes breathe{50%{box-shadow:0 0 0 2px #ffe9a8 inset,0 8px 34px rgba(255,200,60,.6),0 5px 0 #7a5510}}
+  .gbtn{color:#0c2a06;background:linear-gradient(180deg,var(--green-hi) 0%,var(--green) 55%,var(--green-deep) 100%);border-color:var(--green-edge);
+    box-shadow:0 0 0 2px #b9f58a inset,0 8px 22px rgba(60,160,40,.35),0 5px 0 #1d5a14;text-shadow:0 1px 0 rgba(255,255,255,.35)}
+  .gbtn.urge{animation:urge 1s infinite}
+  @keyframes urge{50%{box-shadow:0 0 0 2px #b9f58a inset,0 8px 40px rgba(110,230,80,.75),0 5px 0 #1d5a14;transform:scale(1.04)}}
+  .abtn small,.gbtn small{display:block;font-family:var(--ft);font-weight:700;font-size:.74rem;letter-spacing:1.5px;margin-top:3px}
+  .abtn small{color:#4a2e06}.gbtn small{color:#103a08}
+  .abtn.hide,.gbtn.hide{opacity:0;pointer-events:none}
+  .abtn.dim,.gbtn.dim{opacity:.4;pointer-events:none;animation:none}
+
+  .betbox{position:absolute;left:18px;bottom:18px;display:flex;align-items:center;background:linear-gradient(180deg,#1d1406,#0f0a03);
+    border:2.5px solid var(--gold-dim);border-radius:10px;box-shadow:0 0 0 2px #3a2a0c inset;z-index:6}
+  .betbox button{width:42px;height:54px;background:transparent;border:none;color:var(--gold);font-size:1.4rem;cursor:pointer;font-family:var(--fh)}
+  .betbox button:active{color:#fff}
+  .betbox .bv{padding:0 14px;text-align:center;min-width:78px}
+  .betbox .bv .v{font-size:1.2rem;color:var(--text);letter-spacing:1px;font-variant-numeric:tabular-nums}
+  .betbox .bv .k{font-family:var(--ft);font-size:.52rem;letter-spacing:3px;color:var(--muted)}
+  .betbox.dim{opacity:.4;pointer-events:none}
+
+  .chooser{position:absolute;left:50%;bottom:88px;transform:translateX(-50%);display:flex;gap:10px;z-index:6;transition:opacity .3s}
+  .chooser.hide{opacity:0;pointer-events:none}
+  .vc{width:128px;background:linear-gradient(180deg,rgba(26,18,6,.94),rgba(14,9,3,.94));border:2px solid #3a2c12;border-radius:11px;
+    padding:9px;text-align:center;cursor:pointer;backdrop-filter:blur(3px);transition:transform .15s,border-color .15s,box-shadow .15s}
+  .vc:hover{transform:translateY(-2px)}
+  .vc.sel{border-color:var(--gold);box-shadow:0 0 22px rgba(243,193,75,.35);transform:translateY(-4px)}
+  .vc .nm{font-size:.78rem;letter-spacing:2px}
+  .vc .odds{font-family:var(--ft);font-size:.56rem;color:var(--muted);margin-top:3px;letter-spacing:.5px}
+  .vc .max{font-family:var(--ft);font-size:.66rem;margin-top:4px;color:var(--gold);font-weight:700}
+  .vc.sandstone .nm{color:#e0d2ab}.vc.bronze .nm{color:#f0a85a}.vc.gold .nm{color:var(--gold)}.vc.mythic .nm{color:#c99aff}
+
+  .scrim{position:absolute;inset:0;background:rgba(4,2,0,.55);display:none;flex-direction:column;align-items:center;justify-content:center;gap:12px;z-index:10;padding:20px}
+  .scrim.show{display:flex;animation:fadein .3s}
+  @keyframes fadein{from{opacity:0}to{opacity:1}}
+  .banner{background:linear-gradient(180deg,#241a08,#120c04);padding:9px 50px;
+    clip-path:polygon(20px 0,calc(100% - 20px) 0,100% 50%,calc(100% - 20px) 100%,20px 100%,0 50%);
+    box-shadow:0 0 0 3px var(--gold-dim) inset,0 0 0 5px #3a2a0c inset;
+    font-size:1.5rem;letter-spacing:3px;color:var(--gold);text-shadow:0 0 22px rgba(243,193,75,.5);text-align:center;animation:pop .4s}
+  .banner.bad{color:#ff8a70;box-shadow:0 0 0 3px #a85a3a inset,0 0 0 5px #3a1a0c inset}
+  @keyframes jpglow{50%{box-shadow:0 0 0 3px #fff inset,0 0 60px rgba(243,193,75,1)}}
+  .hugex{font-size:4.2rem;letter-spacing:2px;color:var(--gold);text-shadow:0 0 40px rgba(243,193,75,.6),0 3px 0 #5a3f0a;font-variant-numeric:tabular-nums;animation:pop .45s}
+  @keyframes pop{0%{transform:scale(.3);opacity:0}70%{transform:scale(1.1)}100%{transform:scale(1)}}
+  .wonbox{background:linear-gradient(180deg,#1d1406,#0f0a03);border:3px solid var(--gold-dim);border-radius:12px;padding:11px 40px;text-align:center;box-shadow:0 0 0 2px #3a2a0c inset}
+  .wonbox .k{font-family:var(--ft);font-size:.62rem;letter-spacing:4px;color:var(--muted)}
+  .wonbox .v{font-size:2rem;color:var(--gold);letter-spacing:1px;text-shadow:0 0 22px rgba(243,193,75,.5);margin-top:2px;font-variant-numeric:tabular-nums}
+  .wonbox .v.bad{color:#ff8a70}
+  .revl{font-family:var(--ft);font-size:.76rem;color:#e8dcc0;background:rgba(10,6,2,.7);border:1px dashed #6a5226;border-radius:9px;padding:8px 16px;text-align:center;max-width:440px}
+  .revl b{color:var(--gold)}
+  .disc{font-family:var(--ft);font-size:.76rem;color:#8adfff;background:rgba(4,16,24,.72);border:1px solid #1d4a5a;border-radius:9px;padding:8px 16px;text-align:center;animation:slidein .5s}
+  .disc b{color:#bdeeff}
+  .cbtns{display:flex;gap:12px;margin-top:2px}
+  .cont{border-radius:11px;padding:12px 34px;cursor:pointer;font-family:var(--fh);font-size:1rem;letter-spacing:2px;color:#0c2a06;
+    background:linear-gradient(180deg,var(--green-hi),var(--green) 55%,var(--green-deep));border:2px solid var(--green-edge);
+    box-shadow:0 0 0 2px #b9f58a inset,0 5px 0 #1d5a14}
+  .cont:active{transform:scale(.96)}
+  .ghost{border-radius:11px;padding:12px 22px;cursor:pointer;font-family:var(--ft);font-weight:700;font-size:.78rem;letter-spacing:2px;color:var(--muted);background:rgba(10,6,2,.6);border:1.5px solid #3a2c12}
+
+  .modal{position:absolute;inset:0;background:rgba(4,2,0,.82);display:none;align-items:center;justify-content:center;z-index:20;padding:24px}
+  .modal.show{display:flex}
+  .mcard{width:min(520px,92%);max-height:84%;overflow:auto;background:linear-gradient(180deg,#16100a,#0b0704);border:2px solid var(--gold-dim);border-radius:14px;padding:22px 24px;font-family:var(--ft);box-shadow:0 0 0 2px #3a2a0c inset}
+  .mcard h2{font-family:var(--fh);letter-spacing:3px;color:var(--gold);font-size:1rem;margin-bottom:12px}
+  .mcard p,.mcard li{font-size:.78rem;color:#d8c9a0;line-height:1.5;margin-bottom:7px}
+  .mcard code{font-family:ui-monospace,monospace;font-size:.68rem;color:#8adfff;word-break:break-all;background:rgba(4,16,24,.6);padding:2px 5px;border-radius:4px}
+  .mrow{display:flex;justify-content:space-between;gap:10px;border-bottom:1px solid #2a2010;padding:6px 0;font-size:.74rem}
+  .mrow b{color:var(--gold)}
+  .mclose{margin-top:14px;width:100%;border-radius:10px;padding:11px;cursor:pointer;font-family:var(--fh);letter-spacing:2px;color:#2a1802;background:linear-gradient(180deg,#ffd34d,#e8a82a);border:2px solid #7a5510}
+  input.seed{width:100%;background:rgba(4,16,24,.5);border:1px solid #3a2c12;border-radius:6px;color:#8adfff;padding:6px 8px;font-family:ui-monospace,monospace;font-size:.72rem;margin-top:4px}
+
+  .toast{position:absolute;bottom:78px;left:50%;transform:translateX(-50%);background:rgba(10,6,2,.9);border:1px solid var(--gold-dark);border-radius:8px;padding:8px 16px;font-family:var(--ft);font-size:.74rem;color:var(--gold);z-index:15;opacity:0;transition:opacity .3s;pointer-events:none}
+  .toast.show{opacity:1}
+  .rgline{position:absolute;bottom:2px;left:0;right:0;text-align:center;font-family:var(--ft);font-size:.54rem;color:#5a4a2e;z-index:4}
+  /* ---------- "carved stone and gold" skin: chunky panels and buttons that sit with the 3D scene ---------- */
+  :root{--slab:linear-gradient(180deg,#4d3821 0%,#2e2011 55%,#1c1309 100%);--rim:#e2b24a;--rim-dark:#2a1c08;--under:#150e05}
+  .frame{border:2px solid #5a431c}
+  .frame::before,.frame::after{content:'';position:absolute;left:0;right:0;pointer-events:none;z-index:4}
+  .frame::before{top:0;height:120px;background:linear-gradient(180deg,rgba(6,3,1,.72),transparent)}
+  .frame::after{bottom:0;height:170px;background:linear-gradient(0deg,rgba(6,3,1,.82),transparent)}
+  .frame.s3d .vig{box-shadow:inset 0 0 120px 16px rgba(0,0,0,.5)}
+  .frame.s3d .vig.danger{box-shadow:inset 0 0 170px 40px rgba(120,22,0,.45),inset 0 0 120px 16px rgba(0,0,0,.6)}
+  .logo{font-size:1.25rem;text-shadow:0 3px 0 #5a3f0a,0 0 18px rgba(243,193,75,.45)}
+  .pill,.ico,.feed,.winbox,.betbox{background:var(--slab);border:2px solid var(--rim);backdrop-filter:none;
+    box-shadow:0 0 0 2px var(--rim-dark) inset,0 4px 0 var(--under),0 10px 20px rgba(0,0,0,.5)}
+  .pill{border-radius:12px;padding:6px 14px}
+  .pill .v{font-size:1rem;color:#ffd75a;text-shadow:0 2px 0 #5a3f0a}
+  .pill .k{color:#e3c98f;font-weight:700}
+  .ico{border-radius:12px;width:40px;height:40px;color:#f3d79a;transition:transform .1s}
+  .ico:hover{border-color:#ffe9a8;color:#fff}.ico:active{transform:translateY(3px)}
+  .feed{border-radius:14px}
+  .feed h3{color:#f3d79a;background:rgba(0,0,0,.28);font-weight:800}
+  .winbox{border-radius:14px;border-width:3px;padding:8px 22px 9px}
+  .winbox .v{font-size:1.7rem;color:#ffd75a;text-shadow:0 2px 0 #5a3f0a,0 0 18px rgba(243,193,75,.45)}
+  .winbox .k{color:#e3c98f;font-weight:700}
+  .betbox{border-radius:14px;border-width:3px}
+  .betbox button{font-size:1.6rem;color:#ffd75a;text-shadow:0 2px 0 #5a3f0a}
+  .betbox .bv .v{font-size:1.35rem;color:#fff3d0}
+  .betbox .bv .k{color:#e3c98f;font-weight:700}
+
+  .plaque{top:62px;clip-path:none;border-radius:20px;padding:4px 46px 9px;background:var(--slab);border:3px solid var(--rim);
+    box-shadow:0 0 0 3px var(--rim-dark) inset,0 5px 0 var(--under),0 14px 30px rgba(0,0,0,.6)}
+  .plaque::before,.plaque::after{content:'';position:absolute;top:50%;width:11px;height:11px;margin-top:-6px;border-radius:50%;
+    background:radial-gradient(circle at 35% 30%,#fff3c4,#e2b24a 55%,#8a6516);box-shadow:0 2px 0 rgba(0,0,0,.5)}
+  .plaque::before{left:13px}.plaque::after{right:13px}
+  .plaque .x{font-size:3.1rem;color:#ffd75a;text-shadow:0 4px 0 #6a4708,0 0 26px rgba(255,200,70,.55)}
+  .plaque.danger .x{color:#ff7a52;text-shadow:0 4px 0 #5a1505,0 0 28px rgba(255,90,60,.6)}
+  .plaque .cap{color:#f3d79a;font-weight:800;letter-spacing:4px;font-size:.66rem}
+  .steps{top:166px}
+  .steps i{width:17px;height:17px;border:2px solid #7a5a1d;background:#1c1309;box-shadow:0 2px 0 #0c0803}
+  .steps i.on{background:radial-gradient(circle at 35% 30%,#fff3c4,#f3c14b 55%,#a87a18);border-color:#ffe9a8;box-shadow:0 2px 0 #5a3f0a,0 0 12px rgba(243,193,75,.8)}
+  .hz{background:rgba(14,8,2,.62);border:1.5px solid rgba(226,178,74,.4);border-radius:99px;padding:7px 20px;width:max-content;max-width:88%;font-size:.86rem}
+  .hz:empty,.frame.playing #hz{display:none}
+  .floaty{font-size:2.5rem;color:#ffe27a;text-shadow:0 4px 0 #6a4708,0 0 24px rgba(243,193,75,.9)}
+
+  .abtn,.gbtn{border-radius:20px;padding:15px 34px 18px;border-width:3px;position:relative;overflow:hidden;font-size:1.55rem;transition:transform .08s,box-shadow .08s,opacity .2s}
+  .abtn::before,.gbtn::before,.cont::before{content:'';position:absolute;left:7px;right:7px;top:5px;height:44%;border-radius:13px 13px 50% 50%/13px 13px 22px 22px;
+    background:linear-gradient(180deg,rgba(255,255,255,.5),rgba(255,255,255,0));pointer-events:none}
+  .abtn{background:linear-gradient(180deg,#ffe066 0%,#f4b52c 55%,#c47f12 100%);border-color:#6a4708;
+    box-shadow:0 0 0 2px #fff0b0 inset,0 8px 0 #7a5510,0 16px 26px rgba(0,0,0,.55)}
+  .gbtn{background:linear-gradient(180deg,#a4f06a 0%,#55bb3a 55%,#2f8a25 100%);border-color:#174a10;
+    box-shadow:0 0 0 2px #c8fa9a inset,0 8px 0 #1d5a14,0 16px 26px rgba(0,0,0,.55)}
+  .abtn:active{transform:translateY(6px);box-shadow:0 0 0 2px #fff0b0 inset,0 2px 0 #7a5510,0 6px 12px rgba(0,0,0,.5)}
+  .gbtn:active{transform:translateY(6px);box-shadow:0 0 0 2px #c8fa9a inset,0 2px 0 #1d5a14,0 6px 12px rgba(0,0,0,.5)}
+  .abtn small,.gbtn small{font-size:.8rem;font-weight:800}
+  @keyframes breathe{50%{box-shadow:0 0 0 2px #fff0b0 inset,0 8px 0 #7a5510,0 16px 26px rgba(0,0,0,.55),0 0 38px rgba(255,205,70,.75)}}
+  @keyframes urge{50%{box-shadow:0 0 0 2px #c8fa9a inset,0 8px 0 #1d5a14,0 16px 26px rgba(0,0,0,.55),0 0 42px rgba(120,235,85,.8);transform:scale(1.04)}}
+
+  .abtn.hide,.gbtn.hide{transition:none}
+  .frame.s3d .scrim{background:radial-gradient(ellipse at 50% 45%,rgba(4,2,0,.3),rgba(4,2,0,.78))}
+  .banner{clip-path:none;border-radius:18px;padding:10px 46px 12px;background:var(--slab);border:3px solid var(--rim);
+    box-shadow:0 0 0 3px var(--rim-dark) inset,0 5px 0 var(--under),0 14px 30px rgba(0,0,0,.6);font-size:1.7rem;color:#ffd75a;text-shadow:0 3px 0 #5a3f0a,0 0 22px rgba(243,193,75,.5)}
+  .banner.bad{color:#ff9a7c;border-color:#c0623c;text-shadow:0 3px 0 #4a1004;box-shadow:0 0 0 3px #3a1a0c inset,0 5px 0 var(--under),0 14px 30px rgba(0,0,0,.6)}
+  .hugex{font-size:4.8rem;color:#ffd75a;text-shadow:0 5px 0 #6a4708,0 0 40px rgba(243,193,75,.7)}
+  .wonbox{background:var(--slab);border:3px solid var(--rim);border-radius:16px;box-shadow:0 0 0 2px var(--rim-dark) inset,0 5px 0 var(--under),0 12px 24px rgba(0,0,0,.5)}
+  .wonbox .k{color:#e3c98f;font-weight:800}
+  .wonbox .v{font-size:2.3rem;color:#ffd75a;text-shadow:0 3px 0 #5a3f0a,0 0 22px rgba(243,193,75,.5)}
+  .wonbox .v.bad{color:#ff9a7c;text-shadow:0 3px 0 #4a1004}
+  .revl{background:rgba(20,13,5,.88);border:1.5px solid rgba(226,178,74,.45);border-radius:12px;font-size:.82rem;padding:9px 18px}
+  .cont{position:relative;overflow:hidden;border-radius:16px;padding:13px 38px 15px;font-size:1.15rem;border-width:3px;border-color:#174a10;
+    background:linear-gradient(180deg,#a4f06a,#55bb3a 55%,#2f8a25);box-shadow:0 0 0 2px #c8fa9a inset,0 6px 0 #1d5a14,0 12px 20px rgba(0,0,0,.5);transition:transform .08s,box-shadow .08s}
+  .cont:active{transform:translateY(4px);box-shadow:0 0 0 2px #c8fa9a inset,0 2px 0 #1d5a14}
+  .ghost{border-radius:16px;padding:13px 22px;background:var(--slab);border:2px solid rgba(226,178,74,.6);color:#f3d79a;box-shadow:0 4px 0 var(--under)}
+  .mcard{background:var(--slab);border:3px solid var(--rim);border-radius:18px;box-shadow:0 0 0 3px var(--rim-dark) inset,0 20px 50px rgba(0,0,0,.7)}
+  .mcard h2{color:#ffd75a;text-shadow:0 2px 0 #5a3f0a;font-size:1.1rem}
+  .mclose{border-radius:14px;box-shadow:0 5px 0 #7a5510}
+  /* narrow frames: drop the multiplier plaque below the top-right pills */
+  @media (max-width:900px){ .plaque{top:64px} .plaque .x{font-size:2.5rem} .steps{top:150px} .feed{top:112px;width:176px} .feed .list{max-height:112px} .abtn,.gbtn{min-width:170px;padding:13px 20px 15px;font-size:1.25rem} }
+  /* while a result card is up, clear the round controls out from under it */
+  .frame.over .actions,.frame.over .winbox,.frame.over .steps,.frame.over .betbox,.frame.over .plaque,.frame.over .hz{opacity:0;pointer-events:none;transition:opacity .2s}
+  .frame.s3d .scrim{background:rgba(4,2,0,.38)}
+
+  /* ---------- small screens ---------- */
+  /* the frame never grows taller than the window; the HUD scales with the frame (--ui is set in sizeCanvas) */
+  body{min-height:100dvh}
+  .frame{width:min(100vw,1180px,calc(100vh*16/9));width:min(100vw,1180px,calc(100dvh*16/9))}
+  .logo,.topright,.plaque,.feed,.winbox,.hz,.steps,.bets,.actions,.toast,.rgline,.floaty,.scrim>*,.mcard{zoom:var(--ui,1)}
+  /* phone on its side: the scene fills the whole screen instead of a 16:9 box with bars */
+  @media (orientation:landscape) and (max-height:500px){
+    .frame{width:100vw;height:100vh;height:100dvh;aspect-ratio:auto;border:0;border-radius:0}
+    .feed .list{max-height:76px}
+    .hz{bottom:112px;font-size:.74rem}
+    .rgline{display:none}
+  }
+  /* phone upright: full-screen scene, status on top, bet and the two big buttons stacked at the bottom */
+  @media (orientation:portrait) and (max-width:700px){
+    .frame{width:100vw;height:100vh;height:100dvh;aspect-ratio:auto;border:0;border-radius:0}
+    .logo{top:16px;left:12px;font-size:1.1rem;letter-spacing:5px}
+    .topright{top:10px;left:10px;right:10px;flex-wrap:wrap;justify-content:flex-end;gap:8px}
+    .topright::before{content:'';order:1;flex-basis:100%;height:0}
+    .topright .ico{order:0;width:44px;height:44px}
+    .topright .pill{order:2;flex:1;min-width:0;text-align:center;padding:5px 8px}
+    .pill .v{font-size:.95rem;white-space:nowrap}
+    .plaque{top:124px;padding:3px 36px 7px}
+    .plaque .x{font-size:2.4rem}
+    .steps{top:214px}
+    .steps i{width:14px;height:14px}
+    .feed{top:246px;right:10px;width:158px}
+    .feed .list{max-height:76px}
+    .actions{left:10px;right:10px;bottom:34px;gap:10px}
+    .abtn,.gbtn{flex:1;min-width:0;padding:14px 8px 17px;font-size:1.15rem;letter-spacing:1px}
+    .abtn small,.gbtn small{font-size:.68rem;letter-spacing:.5px}
+    .abtn.hide,.gbtn.hide{display:none}
+    .frame.over .feed{opacity:0;transition:opacity .2s}
+    .betbox .bv{min-width:62px;padding:0 6px}
+    .winbox{left:auto;right:10px;bottom:134px;padding:6px 14px 7px}
+    .winbox .v{font-size:1.35rem}
+    .hz{bottom:206px;font-size:.76rem;letter-spacing:1px;max-width:94%;border-radius:14px;white-space:normal;width:max-content}
+    .toast{bottom:250px;width:max-content;max-width:92%}
+    .rgline{padding:0 8px;bottom:4px;line-height:1.3}
+    .scrim{padding:14px;gap:10px}
+    .banner{font-size:1.15rem;letter-spacing:2px;padding:9px 18px 11px}
+    .hugex{font-size:3.6rem}
+    .wonbox{padding:9px 28px}
+    .revl{max-width:100%}
+    .cbtns{flex-wrap:wrap;justify-content:center}
+    .cont{font-size:1rem;padding:12px 22px 14px}
+    .modal{padding:12px}
+    .mcard{width:100%;max-height:90%;padding:18px 16px}
+  }
+  /* ---------- loading screen: covers the game until the 3D vault is ready, then asks for one tap to enter ---------- */
+  .loader{position:fixed;inset:0;z-index:100;display:flex;align-items:center;justify-content:center;overflow:hidden;
+    background:radial-gradient(ellipse at 50% 38%,#3a2209 0%,#170d04 46%,#050302 100%);transition:opacity .6s ease,transform .6s ease}
+  .loader.out{opacity:0;transform:scale(1.25);pointer-events:none}
+  .ld-in{position:relative;display:flex;flex-direction:column;align-items:center;gap:14px;padding:24px;width:min(92vw,460px);text-align:center}
+  /* a corridor of doorways, each one lighting up a moment after the one before it: going deeper */
+  .ld-door{position:relative;width:min(46vw,190px);aspect-ratio:3/4;margin-bottom:6px}
+  .ld-door i{position:absolute;left:50%;top:50%;border:3px solid #e2b24a;border-bottom:0;border-radius:10px 10px 0 0;
+    transform:translate(-50%,-50%);opacity:.14;animation:lddeep 2.4s infinite ease-in-out}
+  .ld-door i:nth-child(1){width:100%;height:100%}
+  .ld-door i:nth-child(2){width:76%;height:78%;animation-delay:.3s;top:54%}
+  .ld-door i:nth-child(3){width:55%;height:58%;animation-delay:.6s;top:58%}
+  .ld-door i:nth-child(4){width:37%;height:40%;animation-delay:.9s;top:62%}
+  .ld-door i:nth-child(5){width:22%;height:25%;animation-delay:1.2s;top:65.5%;background:radial-gradient(ellipse at 50% 80%,rgba(255,190,90,.9),rgba(255,140,40,.15) 70%,transparent);border-color:#ffe9a8}
+  @keyframes lddeep{0%,100%{opacity:.14;box-shadow:none}35%{opacity:1;box-shadow:0 0 26px rgba(243,193,75,.55),inset 0 0 18px rgba(243,193,75,.25)}70%{opacity:.14}}
+  .ld-door::after{content:'';position:absolute;left:-30%;right:-30%;bottom:-4px;height:3px;border-radius:3px;background:linear-gradient(90deg,transparent,#e2b24a,transparent)}
+  .ld-logo{position:relative;width:100%;height:1lh;font-family:var(--fh);font-size:clamp(2.2rem,10vw,3.6rem);
+    animation:ldflick 3.1s infinite}
+  .ld-logo img{position:absolute;inset:0;margin:auto;width:100%;height:calc(100% + 1.5rem);object-fit:contain}
+  @keyframes ldflick{0%,100%{filter:brightness(1)}22%{filter:brightness(1.18)}41%{filter:brightness(.9)}63%{filter:brightness(1.12)}84%{filter:brightness(.95)}}
+  .ld-tag{font-family:var(--ft);font-weight:700;font-size:.72rem;letter-spacing:.34em;margin-right:-.34em;color:#bfa97a}
+  .ld-bar{width:100%;height:14px;margin-top:14px;border-radius:99px;background:#150e05;border:2px solid #7a5a1d;box-shadow:0 0 0 2px #2a1c08 inset;overflow:hidden}
+  .ld-bar b{display:block;height:100%;width:0;border-radius:99px;background:linear-gradient(90deg,#8a6516,#f3c14b 70%,#fff3c4);box-shadow:0 0 16px rgba(243,193,75,.7);transition:width .35s ease}
+  .ld-msg{font-family:var(--ft);font-weight:700;font-size:.8rem;letter-spacing:.12em;color:#e3c98f;min-height:1.2em}
+  /* Keep the original entry slot so the logo and the door stay in place. */
+  .ld-slot{display:grid;place-items:center;margin-top:8px;font-size:clamp(.95rem,4.4vw,1.25rem);height:calc(1lh + 39px)}
+  .ld-slot:has([hidden]){display:none}
+  .ld-enter{white-space:nowrap;cursor:pointer;min-width:255px;height:64px;padding:0 18px;
+    border-radius:12px;color:#321904;font:800 30px "Gilroy Balance",sans-serif;
+    animation:ldpop .45s cubic-bezier(.2,1.4,.4,1),entry-glow 1.7s .45s infinite}
+  .ld-enter{--entry-shadow:inset 0 2px rgba(255,250,222,.65),inset 0 0 0 1px rgba(255,232,170,.35),inset 0 -3px 4px rgba(110,50,0,.35),0 0 16px rgba(245,170,50,.4),0 4px 14px rgba(0,0,0,.45)}
+  .ld-enter:focus-visible{outline:2px solid #f3cf82;outline-offset:3px}
+  @keyframes entry-glow{50%{box-shadow:var(--entry-shadow),0 0 38px rgba(255,205,70,.75)}}
+  @media(max-width:1050px),(max-height:540px){.ld-enter{font-size:26px}}
+  @media(max-height:570px){.ld-enter{height:44px;font-size:21px}}
+  @media(orientation:portrait) and (max-width:700px){
+    .ld-enter{--entry-u:clamp(.60px,calc(100dvh / 1125),.76px);
+      min-width:min(86vw,324px);height:calc(64 * var(--entry-u));border-radius:9px;
+      font-size:calc(26 * var(--entry-u));line-height:1.05}
+  }
+  @keyframes ldpop{from{transform:scale(.6);opacity:0}to{transform:scale(1);opacity:1}}
+  .ld-foot{position:absolute;left:0;right:0;bottom:10px;text-align:center;font-family:var(--ft);font-size:.6rem;letter-spacing:.08em;color:#6a5836}
+  .loader.ready .ld-bar,.loader.ready .ld-msg{display:none}
+  @media (orientation:landscape) and (max-height:500px){ .ld-in{gap:8px;padding:10px} .ld-door{width:84px;margin-bottom:0} .ld-logo{font-size:2rem} .ld-bar{margin-top:6px} .ld-slot{height:calc(1lh + 29px);font-size:1.05rem;margin-top:2px} }
+  @media (prefers-reduced-motion:reduce){ .ld-door i,.ld-logo,.ld-enter{animation:none} .ld-door i{opacity:.7} .loader{transition:opacity .2s} .loader.out{transform:none} }
+  /* ---------- two bets on one round: each has its own panel, and its own TAKE button while the round runs ---------- */
+  .bets{position:absolute;left:18px;bottom:18px;display:flex;gap:10px;align-items:stretch;z-index:6}
+  .bets .betbox{position:relative;left:auto;bottom:auto;min-height:60px}
+  .betbox.off{display:none}
+  .betbox .take,.betbox .tookv{display:none}
+  .betbox.live>.bstep,.betbox.live>.bv,.betbox.live>.bdel,.betbox.took>.bstep,.betbox.took>.bv,.betbox.took>.bdel{display:none}
+  .betbox.live{border-color:#174a10;background:linear-gradient(180deg,#a4f06a 0%,#55bb3a 55%,#2f8a25 100%);box-shadow:0 0 0 2px #c8fa9a inset,0 5px 0 #1d5a14,0 10px 20px rgba(0,0,0,.5)}
+  .betbox.live .take{display:block;width:100%;min-width:150px;height:54px;padding:0 14px;font-size:1.05rem;letter-spacing:1px;color:#0c2a06;text-shadow:0 1px 0 rgba(255,255,255,.35)}
+  .betbox .take small{display:block;font-family:var(--ft);font-weight:800;font-size:.74rem;letter-spacing:.5px;color:#103a08}
+  .betbox .take.dim{opacity:.45;pointer-events:none}
+  .betbox.took{opacity:.8;justify-content:center}
+  .betbox.took .tookv{display:block;padding:0 16px;min-width:150px;text-align:center}
+  .tookv .v{font-size:1.15rem;color:#9be07a;letter-spacing:1px;font-variant-numeric:tabular-nums}
+  .tookv .k{font-family:var(--ft);font-size:.52rem;letter-spacing:2px;color:#e3c98f;font-weight:700}
+  .betbox .bdel{position:absolute;top:-11px;right:-11px;width:26px;height:26px;border-radius:50%;background:#2e2011;border:2px solid var(--rim);
+    font-size:.8rem;line-height:1;color:#f3d79a;text-shadow:none;font-family:var(--ft);font-weight:800}
+  .addbet{padding:0 14px;border-radius:14px;border:2px dashed rgba(226,178,74,.75);background:rgba(20,13,5,.72);color:#f3d79a;
+    font-family:var(--fh);font-size:.8rem;letter-spacing:1px;cursor:pointer;white-space:nowrap}
+  .addbet:hover{border-color:#ffe9a8;color:#fff}
+  .addbet.hide{display:none}
+  .frame.over .bets{opacity:0;pointer-events:none;transition:opacity .2s}
+  @media (orientation:portrait) and (max-width:700px){
+    .bets{left:10px;right:10px;bottom:134px;gap:8px}
+    .bets .betbox{flex:1;justify-content:space-between}
+    .betbox.live .take,.betbox.took .tookv{min-width:0}
+    .winbox{bottom:206px}
+    .hz{bottom:270px}
+    .toast{bottom:316px}
+  }
+  /* ---------- phone pass: smaller controls, a compact five-row feed, more of the scene on show ---------- */
+  body{touch-action:manipulation;overscroll-behavior:none}
+  /* the live feed on any phone: one line per result, five results, no titles or amounts */
+  @media (orientation:portrait) and (max-width:700px), (orientation:landscape) and (max-height:500px){
+    .feed{border-width:1.5px;border-radius:10px;background:rgba(24,16,7,.78);box-shadow:0 4px 12px rgba(0,0,0,.45)}
+    .feed h3{font-size:.44rem;letter-spacing:2px;padding:4px 8px 3px}
+    .feed .list{max-height:95px}
+    .fi{height:19px;padding:0 8px;gap:6px;border-bottom:1px solid rgba(202,166,74,.08)}
+    .fi>div:first-child{min-width:0;overflow:hidden}
+    .fi .n{display:block;font-size:.64rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    .fi .t,.fi .r small{display:none}
+    .fi .r{font-size:.64rem;white-space:nowrap}
+    .frame.over .feed{opacity:0;transition:opacity .2s}
+  }
+  @media (orientation:portrait) and (max-width:700px){
+    :root{--sab:env(safe-area-inset-bottom,0px)}
+    .logo{top:14px;font-size:1rem;letter-spacing:4px}
+    .logo small{font-size:.46rem;letter-spacing:1.5px}
+    .topright{gap:6px}
+    .topright .ico{width:40px;height:40px}
+    .topright .pill{padding:4px 8px 5px}
+    .pill .v{font-size:.88rem}
+    .pill .k{font-size:.46rem;letter-spacing:1.5px}
+    .plaque{top:106px;padding:2px 30px 6px;border-radius:16px;border-width:2px}
+    .plaque .x{font-size:2rem}
+    .plaque .cap{font-size:.56rem;letter-spacing:3px}
+    .plaque::before,.plaque::after{width:8px;height:8px;margin-top:-4px}
+    .steps{top:178px;gap:6px}
+    .steps i{width:11px;height:11px}
+    .feed{top:202px;right:8px;width:138px}
+    .actions{bottom:calc(30px + var(--sab));gap:8px}
+    .abtn,.gbtn{padding:9px 6px 12px;font-size:1rem;border-radius:16px}
+    .abtn small,.gbtn small{font-size:.62rem;margin-top:1px}
+    .bets{bottom:calc(104px + var(--sab));gap:8px}
+    .bets .betbox{min-height:46px;border-width:2px;border-radius:12px}
+    .betbox button.bstep{width:36px;height:44px;font-size:1.3rem}
+    .betbox .bv .v{font-size:1.05rem}
+    .betbox .bv .k{font-size:.46rem}
+    .betbox.live .take{height:44px;font-size:.9rem}
+    .betbox .take small{font-size:.66rem}
+    .tookv .v{font-size:1rem}
+    .betbox .bdel{width:30px;height:30px;top:-13px;right:-9px}
+    .addbet{font-size:.72rem;padding:0 12px;border-radius:12px}
+    .winbox{bottom:calc(160px + var(--sab));padding:4px 12px 5px;border-width:2px;border-radius:12px}
+    .winbox .v{font-size:1.1rem}
+    .winbox .k{font-size:.46rem;letter-spacing:2px}
+    .hz{bottom:calc(162px + var(--sab));left:10px;transform:none;width:auto;max-width:calc(100% - 156px);text-align:left;font-size:.68rem;letter-spacing:.5px;padding:6px 10px;border-radius:12px}
+    .toast{bottom:calc(222px + var(--sab))}
+    .floaty{font-size:2rem}
+  }
+  @media (orientation:landscape) and (max-height:500px){
+    .abtn,.gbtn{min-width:140px;padding:8px 16px 11px;font-size:1.05rem;border-radius:16px}
+    .abtn small,.gbtn small{font-size:.64rem}
+    .plaque{top:58px;padding:2px 34px 6px;border-radius:16px}
+    .plaque .x{font-size:2.1rem}
+    .plaque .cap{font-size:.58rem}
+    .steps{top:132px}
+    .steps i{width:12px;height:12px}
+    .feed{top:64px;width:150px}
+    .bets .betbox{min-height:46px;border-radius:12px}
+    .betbox button.bstep{width:36px;height:44px;font-size:1.35rem}
+    .betbox.live .take{height:44px;min-width:118px;font-size:.92rem}
+    .betbox.took .tookv{min-width:118px}
+    .winbox{bottom:82px;padding:5px 14px 6px;border-radius:12px}
+    .winbox .v{font-size:1.25rem}
+    .hz{bottom:84px;font-size:.72rem;padding:5px 16px}
+    .floaty{font-size:2rem}
+  }
+  /* ---------- phones: the live feed is a quiet two-line ticker in the top row, away from the action ---------- */
+  @keyframes feedfade{from{opacity:0}to{opacity:1}}
+  @media (orientation:portrait) and (max-width:700px), (orientation:landscape) and (max-height:500px){
+    .feed{opacity:.85;background:rgba(18,12,5,.55);border:1px solid rgba(226,178,74,.3);border-radius:8px;box-shadow:none}
+    .feed h3{display:none}
+    .feed .list{max-height:36px}
+    .fi{height:18px;padding:0 7px;gap:5px;border-bottom:0;animation:feedfade .3s ease}
+    .fi .n{font-size:.6rem;font-weight:600;color:#cbbd97}
+    .fi .r{font-size:.6rem;font-weight:700}
+    .r.w{color:#93c993}
+    .r.l{color:#c08f80}
+  }
+  @media (orientation:portrait) and (max-width:700px){ .feed{top:11px;left:110px;right:auto;width:118px} .logo{letter-spacing:3px} .logo small{display:none} }
+  @media (orientation:landscape) and (max-height:500px){ .feed{top:13px;left:180px;right:auto;width:150px} }
+  /* ---------- bet picker: tap a bet amount to choose any stake ---------- */
+  .betbox .bv{cursor:pointer}
+  .chips{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+  .chips.quick{margin-top:12px;padding-top:12px;border-top:1px solid rgba(226,178,74,.25)}
+  .chip{height:46px;border-radius:12px;border:2px solid rgba(226,178,74,.55);background:rgba(14,9,3,.6);color:#fff3d0;cursor:pointer;
+    font-family:var(--fh);font-size:.92rem;letter-spacing:.5px;font-variant-numeric:tabular-nums}
+  .chip:hover{border-color:#ffe9a8}
+  .chip:active{transform:translateY(2px)}
+  .chip.sel{background:linear-gradient(180deg,#ffe066,#f4b52c 55%,#c47f12);color:#2a1802;border-color:#6a4708;box-shadow:0 0 0 2px #fff0b0 inset}
+  .chips.quick .chip{color:#f3d79a;font-size:.82rem}
+  .custom{margin-top:12px;padding-top:12px;border-top:1px solid rgba(226,178,74,.25)}
+  .custom label{display:block;font-size:.74rem;color:#d8c9a0;margin-bottom:6px}
+  .crow{display:flex;gap:8px}
+  .crow input.seed{flex:1;margin-top:0;height:46px;font-size:1rem;color:#fff3d0;padding:0 12px;border-radius:12px;border:2px solid rgba(226,178,74,.55);background:rgba(14,9,3,.6);font-family:var(--ft);font-weight:700}
+  .crow .chip{width:84px;flex:none}
+  .cerr{min-height:1em;font-size:.72rem;color:#ff9a7c;margin-top:5px}
+  /* ---------- crash-game bet panels: a dark panel per bet with a round stepper and quick amounts; one green BET
+     button starts the round, and each panel then becomes that bet's own green CASH OUT button ---------- */
+  #escapeBtn{display:none!important}
+  .bets .betbox{flex-direction:column;align-items:stretch;justify-content:center;gap:6px;padding:8px;min-height:0;width:200px;
+    background:linear-gradient(180deg,rgba(36,26,11,.96),rgba(14,9,4,.96));border:1.5px solid rgba(226,178,74,.5);border-radius:18px;
+    box-shadow:0 8px 20px rgba(0,0,0,.5);transition:none}
+  .brow{display:flex;align-items:center;gap:4px;height:44px;padding:0 4px;border-radius:99px;background:#080502;border:1px solid rgba(226,178,74,.28)}
+  .betbox button.bstep{flex:none;width:36px;height:36px;padding:0;border-radius:50%;border:2px solid #cfa64a;background:rgba(226,178,74,.08);
+    color:#ffd75a;font-family:var(--ft);font-weight:800;font-size:1.25rem;line-height:1;text-shadow:none;display:flex;align-items:center;justify-content:center}
+  .betbox button.bstep:active{background:#cfa64a;color:#1a1004}
+  .betbox .bv{flex:1;min-width:0;padding:0}
+  .betbox .bv .v{font-family:var(--fh);font-size:1.2rem;letter-spacing:.5px;white-space:nowrap}
+  .betbox .bv .k{display:none}
+  .bq{display:grid;grid-template-columns:repeat(4,1fr);gap:5px}
+  .betbox .bq button{width:auto;height:32px;padding:0;border-radius:99px;border:1px solid rgba(226,178,74,.35);background:rgba(226,178,74,.1);
+    color:#e9d6a6;font-family:var(--ft);font-weight:800;font-size:.76rem;letter-spacing:.3px;text-shadow:none;font-variant-numeric:tabular-nums}
+  .betbox .bq button:active{background:#cfa64a;color:#1a1004}
+  .betbox.live>.brow,.betbox.live>.bq,.betbox.took>.brow,.betbox.took>.bq{display:none}
+  .betbox.live{padding:0;border:3px solid #174a10;overflow:hidden;position:relative;
+    background:linear-gradient(180deg,#a4f06a 0%,#55bb3a 55%,#2f8a25 100%);box-shadow:0 0 0 2px #c8fa9a inset,0 6px 0 #1d5a14,0 12px 22px rgba(0,0,0,.55)}
+  .betbox.live::before{content:'';position:absolute;left:6px;right:6px;top:4px;height:42%;border-radius:12px 12px 50% 50%/12px 12px 20px 20px;
+    background:linear-gradient(180deg,rgba(255,255,255,.42),rgba(255,255,255,0));pointer-events:none}
+  .betbox.live:active{transform:translateY(4px);box-shadow:0 0 0 2px #c8fa9a inset,0 2px 0 #1d5a14,0 6px 12px rgba(0,0,0,.5)}
+  .betbox.live .take{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;width:100%;height:auto;min-width:0;min-height:72px;padding:6px 10px 9px;
+    color:#0c2a06;font-size:.82rem;letter-spacing:1.5px;text-shadow:0 1px 0 rgba(255,255,255,.35);position:relative}
+  .betbox .take small{font-family:var(--fh);font-weight:900;font-size:1.3rem;letter-spacing:.5px;color:#0c2a06;font-variant-numeric:tabular-nums}
+  .betbox .take.dim{opacity:.78}   /* before the first room the button is not active yet, but its label must stay readable */
+  .bets.urge .betbox.live{animation:urgeo 1s infinite}
+  @keyframes urgeo{50%{box-shadow:0 0 0 2px #c8fa9a inset,0 6px 0 #1d5a14,0 12px 22px rgba(0,0,0,.55),0 0 38px rgba(120,235,85,.8);transform:scale(1.03)}}
+  .betbox.took{opacity:.85;padding:0}
+  .betbox.took .tookv{min-width:0;padding:6px 10px}
+  .tookv .v{font-size:1.2rem}
+  .betbox .bdel{top:-30px;right:2px;width:28px;height:28px;font-size:.85rem;display:flex;align-items:center;justify-content:center;padding:0}
+  .winbox.solo{display:none}
+  .addbet{border-radius:18px;border-width:1.5px;font-size:.78rem;line-height:1.25;padding:0 14px;white-space:normal;width:74px}
+  /* the round button: green BET while choosing, gold DEEPER once inside */
+  .abtn.betmode{color:#0c2a06;background:linear-gradient(180deg,#a4f06a 0%,#55bb3a 55%,#2f8a25 100%);border-color:#174a10;
+    box-shadow:0 0 0 2px #c8fa9a inset,0 8px 0 #1d5a14,0 16px 26px rgba(0,0,0,.55);animation:breatheg 1.7s infinite}
+  .abtn.betmode small{color:#103a08;font-family:var(--fh);font-size:1rem;letter-spacing:.5px}
+  .abtn.betmode:active{box-shadow:0 0 0 2px #c8fa9a inset,0 2px 0 #1d5a14,0 6px 12px rgba(0,0,0,.5)}
+  @keyframes breatheg{50%{box-shadow:0 0 0 2px #c8fa9a inset,0 8px 0 #1d5a14,0 16px 26px rgba(0,0,0,.55),0 0 38px rgba(120,235,85,.7)}}
+  @media (orientation:portrait) and (max-width:700px){
+    .bets{bottom:calc(114px + var(--sab));gap:8px}
+    .bets .betbox{flex:1;width:auto;min-width:0;padding:6px;gap:5px;border-radius:16px}
+    .brow{height:42px;padding:0 3px}
+    .betbox button.bstep{width:36px;height:36px;font-size:1.3rem}
+    .betbox .bv .v{font-size:1.02rem}
+    .betbox .bq{gap:5px}
+    .betbox .bq button{height:32px;font-size:.74rem}
+    .betbox.live .take{min-height:54px;padding:4px 6px 7px;font-size:.7rem;letter-spacing:1px}
+    .betbox .take small{font-size:1.12rem}
+    .tookv .v{font-size:1rem}
+    .addbet{width:62px;padding:0 8px;font-size:.7rem;border-radius:16px}
+    .abtn.betmode small{font-size:.86rem}
+    .winbox{bottom:calc(196px + var(--sab))}
+    .hz{bottom:calc(198px + var(--sab))}
+    .toast{bottom:calc(258px + var(--sab))}
+  }
+  @media (orientation:landscape) and (max-height:500px){
+    .bets .betbox{width:168px;padding:6px;gap:5px;border-radius:16px}
+    .brow{height:42px;padding:0 3px}
+    .betbox button.bstep{width:36px;height:36px;font-size:1.3rem}
+    .betbox .bv .v{font-size:1.02rem}
+    .betbox .bq{gap:5px}
+    .betbox .bq button{height:32px;font-size:.74rem}
+    .betbox.live .take{min-height:56px;min-width:0;font-size:.72rem}
+    .betbox .take small{font-size:1.12rem}
+    .betbox.took .tookv{min-width:0}
+    .addbet{width:62px;padding:0 8px;font-size:.7rem}
+    .abtn.betmode small{font-size:.86rem}
+    .winbox{bottom:104px}
+    .hz{bottom:106px}
+  }
+  /* ---------- phones held upright: the balance sits alone under the top row, at its own width ---------- */
+  @media (orientation:portrait) and (max-width:700px){ .topright .pill{flex:none;padding:4px 14px 5px} }
+  /* ---------- top middle: the plaque (multiplier, its value in money, room or level) and under it the multipliers
+     of the next rooms. Both are on screen before the round as well. Bottom row: the four risk levels, locked during a round ---------- */
+  .levels{position:absolute;left:18px;bottom:22px;z-index:6;display:flex;gap:3px;padding:3px;zoom:var(--ui,1);border-radius:99px;
+    background:rgba(14,9,4,.92);border:1px solid rgba(226,178,74,.45)}
+  .frame.over .levels{opacity:0;pointer-events:none}
+  .lv{min-width:84px;height:24px;padding:0 8px;border:0;border-radius:99px;background:transparent;color:#d9c79a;cursor:pointer;white-space:nowrap;
+    font-family:var(--fh);font-size:.6rem;letter-spacing:.4px;line-height:1;display:flex;align-items:center;justify-content:center}
+  .lv.sel{background:linear-gradient(180deg,#ffe066 0%,#f4b52c 55%,#c47f12 100%);color:#2a1802;box-shadow:0 0 0 1.5px #fff0b0 inset}
+  .levels.locked{pointer-events:none}
+  .levels.locked .lv:not(.sel){opacity:.35}
+  .steps{margin-top:24px;gap:3px;padding:3px;border-radius:99px;background:rgba(14,9,4,.88);border:1px solid rgba(226,178,74,.45);pointer-events:none}
+  #steps i{font-style:normal;width:auto;min-width:54px;height:22px;padding:0 6px;border:0;border-radius:99px;background:transparent;box-shadow:none;transform:none;white-space:nowrap;
+    color:#d9c79a;font-family:var(--fh);font-size:.6rem;letter-spacing:.3px;line-height:1;display:flex;align-items:center;justify-content:center;font-variant-numeric:tabular-nums}
+  #steps i.next{background:linear-gradient(180deg,#ffe066 0%,#f4b52c 55%,#c47f12 100%);color:#2a1802;box-shadow:0 0 0 1.5px #fff0b0 inset}
+  #steps i:nth-child(n+4){opacity:.78}
+  #steps i:nth-child(n+5){opacity:.6}
+  .plaque .amt{font-family:var(--fh);font-size:1.15rem;line-height:1.15;letter-spacing:.5px;color:#a9ee88;text-shadow:0 2px 0 #1d4a12;font-variant-numeric:tabular-nums;white-space:nowrap}
+  .winbox{display:none!important}
+  .bets{bottom:58px}
+  .actions{bottom:22px}
+  .hz{bottom:156px}
+  @media (orientation:portrait) and (max-width:700px){
+    .levels{left:10px;right:10px;bottom:calc(22px + var(--sab))}
+    .lv{flex:1;min-width:0;padding:0 2px;font-size:.58rem}
+    .plaque .amt{font-size:1rem}
+    .steps{margin-top:22px}
+    .actions{bottom:calc(64px + var(--sab))}
+    .bets{bottom:calc(148px + var(--sab))}
+    .hz{bottom:calc(232px + var(--sab));max-width:calc(100% - 20px)}
+    .toast{bottom:calc(292px + var(--sab))}
+  }
+  @media (orientation:landscape) and (max-height:500px){
+    .levels{bottom:20px}
+    .lv{min-width:74px;height:22px}
+    #steps i{min-width:48px;height:20px}
+    .plaque .amt{font-size:1rem}
+    .steps{margin-top:22px}
+    .bets{bottom:54px}
+    .actions{bottom:20px}
+    .hz{bottom:142px}
+  }
+  /* ---------- live feed: two plain lines of text under the logo, no box and no background.
+     The balance sits in the top row on every screen ---------- */
+  .feed{top:63px;left:18px;right:auto;width:170px;background:none;border:0;border-radius:0;box-shadow:none;backdrop-filter:none;opacity:1;pointer-events:none}
+  .feed h3{display:none}
+  .feed .list{max-height:38px}
+  .fi{height:19px;padding:0;gap:8px;border-bottom:0;justify-content:flex-start;animation:feedfade .3s ease;text-shadow:0 1px 3px #000,0 0 6px rgba(0,0,0,.85)}
+  .fi>div:first-child{min-width:0;overflow:hidden}
+  .fi .n{display:block;font-size:.66rem;font-weight:700;color:#e3d6b0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .fi .t,.fi .r small{display:none}
+  .fi .r{font-size:.66rem;font-weight:800;white-space:nowrap}
+  .r.w{color:#8fe08a}
+  .r.l{color:#e39a86}
+  .frame.over .feed{opacity:0;transition:opacity .2s}
+  @media (orientation:portrait) and (max-width:700px){
+    .feed{top:42px;left:12px;width:150px}
+    .feed .list{max-height:34px}
+    .fi{height:17px}
+    .fi .n,.fi .r{font-size:.6rem}
+    .topright{flex-wrap:nowrap;gap:5px}
+    .topright::before{display:none}
+    .topright .pill{order:-1;flex:none;padding:3px 8px 4px}
+    .topright .ico{width:36px;height:36px}
+    .pill .v{font-size:.76rem;letter-spacing:.2px}
+    .pill .k{font-size:.4rem;letter-spacing:1px}
+    .plaque{top:55px;padding:2px 20px 6px}   /* close under the balance; the feed stays to its left and passes behind it if the plaque grows */
+    .steps{top:127px}
+    .feed{width:94px;z-index:4}
+  }
+  @media (orientation:landscape) and (max-height:500px){
+    .feed{top:62px;left:18px;width:160px}
+  }
+  /* ---------- main buttons, solid colours, a size down: BET / DEEPER and CASH OUT.
+     Still at least 48px tall on a phone, with a clear gap between CASH OUT and DEEPER ---------- */
+  .abtn,.gbtn{padding:11px 28px 14px;font-size:1.32rem;min-width:190px;border-radius:18px}
+  .abtn small,.gbtn small{font-size:.74rem}
+  .abtn.betmode small{font-size:.92rem}
+  .betbox.live .take{min-height:60px;padding:5px 10px 8px;font-size:.78rem}
+  .betbox .take small{font-size:1.2rem}
+  @media (orientation:portrait) and (max-width:700px){
+    .abtn,.gbtn{min-width:0;padding:6px 6px 9px;font-size:.95rem;border-radius:15px}
+    .abtn small,.gbtn small{font-size:.6rem;margin-top:0}
+    .abtn.betmode small{font-size:.8rem}
+    .betbox.live .take{min-height:42px;padding:2px 6px 4px;gap:0;font-size:.66rem}
+    .betbox .take small{font-size:1.02rem}
+    .bets{bottom:calc(138px + var(--sab))}
+    .hz{bottom:calc(212px + var(--sab))}
+    .toast{bottom:calc(250px + var(--sab))}
+  }
+  @media (orientation:landscape) and (max-height:500px){
+    .abtn,.gbtn{min-width:132px;padding:6px 14px 9px;font-size:.98rem;border-radius:15px}
+    .abtn small,.gbtn small{font-size:.6rem}
+    .abtn.betmode small{font-size:.8rem}
+    .betbox.live .take{min-height:46px;font-size:.68rem}
+    .betbox .take small{font-size:1.02rem}
+  }
+  /* ---------- wide screens (desktop and phones held sideways): the round plaque sits at the very top, in the same row
+     as the logo and the balance, so the scene below is clear. Long numbers step down a size to stay between them ---------- */
+  .plaque{top:10px;max-width:300px;box-sizing:border-box;overflow:hidden}
+  .plaque[data-x="7"] .x{font-size:2.5rem}
+  .plaque[data-x="8"] .x{font-size:2.2rem}
+  .steps{top:114px}
+  @media (max-width:900px){ .plaque{top:10px} .steps{top:98px} .plaque[data-x="7"] .x{font-size:2.2rem} .plaque[data-x="8"] .x{font-size:1.95rem} }
+  @media (orientation:landscape) and (max-height:500px){
+    .plaque{top:8px;padding:1px 16px 5px;max-width:188px}
+    .plaque::before,.plaque::after{display:none}
+    .plaque .x{font-size:2.1rem;letter-spacing:0;line-height:1.15}
+    .plaque[data-x="6"] .x{font-size:2.1rem}
+    .plaque[data-x="7"] .x{font-size:1.85rem}
+    .plaque[data-x="8"] .x{font-size:1.6rem}
+    .plaque[data-a="14"] .amt{font-size:.9rem}
+    .plaque .cap{white-space:nowrap;letter-spacing:2px}
+    .steps{top:70px}
+  }
+  /* ---------- upright phones, top of the screen: logo and feed on the left, the round plaque in the middle right at the top,
+     the three icons on the right with the balance under them. Long numbers on the plaque step down a size so it
+     always fits between the logo and the icons ---------- */
+  @media (orientation:portrait) and (max-width:700px){
+    .topright{left:auto;right:10px;width:107px;flex-wrap:wrap;justify-content:flex-end;gap:4px}
+    .topright .ico{order:0;width:33px;height:33px}
+    .topright .pill{order:2;flex:0 0 100%;box-sizing:border-box;text-align:center;padding:3px 4px 4px}
+    .pill .v{font-size:.68rem;letter-spacing:0}
+    .pill .k{font-size:.38rem;letter-spacing:1px}
+    .plaque{top:8px;padding:1px 9px 5px;max-width:130px;box-sizing:border-box;overflow:hidden}
+    .plaque::before,.plaque::after{display:none}
+    .plaque .x{font-size:1.8rem;letter-spacing:0;line-height:1.15}
+    .plaque[data-x="6"] .x{font-size:1.66rem}
+    .plaque[data-x="7"] .x{font-size:1.34rem}
+    .plaque[data-x="8"] .x{font-size:1.16rem}
+    .plaque .amt{font-size:1rem;letter-spacing:0}
+    .plaque[data-a="12"] .amt{font-size:.8rem}
+    .plaque[data-a="14"] .amt{font-size:.7rem}
+    .plaque .cap{font-size:.52rem;letter-spacing:1.5px;white-space:nowrap}
+    .steps{top:70px}
+  }
+  /* ---------- readable buttons: bigger labels in the buttons' original colours and gloss ---------- */
+  .lv{color:#f3e6c2}
+  .levels.locked .lv:not(.sel){opacity:.5}
+  #steps i{color:#f3e6c2}
+  #steps i:nth-child(n+4){opacity:.85}
+  #steps i:nth-child(n+5){opacity:.7}
+  @media (orientation:portrait) and (max-width:700px){
+    .abtn,.gbtn{padding:4px 6px 7px;font-size:1.2rem;letter-spacing:1.5px}
+    .abtn small,.gbtn small{font-size:.76rem;letter-spacing:.3px}
+    .abtn.betmode small{font-size:.95rem}
+    .betbox.live .take{font-size:.76rem;letter-spacing:1px;padding:2px 6px 4px}
+    .betbox .take small{font-size:1.18rem}
+    .lv{height:28px;font-size:.7rem;letter-spacing:.2px}
+    #steps i{height:24px;font-size:.68rem;min-width:56px}
+    .betbox .bq button{font-size:.8rem}
+    .addbet{font-size:.76rem}
+    .fi .n,.fi .r{font-size:.66rem}
+    .pill .k{font-size:.44rem}
+    .plaque .cap{font-size:.56rem}
+    .actions{bottom:calc(68px + var(--sab))}
+    .bets{bottom:calc(147px + var(--sab))}
+    .hz{bottom:calc(224px + var(--sab))}
+    .toast{bottom:calc(260px + var(--sab))}
+  }
+  @media (orientation:landscape) and (max-height:500px){
+    .abtn,.gbtn{font-size:1.1rem}
+    .abtn small,.gbtn small{font-size:.7rem}
+    .abtn.betmode small{font-size:.88rem}
+    .betbox.live .take{font-size:.74rem}
+    .betbox .take small{font-size:1.12rem}
+    .lv{font-size:.66rem;height:24px}
+    #steps i{font-size:.66rem}
+  }
+  /* ---------- lighter button lettering: no added weight, tighter letter spacing, a touch smaller on the two main buttons ---------- */
+  .abtn,.gbtn{letter-spacing:.6px}
+  .betbox.live .take{letter-spacing:.6px}
+  /* a lighter typeface for the button labels: bold, not the extra-heavy one used for the big numbers */
+  .abtn,.gbtn,.betbox.live .take,.betbox .take small,.abtn.betmode small{font-family:var(--ft);font-weight:700}
+  @media (orientation:portrait) and (max-width:700px){
+    .abtn,.gbtn{font-size:1.08rem;letter-spacing:.5px}
+    .betbox.live .take{letter-spacing:.5px}
+    .betbox .take small{font-size:1.1rem}
+    .lv{letter-spacing:0}
+  }
+  @media (orientation:landscape) and (max-height:500px){
+    .abtn,.gbtn{font-size:1.02rem;letter-spacing:.5px}
+  }
+  /* ---------- during a round the level row is gone (the level cannot be changed then) and the controls drop into
+     its place, so the buttons sit lower under the thumb and more of the vault shows. It stays that way until the
+     result card is closed, then the row comes back. The plaque keeps naming the level. `translate` is used so the
+     move animates and does not disturb the elements' own transforms ---------- */
+  .levels{transition:opacity .2s ease,translate .26s ease,visibility 0s}
+  .bets,.actions,.hz{transition:translate .28s cubic-bezier(.2,.8,.2,1)}
+  .toast{transition:opacity .3s,translate .28s cubic-bezier(.2,.8,.2,1)}
+  .frame.playing .levels{opacity:0;translate:0 12px;visibility:hidden;pointer-events:none;transition:opacity .2s ease,translate .26s ease,visibility 0s .2s}
+  .frame.playing .bets,.frame.playing .hz{translate:0 36px}
+  @media (orientation:portrait) and (max-width:700px){
+    .frame.playing .bets,.frame.playing .actions,.frame.playing .hz,.frame.playing .toast{translate:0 46px}
+    .frame.playing .plaque .cap{letter-spacing:.4px}
+    .frame.playing .plaque[data-c="long"] .cap{font-size:.5rem;letter-spacing:0}
+  }
+  @media (orientation:landscape) and (max-height:500px){
+    .frame.playing .bets,.frame.playing .hz{translate:0 34px}
+  }
+  @media (prefers-reduced-motion:reduce){ .levels,.bets,.actions,.hz,.toast{transition-duration:.01s} }
+  /* the player's own line in the feed: gold, so it stands out from the other players */
+  .fi.you .n{color:#ffd75a;font-weight:800}
+  .fi.you .r{font-weight:900}
+
+  /* Designer UI assets. The existing responsive control geometry and events are shared with the base UI. */
+  @font-face {
+    font-family: "Gilroy Balance";
+    src: url("art/ui/designer/Gilroy-Light.otf") format("opentype");
+    font-weight: 300;
+    font-display: swap;
+  }
+  @font-face {
+    font-family: "Gilroy Balance";
+    src: url("art/ui/designer/Gilroy-ExtraBold.otf") format("opentype");
+    font-weight: 800;
+    font-display: swap;
+  }
+  .wallet {
+    position:absolute; left:18px; top:58px; z-index:6; color:white;
+    font:300 13px/1.25 "Gilroy Balance",sans-serif; letter-spacing:1px;
+    text-shadow:0 2px 5px #000; pointer-events:none;
+  }
+  .wallet #bal {font-weight:800; font-size:24px; color:#ffcf1f; letter-spacing:0}
+  .ledger {
+    position:absolute; inset:0 0 0 auto; width:min(340px,28%); z-index:8;
+    display:flex; flex-direction:column; padding:14px; gap:12px;
+    background:linear-gradient(rgba(30,19,10,.66),rgba(14,9,5,.74));
+    border-left:1px solid #c9a35c66; backdrop-filter:blur(15px);
+    font:14px system-ui,sans-serif; color:#f4e2b8;
+  }
+  .ledger button,.ledger .ico {cursor:pointer; color:inherit; border:none; background:transparent; box-shadow:none}
+  .ledger .topright {position:static;zoom:1;display:flex;width:100%;gap:10px;flex-flow:row;justify-content:flex-start}
+  .ledger .ico,.ledger .rail {width:44px;height:44px;font-size:0;background:center/contain no-repeat}
+  .ledger #pfBtn {background-image:url(art/ui/designer/provably-fair-button.svg)}
+  .ledger #helpBtn {background-image:url(art/ui/designer/help-button.svg)}
+  .ledger #sndBtn {background-image:url(art/ui/designer/sound-off-button.svg)}
+  .ledger #sndBtn[aria-pressed=true] {background-image:url(art/ui/designer/sound-on-button.svg)}
+  .ledger .rail {margin-left:auto;background-image:url(art/ui/designer/panel-collapse-button.svg)}
+  .ledger .rail[aria-expanded=false] {background-image:url(art/ui/designer/panel-expand-button.svg)}
+  .ledger .ico:hover,.ledger button:enabled:hover {filter:brightness(1.3)}
+  .ledger .grab {display:none}
+  .ledger .tabs {display:flex;padding:4px;border:1px solid #98754980;border-radius:14px;background:#120b06}
+  .ledger .tabs>* {flex:1;line-height:40px;text-align:center;font-size:14px;font-weight:700}
+  .ledger .tabs [aria-selected=true] {background:url(art/ui/designer/tab-bar-selected-tab.svg) center/100% 100% no-repeat;color:#321904}
+  .ledger .summary {display:flex;justify-content:space-between;padding:4px 6px 12px;border-bottom:4px solid #ba965447}
+  .ledger .summary strong {display:block;font-size:19px;color:#ffcf1f}
+  .ledger .summary div:last-child {text-align:right}
+  .ledger .columns,.ledger .fi {display:grid;grid-template-columns:1.35fr 1fr 1fr 1fr;align-items:center;gap:3px;text-align:right;padding:0 6px}
+  .ledger .columns {color:#ffffffa6;font-size:12px}
+  .ledger .columns :first-child,.ledger .fi>div:first-child {text-align:left}
+  .ledger .feed {position:static;zoom:1;width:100%;flex:1;min-height:0}
+  .ledger .feed .list {max-height:none;overflow:auto}
+  .ledger .fi {height:44px;border-bottom:1px solid #ffffff12;text-shadow:none}
+  .ledger .fi .n,.ledger .fi .r {font:600 13px system-ui,sans-serif}
+  .ledger .fi:has(.w) {background:#64ba751a;border-radius:8px}
+  .ledger .fi .l {font-size:0;background:url(art/ui/designer/trapped-tag.svg) center right/contain no-repeat;height:16px}
+  .ledger .fair-link {flex:none;height:44px;border:1px solid #bd945a80;border-radius:12px;font-weight:700;background:#160e08aa}
+  .ledger.compact {width:72px}
+  .ledger.compact .topright {flex-direction:column}
+  .ledger.compact .rail {margin:auto}
+  .ledger.compact>:not(.topright,.grab) {display:none}
+  .frame {--dock-bottom:22px;--dock-width:255px;--dock-center:50%}
+  .frame #bets,.frame .actions,.frame #levels,.frame #steps {
+    position:absolute;top:auto;right:auto;left:var(--dock-center);transform:translateX(-50%);
+    margin:0;zoom:1;translate:none;width:var(--dock-width);z-index:7;
+  }
+  .frame #steps {bottom:var(--dock-bottom);width:min(94%,330px);height:40px;justify-content:center;
+    border:none;background:linear-gradient(90deg,transparent,#130d07ed 20% 80%,transparent);border-radius:0;overflow:visible}
+  .frame #steps i {min-width:0;flex:1;height:34px;padding:0 2px;font:800 12px "Gilroy Balance",sans-serif;color:#f4e2b8}
+  .frame #steps .next {position:relative;color:#ffd51a;background:#281b0c;border:2px solid #ffd51a;border-radius:8px;box-shadow:none}
+  #steps .next::before {content:"";position:absolute;left:50%;transform:translateX(-50%);top:-9px;width:16px;height:11px;background:url(art/ui/designer/multiplier-pointer.svg)}
+  .frame #levels {bottom:calc(var(--dock-bottom) + 53px);width:min(92%,360px);border-radius:13px;padding:4px;background:#140d07ec;border-color:#b79860}
+  .frame #levels .lv {height:32px;flex:1;min-width:0;padding:0;font:800 11px "Gilroy Balance",sans-serif;border-radius:9px}
+  .frame #levels .sel {background:url(art/ui/designer/tab-bar-selected-tab.svg) center/100% 100% no-repeat;box-shadow:none}
+  .frame .actions {bottom:calc(var(--dock-bottom) + 105px)}
+  #mcard .seed-save, .frame .actions #deeperBtn {min-width:0;width:100%;height:64px;border:none;border-radius:12px;padding:0;display:flex;
+    flex-direction:column;align-items:center;justify-content:center;color:#321904;box-shadow:none;
+    background:none;border-image:url(art/ui/designer/button-gold-bet.svg) 13 fill / 13px;font:800 30px "Gilroy Balance",sans-serif;animation-name:none}
+  #mcard .seed-save {
+    line-height:1.05;white-space:nowrap;
+    transition:transform .08s,box-shadow .08s,opacity .2s;
+  }
+  @media (min-width:1051px) and (min-height:541px) {
+    #mcard .seed-save {transition:transform .08s,filter .2s,opacity .2s,box-shadow .2s,border-color .2s}
+  }
+  .frame .actions #deeperBtn::before {display:none}
+  .frame .actions #deeperBtn.betmode small {display:none}
+  .ld-enter:hover, #mcard .seed-save:hover, .frame .actions #deeperBtn:hover {filter:brightness(1.09)}
+  .ld-enter:active, #mcard .seed-save:active, .frame .actions #deeperBtn:active {transform:translateY(2px);filter:brightness(.92)}
+  .frame #bets {bottom:calc(var(--dock-bottom) + 179px);gap:8px;justify-content:center}
+  .frame #bets .betbox {flex:1;min-width:0;width:auto}
+  .frame #bets .betbox:not(.live,.took) {padding:0;border:0;background:none;box-shadow:none;gap:4px}
+  .frame #bets .brow {border-radius:12px;padding:0;height:46px;border:0;background:url(art/ui/designer/stake-stepper.svg) center/100% 100% no-repeat}
+  .frame #bets .bstep {width:18%;height:100%;font-size:0;border:none;border-radius:9px;background:none}
+  .frame #bets .bstep:active {background:#ffd51a33}
+  .frame #bets .bv .v {font:800 19px "Gilroy Balance",sans-serif;letter-spacing:0}
+  .frame #bets .bq button {height:24px;border-radius:7px;background:#1a1008de;font-size:11px}
+  .frame #addBet {position:absolute;bottom:calc(100% + 9px);width:88px;height:32px;border-radius:9px;padding:0;
+    border:1px solid #c9a35c;background:linear-gradient(#26190e,#120b06);color:white;font:800 14px "Gilroy Balance",sans-serif}
+  .frame #bets:has(#bet1:not(.off)) {width:min(92%,450px)}
+  .frame.playing .actions {translate:none;bottom:calc(var(--dock-bottom) + 54px)}
+  .frame.playing #bets {bottom:calc(var(--dock-bottom) + 128px)}
+  .frame #bets .take,.frame #bets .tookv {min-width:0}
+  .frame #bets:has(#bet1:not(.off)) .bv .v {font-size:14px}
+  @media(min-width:1051px) {
+    .frame #bets:has(#bet1:not(.off)) {width:min(42%,450px)}
+  }
+  @media(max-width:1050px),(max-height:540px){
+    .frame {--dock-bottom:44px;--dock-width:min(92%,360px)}
+    .wallet {left:14px;top:40px;font-size:11px}
+    .wallet #bal {font-size:clamp(13px,4.4vw,18px)}
+    .ledger,.ledger.compact {inset:auto 0 0;width:100%;height:min(70%,540px);border-radius:16px 16px 0 0;padding:0 12px 10px;
+      background:linear-gradient(#281b10f5,#100a05fa);gap:8px;backdrop-filter:none}
+    /* Reserve the grab handle, tab row, border and bottom padding. */
+    .frame {--sheet-height:calc(1px + 26px + 42px + 10px + env(safe-area-inset-bottom, 0px))}
+    .ledger:not(.expanded) {height:var(--sheet-height);padding-bottom:calc(10px + env(safe-area-inset-bottom, 0px))}
+    .ledger:not(.expanded) .tabs {display:flex}
+    .frame :is(#steps,#levels,#bets,.actions) {margin-bottom:calc(var(--sheet-height) - 26px)}
+    .ledger.expanded {overflow:auto}
+    .ledger.expanded .feed {min-height:88px}
+    .ledger.expanded .grab {position:sticky;top:0;z-index:1;background-color:#281b10}
+    .ledger.compact.expanded>:not(.topright,.grab) {display:revert}
+    .ledger.compact.expanded .tabs,.ledger.compact.expanded .summary {display:flex}
+    .ledger.compact.expanded .columns {display:grid}
+    .ledger:not(.expanded)>:not(.grab,.topright,.tabs) {display:none}
+    .ledger .grab {display:block;flex:none;height:26px;background:url(art/ui/designer/sheet-grab-handle.svg) center no-repeat}
+    .ledger .topright {position:fixed;top:10px;right:10px;left:auto;width:auto;gap:4px;flex-direction:row}
+    .ledger .topright .ico {width:clamp(28px,8.5vw,36px);height:clamp(28px,8.5vw,36px)}
+    .ledger .rail {display:none}
+    .frame #bets .bv .v {font-size:16px}
+    .frame #bets .brow {background:none;border:1px solid #c9a35c;border-radius:12px;background-color:#160d06}
+    .frame #bets .bstep {width:44px;background:center/contain no-repeat}
+    .frame #bets .bstep[data-d="-1"] {background-image:url(art/ui/designer/minus-button.svg)}
+    .frame #bets .bstep[data-d="1"] {background-image:url(art/ui/designer/plus-button.svg)}
+    #mcard .seed-save, .frame .actions #deeperBtn {font-size:26px}
+  }
+  @media(max-height:570px){
+    .frame {--dock-width:255px;--dock-bottom:30px}
+    .frame #steps {height:30px}
+    .frame #steps i {height:26px}
+    .frame #levels {bottom:65px}
+    .frame #levels .lv {height:24px}
+    .frame .actions {bottom:104px}
+    #mcard .seed-save, .frame .actions #deeperBtn {height:44px;font-size:21px}
+    .frame #bets {bottom:154px}
+    .frame #bets .brow {height:36px}
+    .frame #addBet {bottom:calc(100% + 4px);height:26px}
+    .frame.playing .actions {bottom:66px}
+    .frame.playing #bets {bottom:118px}
+    .ledger .summary {padding:0}
+  }
+  /* Portrait phone controls, above the existing bets sheet handle. */
+  @media (orientation:portrait) and (max-width:700px) {
+    .frame {
+      --dock-bottom:30px;
+      --dock-width:min(90%, 344px);
+      --action-height:clamp(44px, 5.4dvh, 48px);
+      --action-bottom:calc(var(--dock-bottom) + 73px);
+    }
+    .frame.playing {--action-bottom:calc(var(--dock-bottom) + 37px)}
+    .frame #steps {height:28px; padding:0; width:min(90%, 312px)}
+    .frame #steps i {height:26px; font-size:11px}
+    .frame #levels {
+      bottom:calc(var(--dock-bottom) + 37px);
+      width:var(--dock-width); padding:1px; border-radius:10px;
+    }
+    .frame #levels .lv {height:28px}
+    .frame .actions, .frame.playing .actions {bottom:var(--action-bottom)}
+    #mcard .seed-save, .frame .actions #deeperBtn {height:var(--action-height); font-size:22px; line-height:1}
+    .frame .actions #deeperSub {font-size:11px; line-height:1.1; margin-top:2px}
+    .frame #bets, .frame.playing #bets {
+      bottom:calc(var(--action-bottom) + var(--action-height) + 6px);
+      gap:6px;
+    }
+    .frame #bets .betbox:not(.live,.took) {gap:3px}
+    .frame #bets .brow {height:36px; border-radius:10px}
+    .frame #bets .bstep {width:38px}
+    .frame #bets .bv .v {font-size:15px}
+    .frame #bets .bq {gap:3px}
+    .frame #bets .bq button {height:24px; font-size:11px}
+    .frame #addBet {bottom:calc(100% + 5px); width:82px; height:28px; font-size:13px}
+    .frame #bets .betbox.live, .frame #bets .betbox.took {padding:2px}
+    .frame #bets .betbox.live .take {min-height:40px; padding:2px 4px; line-height:1.1}
+    .frame #bets .take small, .frame #bets .tookv .v {font-size:16px}
+    .frame #bets .tookv {padding:3px 4px}
+  }
+
+  /* Designer prototype — idle controls and ledger. */
+  .frame, .ld-enter {
+    --designer-gold:radial-gradient(85% 45% at 50% 0%,rgba(255,240,170,.22),rgba(255,240,190,0) 70%),linear-gradient(#fbd24a 0%,#efbb35 12%,#e3a02e 34%,#cf8622 60%,#b66a10 84%,#b0630a 100%);
+    --tab-light:inset 0 2px rgba(255,250,222,.6),inset 0 -2px 3px rgba(110,50,0,.3),0 0 12px rgba(245,170,50,.35);
+    --label-shadow:0 1px 3px rgba(0,0,0,.85);
+    --designer-ui:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  }
+  .wallet {font-family:var(--designer-ui);font-weight:400;letter-spacing:.04em;text-shadow:var(--label-shadow)}
+  .wallet #bal {font-family:"Gilroy Balance";text-shadow:none}
+  .frame #addBet {border-radius:10px;font-family:var(--designer-ui);font-weight:700;letter-spacing:normal;text-shadow:var(--label-shadow)}
+  .frame #addBet:not(.hide) {display:flex;align-items:center;justify-content:center;gap:6px}
+  .frame #addBet::before {content:"";width:12px;height:12px;background:url(art/ui/designer/plus.svg) center/contain no-repeat}
+  .frame #bets .brow {border:1px solid #c9a35c;background:linear-gradient(#26190e,#120b06);gap:0}
+  .frame #bets .bstep[data-d] {
+    width:49px;flex:none;height:calc(100% + 2px);margin:-1.5px;padding:0;
+    border:1px solid #c9a35c;border-radius:9px;box-shadow:inset 0 1px rgba(255,220,150,.12);
+    background:var(--mark) center/20px 20px no-repeat,linear-gradient(#2e1f12,#140c06);
+  }
+  .frame #bets .bstep[data-d="-1"] {--mark:url(art/ui/designer/minus.svg)}
+  .frame #bets .bstep[data-d="1"] {--mark:url(art/ui/designer/plus.svg)}
+  .frame #bets .bv .v {color:white;text-shadow:none}
+  .ld-enter, #mcard .seed-save, .frame .actions #deeperBtn.betmode, .frame.playing .actions #deeperBtn:not(.betmode) {
+    border:2px solid #f3cf82;background:var(--designer-gold);letter-spacing:.01em;text-shadow:none;
+    box-shadow:inset 0 2px rgba(255,250,222,.65),inset 0 0 0 1px rgba(255,232,170,.35),inset 0 -3px 4px rgba(110,50,0,.35),0 0 16px rgba(245,170,50,.4),0 4px 14px rgba(0,0,0,.45);
+  }
+  .frame #levels {width:var(--dock-width);gap:0;background:linear-gradient(#2a1c10,#120b06);border:1px solid #b8904c;box-shadow:none}
+  .frame #levels .lv {flex:1 1 auto;font-family:var(--designer-ui);font-weight:500;letter-spacing:.05em;color:rgba(244,226,184,.62);text-shadow:none;border:none;background:none;box-shadow:none}
+  .frame #levels .sel,.ledger .tabs [aria-selected=true] {background:var(--designer-gold);box-shadow:var(--tab-light);font-weight:700;color:#321904}
+  .frame #steps {background:linear-gradient(#26190e,#0f0905);border:1px solid rgba(217,179,106,.3);border-radius:10px;gap:0;padding:0}
+  .frame #steps i {font-family:var(--designer-ui);font-weight:600;color:rgba(255,255,255,.62);text-shadow:var(--label-shadow);letter-spacing:normal}
+  .frame #steps .next {color:#ffcf1f;background:rgba(60,40,0,.6)}
+  .ledger .tabs {padding:3px;border:1px solid rgba(201,163,92,.45);border-radius:12px;background:rgba(0,0,0,.3)}
+  .ledger .tabs>* {border-radius:9px;font:600 17px/40px var(--designer-ui);padding:0}
+  .ledger .tabs [aria-selected=true] {font-weight:800}
+  .ledger .summary {padding:12px 6px 6px}
+  .ledger .columns {color:rgba(255,255,255,.62);font-size:13px;padding:10px 10px 6px}
+  .ledger .fi {height:34px;padding:4px 10px;border-radius:10px}
+  @media(min-width:1051px) and (min-height:541px) {
+    .ledger {border-left-color:rgba(217,179,106,.32);backdrop-filter:blur(7px) saturate(1.1);box-shadow:-14px 0 40px rgba(0,0,0,.4),inset 1px 0 rgba(255,220,150,.06)}
+  }
+  @media(min-height:571px) and (min-width:701px) {
+    .frame #levels {padding:3px;border-radius:12px;bottom:calc(var(--dock-bottom) + 60px)}
+    .frame #levels .lv {height:27px;padding:0 4px}
+    .frame #steps {height:44px}
+    .frame #steps i {height:36px;font-size:17px}
+  }
+  @media(max-width:1050px),(max-height:540px) {
+    .ledger,.ledger.compact {border-radius:20px 20px 0 0;background:linear-gradient(rgba(34,22,12,.97),rgba(14,9,5,.98));box-shadow:0 -10px 30px rgba(0,0,0,.5),inset 0 1px rgba(255,220,150,.1)}
+    .ledger .tabs>* {font-size:15px;line-height:34px}
+    .frame #bets .bstep[data-d] {width:59px}
+  }
+  @media(orientation:portrait) and (max-width:700px) {
+    .frame #levels .lv {font-size:clamp(11px,3.33vw,13px);letter-spacing:.08em}
+    .frame #steps i {font-size:15px}
+    .frame #bets .bstep[data-d] {width:46px}
+    .frame #bets .bv .v {font-size:19px}
+  }
+  .frame #bets:has(#bet1:not(.off)) .bstep[data-d] {width:min(25%,38px)}
+
+  /* Clip the moving reel at the prototype's faded edges. */
+  .frame #steps {
+    --cell:66px;
+    --pointer-offset:18px;
+    width:270px;
+    justify-content:flex-start;
+    align-items:center;
+    clip-path:inset(-12px 0 0);
+    mask-image:linear-gradient(90deg,transparent,#000 24% 76%,transparent);
+    mask-clip:no-clip;
+    mask-size:100% calc(100% + 24px);
+    mask-position:center;
+  }
+  .frame #steps i {
+    flex:0 0 var(--cell); padding:0; opacity:1;
+    font-variant-numeric:normal; line-height:normal;
+  }
+  .frame #steps .next {
+    margin-left:calc((100% - var(--cell))/2);
+    border:2px solid #ffd51a; border-radius:8px;
+  }
+  .frame #steps .next::before {
+    top:calc(-1 * var(--pointer-offset));
+    background:url(art/ui/designer/multiplier-pointer.svg) center/contain no-repeat;
+  }
+  .frame #steps .prior {position:absolute;right:calc(50% + var(--cell)/2);width:var(--cell)}
+  .frame #steps .prior + .prior {right:calc(50% + 1.5 * var(--cell))}
+  .frame #steps .unit {margin-left:1px;font-size:.62em;opacity:.7;text-transform:uppercase}
+  @media(max-width:1050px),(max-height:540px) {
+    .frame #steps {--cell:86px;width:calc(100% - 16px);--pointer-offset:16px}
+    .frame #steps i {font-size:15px}
+    .ledger,.ledger.compact {border:0;border-top:1px solid rgba(217,179,106,.32);border-radius:20px 20px 0 0}
+    .ledger .grab,.ledger.expanded .grab {
+      background:transparent url(art/ui/designer/sheet-grab-handle.svg) center/44px 5px no-repeat;
+      width:100%;height:26px;margin-bottom:-8px;
+    }
+    .ledger .tabs {flex:none;flex-flow:row nowrap;height:42px;padding:3px;gap:0;white-space:nowrap}
+    .ledger .tabs>* {font:600 15px/18px var(--designer-ui);padding:8px 0;border-radius:9px}
+    .ledger .tabs [aria-selected=true] {
+      font-weight:800;
+      background:none;
+      border-image:url(art/ui/designer/tab-bar-selected-tab.svg) 9 fill / 9px;
+      box-shadow:var(--tab-light);
+    }
+  }
+  @media(max-height:570px),(orientation:portrait) and (max-width:700px) {
+    .frame #steps {--pointer-offset:13px}
+  }
+
+  /* Portrait controls: use the prototype's 16px gutters and vertical rhythm.
+     Compress the stack on short phones, keeping the existing quick stakes. */
+  @media (orientation:portrait) and (max-width:700px) {
+    .frame {
+      --sheet-height:calc(calc(22px + var(--tabs-h)) + env(safe-area-inset-bottom, 0px));
+      --u:clamp(.60px, calc(100dvh / 1125), .76px);
+      --tabs-h:clamp(32px,4.2dvh,36px);
+      --dock-width:min(86%, 324px);
+      --dock-bottom:calc(26px + 9 * var(--u));
+      --film-h:calc(46 * var(--u));
+      --strip-gap:calc(12px + 5 * var(--u));
+      --modes-bottom:calc(var(--dock-bottom) + var(--film-h) + var(--strip-gap));
+    }
+    .frame:not(.playing) {
+      --action-height:calc(64 * var(--u));
+      --action-bottom:calc(var(--modes-bottom) + 46 * var(--u));
+    }
+    .frame.playing {--action-bottom:calc(var(--dock-bottom) + var(--film-h) + var(--strip-gap))}
+    .frame:not(.playing) #bets {bottom:calc(var(--action-bottom) + var(--action-height) + 7 * var(--u))}
+    .frame #addBet {
+      bottom:calc(100% + 7 * var(--u));width:auto;height:calc(36 * var(--u));
+      padding:0 10px;font-size:clamp(10px,3vw,12px);line-height:1;white-space:nowrap;
+    }
+    .frame #bets .brow {height:calc(50 * var(--u));border-radius:9px}
+    .frame #bets .bstep[data-d] {width:calc(59 * var(--u));height:100%}
+    .frame #bets .bv .v {font-size:calc(24 * var(--u));line-height:normal;padding:1px 2px;font-variant-numeric:normal}
+    #mcard .seed-save, .frame .actions #deeperBtn.betmode {font-size:calc(26 * var(--u));line-height:1.05;padding:0 18px}
+    .frame #levels {bottom:var(--modes-bottom);padding:2px;border-radius:9px}
+    .frame #levels .lv {
+      height:calc(40 * var(--u) - 6px);padding:0 4px;line-height:normal;
+      font-size:clamp(10px,3vw,11px);border-radius:7px;
+    }
+    .frame #steps {height:var(--film-h);--cell:calc(86 * var(--u));--pointer-offset:calc(14 * var(--u) + 6px)}
+    .frame #steps i {
+      height:calc(var(--film-h) - 8px);font-size:clamp(11px,3.3vw,13px);
+      display:block;text-align:center;line-height:calc(var(--film-h) - 8px);font-size:clamp(11px,3.3vw,13px);
+    }
+    .frame #steps .unit {line-height:normal;vertical-align:baseline}
+    .frame #steps .next {line-height:calc(var(--film-h) - 12px);flex-basis:calc(var(--cell) + 4px);margin-left:calc((100% - var(--cell))/2 - 2px);margin-right:-2px}
+    .ledger:not(.expanded) {padding-bottom:calc(5px + env(safe-area-inset-bottom, 0px))}
+    .ledger .grab {height:16px;padding:0 6px;background-size:35px auto}
+    .ledger .tabs {height:var(--tabs-h);padding:2px;border-radius:10px}
+    .ledger .tabs>* {padding:0;line-height:calc(var(--tabs-h) - 6px);font-size:clamp(12px,3.35vw,14px);border-radius:7px}
+    .frame #bets .bq button {height:clamp(19px,2.6dvh,22px);font-size:10px}
+    .frame #bets .bstep[data-d] {background-size:16px 16px,auto;border-radius:7px}
+    #mcard .seed-save, .frame .actions #deeperBtn.betmode {border-radius:9px}
+    .frame #steps .next::before {width:calc(16 * var(--u));height:calc(11 * var(--u))}
+  }
+
+  /* The frame and pointer stay on the live cell. Only the text travels. */
+  #steps .strip-value {display:inline-block}
+  #steps .strip-exit {
+    position:absolute;inset:0;display:flex;align-items:center;pointer-events:none;
+  }
+  .frame #steps .strip-exit .next {
+    background:transparent;border-color:transparent;transition:none;
+  }
+  #steps .strip-exit .next::before {display:none}
+
+  @media (orientation:portrait) and (max-width:700px),
+         (orientation:landscape) and (max-height:500px) and (max-width:1050px) {
+    .frame > .logo {display:none}
+    .frame > .wallet {
+      top:max(14px, env(safe-area-inset-top, 0px));
+      left:max(14px, env(safe-area-inset-left, 0px));
+    }
+  }
+
+  /* Keep the centered HUD independent of its three text runs. */
+  #plaque {
+    width:266px;height:123px;padding-inline:32px;
+    display:grid;grid-template-columns:minmax(0,1fr);
+    grid-template-rows:68fr 22fr 14fr;align-items:center;
+  }
+  #plaque > div {
+    width:max-content;justify-self:center;white-space:nowrap;line-height:1.05;margin:0;
+  }
+  @media (orientation:landscape) and (max-height:500px) {
+    #plaque {width:166px;height:81px;padding-inline:10px;grid-template-rows:39fr 19fr 11fr}
+  }
+  @media (orientation:portrait) and (max-width:700px) {
+    #plaque {width:120px;height:73px;padding-inline:7px;grid-template-rows:33fr 19fr 11fr}
+    #plaque .cap {letter-spacing:1px}
+  }
+  /* Limit the existing punch to the space inside the multiplier row. */
+  #plaque.punch .x {animation-name:hud-punch}
+  @keyframes hud-punch {
+    0%,100% {transform:scale(1)}
+    35% {transform:scale(1.08);filter:brightness(2)}
+  }
+
+  /* Shared result layout and button styling. */
+  #scrim:has(> .hugex, > .bad) {
+    --result-width:min(100%, 348px);
+    gap:clamp(6px, 1.3vh, 12px);
+    overflow-y:auto;
+    justify-content:safe center;
+  }
+  #scrim:has(> .hugex, > .bad) > :is(.banner,.hugex,.wonbox,.revl,.cbtns) {
+    zoom:1;
+    flex:none;
+    max-width:100%;
+    font-family:"Gilroy Balance",system-ui,sans-serif;
+    font-weight:800;
+  }
+  #scrim:has(> .hugex, > .bad) .banner {
+    padding:0;
+    border:none;
+    background:none;
+    box-shadow:none;
+    color:#ffcf1f;
+    font-size:clamp(20px,5.4vw,26px);
+    letter-spacing:1px;
+    text-shadow:0 2px 6px #160d06;
+  }
+  #scrim .hugex {
+    font-size:clamp(34px,min(12vw,9vh),66px);
+    line-height:1;
+    letter-spacing:0;
+    color:#ffd75a;
+    text-shadow:0 2px 5px #180e04,0 0 22px #ffcf1f55;
+    overflow-wrap:anywhere;
+  }
+  #scrim:has(> .hugex, > .bad) .wonbox {
+    width:var(--result-width);
+    padding:10px 12px;
+    background:linear-gradient(#26190ef5,#120b06f5);
+    border:1.5px solid #c9a35c;
+    border-radius:12px;
+    box-shadow:0 4px 14px #0004;
+  }
+  #scrim:has(> .hugex, > .bad) .wonbox .k {
+    font:300 12px "Gilroy Balance",sans-serif;
+    letter-spacing:1.5px;
+    color:#f5e6c6;
+  }
+  #scrim:has(> .hugex, > .bad) .wonbox .v {
+    font:800 clamp(24px,7.6vw,34px)/1.1 "Gilroy Balance",sans-serif;
+    letter-spacing:0;
+    color:#ffcf1f;
+    text-shadow:none;
+    overflow-wrap:anywhere;
+  }
+  #scrim:has(> .hugex, > .bad) > .revl {
+    width:var(--result-width);
+    font-weight:300;
+    font-size:15px;
+    line-height:1.35;
+    text-wrap:balance;
+    padding:8px 12px;
+    color:#fff5e3;
+    background:#140d07de;
+    border:1px solid #c9a35c66;
+  }
+  #scrim:has(> .hugex, > .bad) .revl b {font-weight:800;color:#ffcf1f}
+  #scrim:has(> .hugex, > .bad) .cbtns {
+    width:var(--result-width);
+    display:grid;
+    grid-template-columns:repeat(2,minmax(0,1fr));
+    gap:10px;
+  }
+  #scrim:has(> .hugex, > .bad) .cbtns button {
+    height:clamp(46px,6.5vh,56px);
+    padding:0;
+    font:800 clamp(14px,4vw,17px) "Gilroy Balance",sans-serif;
+    letter-spacing:.4px;
+    border-radius:12px;
+    box-shadow:none;
+    text-shadow:none;
+  }
+  #scrim:has(> .hugex, > .bad) .ghost {
+    background:none;
+    border:0;
+    border-image:url(art/ui/designer/button-dark-half.svg) 13 fill / 13px;
+    color:#f5e6c6;
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    gap:7px;
+  }
+  #scrim:has(> .hugex, > .bad) .ghost::before {
+    content:"";
+    width:18px;
+    height:18px;
+    background:url(art/ui/designer/provably-fair.svg) center/contain no-repeat;
+  }
+  #scrim:has(> .hugex, > .bad) .cont {border:2px solid #b5ef91}
+  #scrim:has(> .hugex, > .bad) .cont::before {display:none}
+  #scrim:has(> .hugex, > .bad) .cbtns button:hover {filter:brightness(1.08)}
+  #scrim:has(> .hugex, > .bad) .cbtns button:active {transform:translateY(2px);filter:brightness(.94)}
+  @media(max-height:500px) {
+    #scrim:has(> .hugex, > .bad) {padding-block:8px;gap:5px}
+    #scrim:has(> .hugex, > .bad) .wonbox {padding-block:5px}
+    #scrim:has(> .hugex, > .bad) .revl {padding-block:4px}
+  }
+  #scrim:has(> .bad) .banner,
+  #scrim:has(> .bad) .wonbox .v {color:#ff9a7c}
+  #scrim:has(> .bad) .banner {text-align:center;line-height:1.15}
+  #scrim:has(> .bad) .wonbox .k {color:#e3c98f}
+  #scrim:has(> .bad) > .revl {color:#e8dcc0;background:rgba(20,13,5,.88);border-color:rgba(226,178,74,.45)}
+  #scrim:has(> .bad) .revl b {color:var(--gold)}
+  #scrim:has(> .bad) .cbtns .cont {
+    border-color:#c8fa9a;
+    box-shadow:inset 0 2px rgba(245,255,222,.65),inset 0 0 0 1px rgba(200,250,154,.62),
+      inset 0 -3px 4px rgba(29,90,20,.35),0 0 16px rgba(85,187,58,.4),0 4px 14px rgba(0,0,0,.45);
+  }
+  /* Two-line actions share the BET silhouette during a round. */
+  .frame.playing .actions #deeperBtn:not(.betmode),
+  .frame.playing #bets .betbox.live {
+    height:var(--action-height,64px);border-radius:12px;line-height:1.05;
+    transition:transform .08s,filter .2s,opacity .2s,box-shadow .2s,border-color .2s;
+  }
+  .frame.playing #bets .betbox.live {
+    border:2px solid #c8fa9a;
+    background:linear-gradient(180deg,#a4f06a,#55bb3a 55%,#2f8a25);
+    box-shadow:inset 0 2px rgba(245,255,222,.65),inset 0 0 0 1px rgba(200,250,154,.62),
+      inset 0 -3px 4px rgba(29,90,20,.35),0 0 16px rgba(85,187,58,.4),0 4px 14px rgba(0,0,0,.45);
+    transform:none;
+  }
+  .frame.playing #bets .betbox.live::before {display:none}
+  .frame.playing #bets .betbox.live .take {
+    height:100%;min-height:0;padding:0;gap:0;text-shadow:none;
+    font:800 30px/1.05 "Gilroy Balance",sans-serif;letter-spacing:.01em;
+  }
+  .frame.playing #bets .betbox.live .take small,
+  .frame.playing .actions #deeperSub {
+    font:800 14px/1.1 "Gilroy Balance",sans-serif;letter-spacing:.01em;margin-top:2px;white-space:nowrap;
+  }
+  .frame.playing #bets .betbox.live:has(.take:not(.dim,:disabled):hover) {filter:brightness(1.09)}
+  .frame.playing #bets .betbox.live:has(.take:not(.dim,:disabled):active) {transform:translateY(2px);filter:brightness(.92)}
+  .frame.playing #bets:has(#bet1:not(.off)) .live .take {font-size:clamp(14px,4vw,21px)}
+  @media(max-height:570px) {
+    .frame.playing #bets .betbox.live,.frame.playing .actions #deeperBtn:not(.betmode) {height:44px}
+    .frame.playing #bets .betbox.live .take {font-size:21px}
+    .frame.playing #bets .betbox.live .take small,.frame.playing .actions #deeperSub {font-size:11px}
+  }
+  @media(orientation:portrait) and (max-width:700px) {
+    .frame.playing #bets .betbox.live,.frame.playing .actions #deeperBtn:not(.betmode) {
+      height:var(--action-height);border-radius:9px;
+    }
+    .frame.playing #bets .betbox.live .take,.frame.playing .actions #deeperBtn:not(.betmode) {font-size:calc(26 * var(--u))}
+    .frame.playing #bets .betbox.live .take small,.frame.playing .actions #deeperSub {font-size:12px}
+  }
+</style>
+<link rel="stylesheet" href="desktop-ledger.css">
+</head>
+<body>
+<div class="loader" id="loader">
+  <div class="ld-in">
+    <div class="ld-door" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+    <div class="ld-logo"><img src="art/ui/designer/logo.png" width="403" height="151" alt="DEEPER"></div>
+    <div class="ld-tag">HOW DEEP WILL YOU GO?</div>
+    <div class="ld-bar" id="ldBar" role="progressbar" aria-label="Loading" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><b id="ldFill"></b></div>
+    <div class="ld-msg" id="ldMsg" aria-live="polite">Lighting the torches…</div>
+    <div class="ld-slot"><button class="ld-enter" id="ldEnter" hidden>ENTER THE VAULT</button></div>
+  </div>
+  <div class="ld-foot">DEMO — fun credits only · 18+ · RTP 98%</div>
+</div>
+<div class="frame" id="frame">
+  <div class="stage" id="stage">
+    <div class="scene" id="scene" style="background-image:url('art/scene-1-entrance.png')"></div>
+    <div class="scene2" id="scene2"></div>
+    <canvas id="scenegl"></canvas>
+    <canvas id="scene3d"></canvas>
+    <div class="torch" id="torch"></div>
+    <canvas id="fx"></canvas>
+    <div class="vig" id="vig"></div>
+    <div class="flash" id="flash"></div>
+    <div class="pass" id="pass"></div>
+  </div>
+  <div class="hero" id="hero"></div>
+
+  <div class="logo">DEEPER<small>HOW DEEP WILL YOU GO?</small></div>
+  <div class="wallet">BALANCE<div id="bal">€100,000.00</div></div>
+  <div id="feedList" hidden></div>
+  <aside class="ledger" aria-label="Bets">
+    <button class="grab" aria-label="Show bets" aria-expanded="false"></button>
+    <div class="topright">
+      <button class="ico" id="pfBtn" aria-label="Provably Fair" title="Provably Fair"></button>
+      <button class="ico" id="sndBtn" aria-label="Sound" title="Sound"></button>
+      <button class="ico" id="helpBtn" aria-label="How to play" title="How to play"></button>
+      <button class="rail" aria-label="Collapse panel" aria-expanded="true"></button>
+    </div>
+    <div class="desktop-panel">
+      <div class="tabs" role="tablist" aria-label="Bet history">
+        <button id="allBetsTab" role="tab" data-view="all" aria-controls="deskRecords">All Bets</button>
+        <button id="previousTab" role="tab" data-view="prev" aria-controls="deskRecords">Previous</button>
+        <button id="topTab" role="tab" data-view="top" aria-controls="deskRecords">Top</button>
+      </div>
+      <div class="session-summary"></div>
+      <div class="columns"><span>Player</span><span>Bet EUR</span><span>X</span><span>Win EUR</span></div>
+      <div class="records" id="deskRecords" role="tabpanel" tabindex="0"></div>
+      <div class="scope"></div>
+    </div>
+    <button class="fair-link"><i aria-hidden="true">i</i><span class="phone-info">ⓘ &nbsp; </span>Provably Fair Game</button>
+  </aside>
+
+  <div class="plaque" id="plaque"><div class="x" id="mult">1.00x</div><div class="amt" id="plaqueAmt" aria-label="Your winnings now"></div><div class="cap" id="plaqueCap">ROOM 0</div></div>
+
+  <div class="winbox" id="winbox"><div class="v" id="pwin">€0.00</div><div class="k">YOUR TREASURE</div></div>
+  <div class="hz" id="hz"></div>
+  <div class="steps" id="steps" aria-label="Multipliers of the next rooms"></div>
+
+  <div class="levels" id="levels" role="radiogroup" aria-label="Risk level"></div>
+  <div class="bets" id="bets">
+    <div class="betbox" id="bet0">
+      <div class="brow">
+        <button class="bstep" data-bet="0" data-d="-1" aria-label="Lower bet 1">−</button>
+        <div class="bv" data-pick="0" role="button" aria-label="Choose the amount of bet 1"><div class="v" id="betVal0">€10</div></div>
+        <button class="bstep" data-bet="0" data-d="1" aria-label="Raise bet 1">+</button>
+      </div>
+      <div class="bq"><button data-bet="0" data-q="10" aria-label="Bet 1: set or add 10">10</button><button data-bet="0" data-q="50" aria-label="Bet 1: set or add 50">50</button><button data-bet="0" data-q="100" aria-label="Bet 1: set or add 100">100</button><button data-bet="0" data-q="500" aria-label="Bet 1: set or add 500">500</button></div>
+      <button class="take" id="take0"><span id="takeLbl0">CASH OUT</span><small id="takeSub0"></small></button>
+      <div class="tookv"><div class="v" id="tookVal0"></div><div class="k">CASHED OUT</div></div>
+    </div>
+    <div class="betbox off" id="bet1">
+      <div class="brow">
+        <button class="bstep" data-bet="1" data-d="-1" aria-label="Lower bet 2">−</button>
+        <div class="bv" data-pick="1" role="button" aria-label="Choose the amount of bet 2"><div class="v" id="betVal1">€10</div></div>
+        <button class="bstep" data-bet="1" data-d="1" aria-label="Raise bet 2">+</button>
+      </div>
+      <div class="bq"><button data-bet="1" data-q="10" aria-label="Bet 2: set or add 10">10</button><button data-bet="1" data-q="50" aria-label="Bet 2: set or add 50">50</button><button data-bet="1" data-q="100" aria-label="Bet 2: set or add 100">100</button><button data-bet="1" data-q="500" aria-label="Bet 2: set or add 500">500</button></div>
+      <button class="bdel" id="delBet" aria-label="Remove bet 2">✕</button>
+      <button class="take" id="take1"><span id="takeLbl1">CASH OUT</span><small id="takeSub1"></small></button>
+      <div class="tookv"><div class="v" id="tookVal1"></div><div class="k">CASHED OUT</div></div>
+    </div>
+    <button class="addbet" id="addBet" aria-label="Add a second bet">BET 2</button>
+  </div>
+
+  <div class="actions">
+    <div class="gbtn" id="escapeBtn">ESCAPE<small id="escapeSub">TAKE THE TREASURE</small></div>
+    <div class="abtn breathe betmode" id="deeperBtn">BET<small id="deeperSub">€10</small></div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+  <div class="scrim" id="scrim"></div>
+  <div class="modal" id="modal"><div class="mcard" id="mcard"></div></div>
+  <div class="rgline">DEMO — fun credits only · Provably Fair · 18+ · RTP 98%</div>
+</div>
+
+<script src="desktop-ledger.js"></script>
+<script src="audio.js?v=12011400"></script>
+<script type="importmap">{"imports":{"three":"./vendor/three/three.module.min.js"}}</script>
+<script type="module" src="scene3d.js?v=12010900"></script>
+<script>
+// true once the 3D scene (scene3d.js) has loaded and taken over from the 2D picture scene
+const S3D = () => !!(window.SCENE3D && window.SCENE3D.ready);
+document.addEventListener('scene3d-ready',()=>document.getElementById('frame').classList.add('s3d'));
+//============ CONFIG (locked math — unchanged & verified) ============
+const RTP = 0.98;
+// Four risk levels, picked on the game screen. A level is the chance that the vault survives each room (p);
+// it is the same in every room of that level. Every level returns the same RTP: a riskier level pays more per room.
+// Each level feels endless: there is no "last room" on screen. The only stop is the 10,000x max-win cap, so N is
+// the last room whose multiplier is still under the cap, and a player who survives it is auto-escaped there.
+const MAX_WIN = 10000;
+const VAULTS = [
+  {name:'EASY',     p:0.96, key:'easy'},
+  {name:'MEDIUM',   p:0.88, key:'medium'},
+  {name:'HARD',     p:0.80, key:'hard'},
+  {name:'HARDCORE', p:0.60, key:'hardcore'},
+];
+VAULTS.forEach(v=>{ let n=1; while(RTP/Math.pow(v.p,n+1)<=MAX_WIN) n++; v.N=n; });
+const HEAT_ROOMS = 20;                       // rooms over which the atmosphere ramps up (visual only — odds never change)
+const heat = () => inRound ? Math.min(1, pos/HEAT_ROOMS) : 0;
+const SCENES = {entrance:'art/scene-1-entrance.png', run:'art/scene-2-run.png', unstable:'art/scene-3-unstable.png', collapse:'art/scene-4-collapse.png'};
+
+let balance=100000, betIdx=4, vaultIdx=1;   // MEDIUM unless the player picked another level before
+try{ const sv=localStorage.getItem('deeper.level'); if(sv!==null&&VAULTS[+sv]) vaultIdx=+sv; }catch(e){}
+// One or two bets ride the same round (the same vault, the same collapse room). Each is settled on its own:
+// taken out at the multiplier of the room it left from, or lost if it is still in when the vault falls.
+// `on` = part of the round, `live` = still inside, `took` = what it was paid, `tookAt` = the room it left from.
+const bets=[{idx:4,on:true,live:false,took:0,tookAt:0},{idx:4,on:false,live:false,took:0,tookAt:0}];   // idx 4 = €10
+const stakeOf=b=>b.custom!=null?b.custom:BETS[b.idx];   // a typed amount, or the bet's step on the ladder
+const stakeText=b=>{const v=stakeOf(b);return '€'+(Number.isInteger(v)?v:v.toFixed(2));};
+const placedBets=()=>bets.filter(b=>b.on);
+const liveBets=()=>bets.filter(b=>b.live);
+const liveStake=()=>liveBets().reduce((s,b)=>s+stakeOf(b),0);
+const roundStake=()=>placedBets().reduce((s,b)=>s+stakeOf(b),0);
+const roundTook=()=>bets.reduce((s,b)=>s+b.took,0);
+let youFeedAmt=0;
+let inRound=false, pos=0, collapseAt=0, busy=false, turbo=false, soundOn=true;
+let serverSeed='', serverHash='', clientSeed='', nonce=0, lastReveal=null;
+
+const $ = id => document.getElementById(id);
+const fmt = n => '€'+n.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
+const mulOf = (v,n) => RTP / Math.pow(v.p, n);
+const mul = n => mulOf(VAULTS[vaultIdx], n);
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+const lerp=(a,b,t)=>a+(b-a)*t;
+
+//============ HERO SPRITE (optional) ============
+// Put hero.png + hero.json in art/hero/ (made by tools/render_sprites.py) and the explorer animates:
+// idle while waiting, run between rooms, fall on a collapse, cheer on an escape.
+// With no art/hero folder the game uses the painted stills exactly as before.
+// To try the placeholder test sheet, open  play.html?hero=art/hero-test
+const HERO={ready:false,cfg:null,anim:'',t0:0,k:1,dir:new URLSearchParams(location.search).get('hero')||'art/hero'};
+async function loadHero(){
+  if(!new URLSearchParams(location.search).get('hero')) return;   // sprite hero is opt-in (?hero=folder)
+  try{
+    const r=await fetch(HERO.dir+'/hero.json',{cache:'no-store'}); if(!r.ok) return;
+    const cfg=await r.json(), img=new Image();
+    await new Promise((ok,no)=>{img.onload=ok;img.onerror=no;img.src=HERO.dir+'/'+cfg.image;});
+    HERO.cfg=cfg; HERO.sheetW=img.naturalWidth; HERO.sheetH=img.naturalHeight;
+    $('hero').style.backgroundImage=`url('${HERO.dir}/${cfg.image}')`; $('hero').style.display='block';
+    // hero-free backgrounds, if the pack supplies them (the stock stills have the explorer painted in)
+    if(cfg.scenes) for(const k in cfg.scenes) SCENES[k]=HERO.dir+'/'+cfg.scenes[k];
+    HERO.ready=true; layoutHero(); setHero('idle');
+  }catch(e){ /* no hero pack — painted stills only */ }
+}
+function layoutHero(){
+  if(!HERO.ready) return;
+  const c=HERO.cfg, hh=CH*(c.height||0.62), ww=hh*c.frameW/c.frameH, el=$('hero');
+  HERO.k=hh/c.frameH;
+  el.style.width=ww+'px'; el.style.height=hh+'px';
+  el.style.marginLeft=(-ww/2+(c.offsetX||0)*CW)+'px'; el.style.bottom=((c.bottom||0.03)*CH)+'px';
+  el.style.backgroundSize=`${HERO.sheetW*HERO.k}px ${HERO.sheetH*HERO.k}px`;
+}
+function setHero(a){ if(!HERO.ready||!HERO.cfg.anims[a]||HERO.anim===a) return; HERO.anim=a; HERO.t0=performance.now(); }
+function drawHero(){
+  if(!HERO.ready) return;
+  const c=HERO.cfg, a=c.anims[HERO.anim]; if(!a) return;
+  let f=Math.floor((performance.now()-HERO.t0)/1000*(a.fps||c.fps||12));
+  f = a.loop===false ? Math.min(f,a.frames-1) : f%a.frames;
+  $('hero').style.backgroundPosition=`${-f*c.frameW*HERO.k}px ${-a.row*c.frameH*HERO.k}px`;
+}
+
+//============ PROVABLY FAIR (real HMAC-SHA256 — unchanged) ============
+async function sha256hex(s){const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s));return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('');}
+async function hmac(key,msg){const k=await crypto.subtle.importKey('raw',new TextEncoder().encode(key),{name:'HMAC',hash:'SHA-256'},false,['sign']);const s=await crypto.subtle.sign('HMAC',k,new TextEncoder().encode(msg));return [...new Uint8Array(s)].map(x=>x.toString(16).padStart(2,'0')).join('');}
+function randHex(n){const a=new Uint8Array(n);crypto.getRandomValues(a);return [...a].map(b=>b.toString(16).padStart(2,'0')).join('');}
+async function newSeeds(){serverSeed=randHex(32);serverHash=await sha256hex(serverSeed);if(!clientSeed)clientSeed=randHex(8);}
+async function drawCollapse(){const v=VAULTS[vaultIdx];for(let k=1;k<=v.N;k++){const h=await hmac(serverSeed,`${clientSeed}:${nonce}:${k}`);const u=parseInt(h.slice(0,8),16)/0x100000000;if(u>=v.p)return k;}return v.N+1;}
+
+//============ LIVING SCENE (WebGL) ============
+// In the two in-round scenes the explorer is a separate layer (cut out of the painting by
+// tools/cut_hero.py), so on GO DEEPER he really runs away from the camera into the corridor:
+// he moves up toward the vanishing point and shrinks, legs striding, then the next room begins
+// with him back in front. In the entrance and collapse scenes he is still part of the painting
+// and only breathes. Coordinates are image fractions (0..1, origin top-left).
+//   box  = where the cut-out explorer stands [x, y, w, h]      tgt = where his feet end up + final scale
+//   hero = painted-in explorer to breathe [cx, cy, rx, ry]     fl  = flames [x, y, radius]
+const SCENE_META={
+  'art/scene-1-entrance.png':{hero:[.480,.63,.13,.43], fl:[[.587,.20,.055]]},
+  'art/scene-2-run.png':     {fl:[[.205,.17,.045],[.800,.17,.045]],
+     cut:{bg:'art/cut/scene-2-run-bg.png', hero:'art/cut/scene-2-run-hero.png', box:[.4329,.4049,.1687,.5951], tgt:[.500,.640,.36]}},
+  'art/scene-3-unstable.png':{fl:[[.250,.38,.045]],
+     cut:{bg:'art/cut/scene-3-unstable-bg.png', hero:'art/cut/scene-3-unstable-hero.png', box:[.4553,.4488,.1524,.5512], tgt:[.505,.660,.38]}},
+  'art/scene-4-collapse.png':{hero:[.490,.69,.095,.33], fl:[[.215,.30,.05],[.700,.25,.05]]},
+};
+const GLS={ok:false,cache:{},A:null,B:null,mix:0,fadeT0:0,run:0,dep:0,depT0:0,depDur:0};
+const SCENE_VS='attribute vec2 a;varying vec2 v;void main(){v=vec2(a.x*.5+.5,.5-a.y*.5);gl_Position=vec4(a,0.,1.);}';
+const SCENE_FS=`precision mediump float;
+varying vec2 v; uniform float mixv,t,run,dep,flip;
+uniform sampler2D bgA,bgB,heA,heB; uniform vec2 visA,visB;
+uniform vec4 hA,hB,boxA,boxB; uniform vec3 tgtA,tgtB,fA0,fA1,fB0,fB1; uniform float cutA,cutB;
+vec2 flame(vec2 p,vec3 f){
+  float m=1.0-smoothstep(0.25,1.0,length(p-f.xy)/f.z);
+  return m*vec2(sin(t*11.0+p.y*85.0)*0.11, sin(t*7.3+p.x*60.0)*0.07)*f.z;
+}
+vec2 breathe(vec2 p,vec4 h){                         // painted-in explorer: gentle breathing only
+  vec2 d=(p-h.xy)/h.zw; float m=1.0-smoothstep(0.45,1.0,length(d));
+  return vec2(0.0, m*(1.0-smoothstep(0.05,0.75,d.y))*sin(t*1.7)*0.014*h.w);
+}
+vec3 layer(sampler2D bg,sampler2D he,vec2 p,vec4 h,vec4 box,vec3 tgt,float cut,vec3 f0,vec3 f1){
+  vec3 c=texture2D(bg,p+flame(p,f0)+flame(p,f1)+breathe(p,h)).rgb;
+  if(cut<0.5) return c;
+  float s=sin(t*15.0);
+  float sc=mix(1.0,tgt.z,dep);
+  vec2 feet0=vec2(box.x+box.z*0.5,box.y+box.w);
+  vec2 feet=mix(feet0,tgt.xy,dep);
+  feet.y-=run*abs(s)*0.045*box.w*sc;                  // he bounces on every step
+  vec2 hu=((p-feet)/sc+feet0-box.xy)/box.zw;          // this pixel, in the cut-out's own 0..1 space
+  float leg=smoothstep(0.55,0.95,hu.y);
+  float side=clamp((hu.x-0.5)*5.0,-1.0,1.0);
+  hu.y+=run*leg*side*s*0.05;                          // legs alternate
+  hu.x+=run*(1.0-leg)*sin(t*7.5)*0.022;               // shoulders sway
+  hu.y+=(1.0-run)*(1.0-leg)*sin(t*1.7)*0.006;         // breathing while he waits
+  if(hu.x<0.0||hu.x>1.0||hu.y<0.0||hu.y>1.0) return c;
+  // soft shadow under his feet so he sits on the floor
+  vec4 k=texture2D(he,hu);
+  float a=k.a*mix(1.0,smoothstep(1.0,0.86,hu.y),smoothstep(0.0,0.25,dep));   // his feet are cropped in the art: fade them once he has left the edge
+  return mix(c,k.rgb*mix(1.0,0.60,dep),a);            // he darkens as he goes deeper
+}
+vec2 fit(vec2 s,vec2 vis){ return vec2((1.0-vis.x)*0.5+vis.x*s.x,(1.0-vis.y)*0.32+vis.y*s.y); }
+void main(){
+  vec2 s=v; if(flip>0.5) s.x=1.0-s.x;
+  vec3 a=layer(bgA,heA,fit(s,visA),hA,boxA,tgtA,cutA,fA0,fA1);
+  vec3 b=layer(bgB,heB,fit(s,visB),hB,boxB,tgtB,cutB,fB0,fB1);
+  gl_FragColor=vec4(mix(a,b,mixv),1.0);
+}`;
+const GL_UNIFORMS=['mixv','t','run','dep','flip','bgA','bgB','heA','heB','visA','visB','hA','hB','boxA','boxB','tgtA','tgtB','fA0','fA1','fB0','fB1','cutA','cutB'];
+function initSceneGL(){
+  try{
+    const c=$('scenegl'), gl=c.getContext('webgl',{antialias:false}); if(!gl) return;
+    const sh=(type,src)=>{const s=gl.createShader(type);gl.shaderSource(s,src);gl.compileShader(s);
+      if(!gl.getShaderParameter(s,gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s)); return s;};
+    const pr=gl.createProgram(); gl.attachShader(pr,sh(gl.VERTEX_SHADER,SCENE_VS)); gl.attachShader(pr,sh(gl.FRAGMENT_SHADER,SCENE_FS)); gl.linkProgram(pr);
+    if(!gl.getProgramParameter(pr,gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(pr));
+    gl.useProgram(pr);
+    gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,1,1]),gl.STATIC_DRAW);
+    const loc=gl.getAttribLocation(pr,'a'); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc,2,gl.FLOAT,false,0,0);
+    GLS.gl=gl; GLS.u={}; for(const nm of GL_UNIFORMS) GLS.u[nm]=gl.getUniformLocation(pr,nm);
+    GLS.ok=true; c.style.display='block'; $('scene').style.display='none'; $('scene2').style.display='none';
+  }catch(e){ console.warn('living scene off — using still images',e); }
+}
+function glResize(){ if(!GLS.ok) return; const c=$('scenegl'),k=Math.min(devicePixelRatio||1,1.5);
+  c.width=Math.max(2,Math.round(CW*1.08*k)); c.height=Math.max(2,Math.round(CH*1.08*k)); GLS.gl.viewport(0,0,c.width,c.height); }
+function glImage(url){ return new Promise((ok,no)=>{ const img=new Image(); img.onerror=no; img.onload=()=>{
+    const gl=GLS.gl, tex=gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D,tex);
+    gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,img);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+    ok({tex,aspect:img.naturalWidth/img.naturalHeight}); }; img.src=url; }); }
+function glScene(url){
+  if(GLS.cache[url]) return GLS.cache[url];
+  const m=SCENE_META[url]||{}, none=[.5,.7,.0001,.0001];
+  const plain=()=>glImage(url).then(b=>({bg:b.tex,he:b.tex,aspect:b.aspect,cut:0,hero:m.hero||none,box:[0,0,1,1],tgt:[.5,.5,1],fl:m.fl||[]}));
+  // a sprite hero pack (art/hero) brings its own explorer, so keep the cut-out layer out of the way
+  return GLS.cache[url] = (m.cut && !HERO.ready)
+    ? Promise.all([glImage(m.cut.bg),glImage(m.cut.hero)]).then(([b,k])=>({bg:b.tex,he:k.tex,aspect:b.aspect,cut:1,hero:none,box:m.cut.box,tgt:m.cut.tgt,fl:m.fl||[]})).catch(plain)
+    : plain();
+}
+function glSetScene(url,fade){
+  glScene(url).then(T=>{ if(!GLS.A||!fade){GLS.A=GLS.B=T;GLS.mix=0;} else {GLS.B=T;GLS.fadeT0=performance.now();} }).catch(()=>{});
+}
+// the explorer's trip into the corridor: 0 = in front of the camera, 1 = deep in the room
+function heroRunDeeper(ms){ GLS.depT0=performance.now(); GLS.depDur=ms; }
+function heroHome(){ GLS.depDur=0; GLS.dep=0; }
+function drawSceneGL(){
+  if(!GLS.ok||!GLS.A) return;
+  const gl=GLS.gl,u=GLS.u,A=GLS.A,B=GLS.B,now=performance.now();
+  if(B!==A){ GLS.mix=Math.min(1,(now-GLS.fadeT0)/340); if(GLS.mix>=1){GLS.A=B;GLS.mix=0;} }
+  if(GLS.depDur){ const k=Math.min(1,(now-GLS.depT0)/GLS.depDur); GLS.dep=k*k*(3-2*k)*0.35+k*0.65; }   // mostly steady pace, soft start and finish
+  GLS.run=lerp(GLS.run,running?1:0,.22);
+  const box=CW/CH, vis=T=>T.aspect>box?[box/T.aspect,1]:[1,T.aspect/box], fl=(T,i)=>T.fl[i]||[-9,-9,.001];
+  [[A.bg,'bgA'],[B.bg,'bgB'],[A.he,'heA'],[B.he,'heB']].forEach(([tex,nm],i)=>{ gl.activeTexture(gl.TEXTURE0+i); gl.bindTexture(gl.TEXTURE_2D,tex); gl.uniform1i(u[nm],i); });
+  gl.uniform1f(u.mixv,GLS.mix); gl.uniform1f(u.t,(now/1000)%1000); gl.uniform1f(u.run,GLS.run); gl.uniform1f(u.dep,GLS.dep);
+  gl.uniform1f(u.flip,$('scene').classList.contains('flip')?1:0);
+  gl.uniform2fv(u.visA,vis(A)); gl.uniform2fv(u.visB,vis(B)); gl.uniform4fv(u.hA,A.hero); gl.uniform4fv(u.hB,B.hero);
+  gl.uniform4fv(u.boxA,A.box); gl.uniform4fv(u.boxB,B.box); gl.uniform3fv(u.tgtA,A.tgt); gl.uniform3fv(u.tgtB,B.tgt);
+  gl.uniform1f(u.cutA,A.cut); gl.uniform1f(u.cutB,B.cut);
+  gl.uniform3fv(u.fA0,fl(A,0)); gl.uniform3fv(u.fA1,fl(A,1)); gl.uniform3fv(u.fB0,fl(B,0)); gl.uniform3fv(u.fB1,fl(B,1));
+  gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
+}
+
+//============ SOUND ============
+let actx;
+function beep(f,d,t='sine',v=.2,slide=null){if(!soundOn)return;if(!actx)actx=new(window.AudioContext||window.webkitAudioContext)();const o=actx.createOscillator(),g=actx.createGain();o.type=t;o.frequency.value=f;if(slide)o.frequency.exponentialRampToValueAtTime(slide,actx.currentTime+d);g.gain.setValueAtTime(v,actx.currentTime);g.gain.exponentialRampToValueAtTime(.001,actx.currentTime+d);o.connect(g).connect(actx.destination);o.start();o.stop(actx.currentTime+d);}
+function noise(d,v=.3){if(!soundOn)return;if(!actx)actx=new(window.AudioContext||window.webkitAudioContext)();const n=actx.sampleRate*d,buf=actx.createBuffer(1,n,actx.sampleRate),dt=buf.getChannelData(0);for(let i=0;i<n;i++)dt[i]=(Math.random()*2-1)*(1-i/n);const s=actx.createBufferSource();s.buffer=buf;const g=actx.createGain();g.gain.setValueAtTime(v,actx.currentTime);g.gain.exponentialRampToValueAtTime(.001,actx.currentTime+d);const f=actx.createBiquadFilter();f.type='lowpass';f.frequency.value=600;s.connect(f).connect(g).connect(actx.destination);s.start();}
+// Sound lives in audio.js (window.AUDIO). If that file is missing, the old beeps below still work.
+const HAS_AUDIO = () => !!window.AUDIO;
+const sfx={
+  tap:()=>HAS_AUDIO()?AUDIO.tap():beep(660,.06,'square',.1),
+  step:()=>HAS_AUDIO()?AUDIO.step():beep(180,.07,'sine',.12,90),
+  // the run to the next room: the real recording of boots on stone if the sound engine has it, single steps otherwise.
+  // Returns a timer to clear when the run ends (0 when the recording plays, as it stops by itself).
+  run:(ms,every)=>{ if(HAS_AUDIO()&&AUDIO.run){ AUDIO.run(ms/1000); return 0; } return setInterval(()=>sfx.step(),every); },
+  deeper:()=>HAS_AUDIO()?AUDIO.deeperPress():beep(660,.06,'square',.1),
+  advance:()=>HAS_AUDIO()?AUDIO.roomCleared(pos):beep(440,.13,'triangle',.18,760),
+  enter:()=>HAS_AUDIO()?AUDIO.roundStart():beep(300,.2,'sawtooth',.16,460),
+  // the win sound is chosen from what is actually paid against the stake (see audio.js)
+  take:()=>HAS_AUDIO()?AUDIO.take(roundTook(),roundStake()):beep(700,.07,'triangle',.12),
+  escape:()=>{ if(HAS_AUDIO()) return AUDIO.escape(roundTook(),roundStake(),S3D()?.95:0,vaultIdx); beep(523,.12,'triangle',.2);setTimeout(()=>beep(659,.12,'triangle',.2),90);setTimeout(()=>beep(784,.22,'triangle',.22),180);},
+  perfect:()=>{ if(HAS_AUDIO()) return AUDIO.escape(roundTook(),roundStake(),S3D()?.95:0,vaultIdx); [659,784,988,1319].forEach((f,i)=>setTimeout(()=>beep(f,.12,'triangle',.23),i*80));},
+  collapse:()=>{ if(HAS_AUDIO()) return AUDIO.collapse(S3D()?1.75:.56); noise(.7,.45);beep(120,.6,'sawtooth',.28,38);},
+  denied:()=>HAS_AUDIO()?AUDIO.denied():beep(180,.09,'square',.08),
+  card:(open)=>HAS_AUDIO()?AUDIO.card(open):beep(open?520:390,.06,'triangle',.1),
+  notify:()=>HAS_AUDIO()?AUDIO.notify():beep(880,.05,'sine',.08),
+  toggle:(on)=>HAS_AUDIO()?AUDIO.toggle(on):beep(on?760:520,.05,'square',.08),
+  dismiss:()=>HAS_AUDIO()?AUDIO.dismiss():beep(660,.06,'square',.1),
+};
+
+//============ PARTICLE + CAMERA ENGINE ============
+const cv=$('fx'), ctx=cv.getContext('2d');
+let CW=0,CH=0;
+// --ui scales the whole HUD with the frame: 1 at the width it was drawn for (820px on its side, 375px upright), smaller below that
+function sizeCanvas(){const r=$('frame').getBoundingClientRect();CW=cv.width=r.width;CH=cv.height=r.height;
+  const upright=matchMedia('(orientation:portrait) and (max-width:700px)').matches;
+  $('frame').style.setProperty('--ui',Math.max(.6,Math.min(1,r.width/(upright?375:820))).toFixed(3));
+  layoutHero();glResize();}
+addEventListener('resize',sizeCanvas);
+
+let particles=[];
+function P(o){particles.push(Object.assign({x:0,y:0,vx:0,vy:0,g:0,life:1,max:1,size:2,rot:0,vrot:0,type:'dust',hue:30,alpha:1,drag:1},o));}
+// torch anchor points (fractions of canvas) — match the art's wall torches
+const TORCHES=[[.13,.36],[.87,.36]];
+
+function spawnEmber(){const t=TORCHES[Math.random()<.5?0:1];P({type:'ember',x:CW*(t[0]+(Math.random()-.5)*.04),y:CH*(t[1]+(Math.random()-.5)*.05),vx:(Math.random()-.5)*.3,vy:-(.4+Math.random()*.7),g:-0.006,size:1+Math.random()*2,max:50+Math.random()*40,life:50+Math.random()*40,hue:25+Math.random()*20});}
+function spawnDust(){P({type:'dust',x:Math.random()*CW,y:Math.random()*CH*.9,vx:(Math.random()-.5)*.15,vy:.08+Math.random()*.12,size:.6+Math.random()*1.4,max:120,life:120,alpha:.25+Math.random()*.25});}
+function spawnGlint(){P({type:'glint',x:CW*(.2+Math.random()*.6),y:CH*(.55+Math.random()*.3),vy:0,size:1+Math.random()*1.5,max:22,life:22,hue:45});}
+function spawnStreak(){const cx=CW*.5,cy=CH*.4,a=Math.random()*Math.PI*2,r=20+Math.random()*40;P({type:'streak',x:cx+Math.cos(a)*r,y:cy+Math.sin(a)*r,vx:Math.cos(a)*(6+Math.random()*9),vy:Math.sin(a)*(6+Math.random()*9),size:1+Math.random()*1.5,max:14,life:14,alpha:.5});}
+function spawnDebris(n){for(let i=0;i<n;i++)P({type:'rock',x:Math.random()*CW,y:-10,vx:(Math.random()-.5)*1.2,vy:1+Math.random()*2,g:.18,size:2+Math.random()*4,rot:Math.random()*6,vrot:(Math.random()-.5)*.3,max:200,life:200});}
+function spawnCollapse(){for(let i=0;i<46;i++)P({type:'rock',x:Math.random()*CW,y:-20-Math.random()*120,vx:(Math.random()-.5)*3,vy:3+Math.random()*5,g:.32,size:3+Math.random()*9,rot:Math.random()*6,vrot:(Math.random()-.5)*.5,max:120,life:120});
+  for(let i=0;i<10;i++)P({type:'cloud',x:Math.random()*CW,y:CH*(.3+Math.random()*.5),vx:(Math.random()-.5)*.6,vy:-.2-Math.random()*.4,size:40+Math.random()*70,max:70,life:70,alpha:.5});}
+function spawnCoins(count){const n=Math.min(140,count);for(let i=0;i<n;i++)P({type:'coin',x:CW*.5+(Math.random()-.5)*80,y:CH*.78,vx:(Math.random()-.5)*7,vy:-(5+Math.random()*8),g:.28,size:3+Math.random()*4,rot:Math.random()*6,vrot:(Math.random()-.5)*.4,max:90,life:90,hue:45});}
+
+// camera state
+let camZoom=1.03, camZoomT=1.03, camBlur=0, camBlurT=0, baseShake=0, hitShake=0;
+let running=false, bobPh=0, bobAmp=0;
+const wait = ms => new Promise(r=>setTimeout(r,ms));
+function tick(){
+  // ambient spawns (2D scene only — the 3D scene has its own torches)
+  if(S3D()){ /* nothing */ } else if(inRound){
+    if(Math.random()<.5) spawnEmber();
+    if(Math.random()<.3) spawnDust();
+    const f=heat();
+    if(f>=0.45 && Math.random()<f*.9) spawnDebris(1);     // falling rock when unstable
+  } else { if(Math.random()<.25) spawnEmber(); if(Math.random()<.15) spawnDust(); }
+
+  ctx.clearRect(0,0,CW,CH);
+  for(let i=particles.length-1;i>=0;i--){
+    const p=particles[i];
+    p.vy+=p.g; p.vx*=p.drag; p.x+=p.vx; p.y+=p.vy; p.rot+=p.vrot; p.life--;
+    const k=p.life/p.max;
+    if(p.life<=0||p.y>CH+40){particles.splice(i,1);continue;}
+    ctx.save();
+    if(p.type==='ember'){ctx.globalCompositeOperation='lighter';ctx.globalAlpha=clamp(k,0,1);ctx.fillStyle=`hsl(${p.hue},100%,${55+k*15}%)`;ctx.beginPath();ctx.arc(p.x,p.y,p.size,0,7);ctx.fill();}
+    else if(p.type==='dust'){ctx.globalAlpha=p.alpha*k;ctx.fillStyle='#cbb88a';ctx.beginPath();ctx.arc(p.x,p.y,p.size,0,7);ctx.fill();}
+    else if(p.type==='glint'){ctx.globalCompositeOperation='lighter';ctx.globalAlpha=Math.sin(k*Math.PI);ctx.fillStyle=`hsl(${p.hue},100%,75%)`;ctx.beginPath();ctx.arc(p.x,p.y,p.size,0,7);ctx.fill();ctx.fillRect(p.x-p.size*3,p.y-.4,p.size*6,.8);ctx.fillRect(p.x-.4,p.y-p.size*3,.8,p.size*6);}
+    else if(p.type==='streak'){ctx.globalCompositeOperation='lighter';ctx.globalAlpha=p.alpha*k;ctx.strokeStyle='#ffe6b0';ctx.lineWidth=p.size;ctx.beginPath();ctx.moveTo(p.x,p.y);ctx.lineTo(p.x-p.vx*1.5,p.y-p.vy*1.5);ctx.stroke();}
+    else if(p.type==='rock'){ctx.globalAlpha=clamp(k*1.5,0,1);ctx.translate(p.x,p.y);ctx.rotate(p.rot);ctx.fillStyle='#3a2c1c';ctx.strokeStyle='#23190f';ctx.lineWidth=1;ctx.fillRect(-p.size,-p.size*.8,p.size*2,p.size*1.6);ctx.strokeRect(-p.size,-p.size*.8,p.size*2,p.size*1.6);}
+    else if(p.type==='cloud'){ctx.globalAlpha=p.alpha*k*.7;ctx.fillStyle='#6a5238';ctx.beginPath();ctx.arc(p.x,p.y,p.size*(1.3-k*.4),0,7);ctx.fill();}
+    else if(p.type==='coin'){ctx.globalCompositeOperation='lighter';ctx.globalAlpha=clamp(k*1.4,0,1);ctx.translate(p.x,p.y);ctx.rotate(p.rot);ctx.fillStyle=`hsl(${p.hue},90%,60%)`;ctx.beginPath();ctx.ellipse(0,0,p.size,p.size*Math.abs(Math.cos(p.rot))+1,0,0,7);ctx.fill();ctx.globalAlpha*=.7;ctx.fillStyle='#fff6cf';ctx.fillRect(-p.size*.3,-p.size*.6,p.size*.3,p.size*1.2);}
+    ctx.restore();
+  }
+
+  drawSceneGL(); drawHero();
+  // camera transform
+  camZoom=lerp(camZoom,camZoomT,running?.07:.14); camBlur=lerp(camBlur,camBlurT,.18);
+  hitShake*=0.88;
+  const sh=baseShake+hitShake;
+  const sx=(Math.random()*2-1)*sh, sy=(Math.random()*2-1)*sh;
+  // running: footstep bob + shoulder sway; standing: slow breathing drift
+  if(running){bobPh+=0.42; bobAmp=lerp(bobAmp,1,.25);} else bobAmp=lerp(bobAmp,0,.2);
+  const by=Math.abs(Math.sin(bobPh))*-3*bobAmp, sway=Math.sin(bobPh)*0.15*bobAmp;
+  const breath=Math.sin(performance.now()/1500)*0.005;
+  $('stage').style.transform = S3D() ? `translate(${sx}px,${sy}px)` : `scale(${camZoom+breath}) translate(${sx}px,${sy+by}px) rotate(${sway}deg)`;
+  $('stage').style.filter = (!S3D()&&camBlur>.05)?`blur(${camBlur}px)`:'none';
+  requestAnimationFrame(tick);
+}
+
+//============ SCENE / UI ============
+function tierScene(){ if(!inRound) return SCENES.entrance; return (heat()>=0.4)?SCENES.unstable:SCENES.run; }
+let curScene='';
+function setScene(url,fade){
+  if(url===curScene) return; curScene=url;
+  if(GLS.ok){ glSetScene(url,fade); return; }
+  if(fade){ $('scene2').style.backgroundImage=`url('${url}')`; $('scene2').style.opacity=1;
+    setTimeout(()=>{$('scene').style.backgroundImage=`url('${url}')`;$('scene2').style.opacity=0;},340);
+  } else { $('scene').style.backgroundImage=`url('${url}')`; }
+}
+function updateDanger(){
+  const f=heat();
+  const danger=f>=0.55;
+  baseShake = inRound ? clamp((f-0.4)*6,0,3.2) : 0;
+  $('vig').classList.toggle('danger',danger);
+  $('plaque').classList.toggle('danger',danger);
+  $('hz').classList.toggle('danger',danger);
+  $('escapeBtn').classList.toggle('urge',danger&&pos>0); $('bets').classList.toggle('urge',danger&&pos>0);
+  $('torch').style.opacity = danger? .5 : 1;
+  if(S3D()) SCENE3D.setHeat(f);
+  if(HAS_AUDIO()) AUDIO.setHeat(f);
+}
+// Plain hint line — no fake danger warnings: the chance of a collapse is the same in every room.
+function hazardText(){ $('hz').textContent = !inRound ? '' : pos===0 ? 'Tap DEEPER to run to the next room!' : 'Go deeper for more — or escape and keep your treasure?'; }
+// The row under the top plaque: the multipliers of the next rooms, the very next one highlighted. It is on screen
+// before the round too, so the player sees what the chosen level pays while picking it. No "last room" is ever shown.
+const fmtX=m=>m<100?m.toFixed(2)+'x':Math.floor(m).toLocaleString('en-US')+'x';
+const stripStart = $('mult').textContent;
+function stripCell(label){
+  const cell = document.createElement('i');
+  const unit = document.createElement('span');
+  unit.className = 'unit';
+  unit.textContent = label.slice(-1);
+  const value = document.createElement('span');
+  value.className = 'strip-value';
+  value.append(label.slice(0,-1), unit);
+  cell.append(value);
+  return cell;
+}
+const stripMotion = matchMedia('(prefers-reduced-motion: reduce)');
+let stripLevel;
+function stopStripMotion(){
+  const strip = $('steps');
+  strip.querySelectorAll('.strip-exit').forEach(row => row.remove());
+  strip.querySelectorAll('.strip-value').forEach(value => {
+    value.getAnimations().forEach(animation => animation.cancel());
+  });
+}
+stripMotion.addEventListener('change', stopStripMotion);
+
+function slideStrip(strip, direction, incoming){
+  const timing = {duration:400, easing:'cubic-bezier(.4,0,.2,1)'};
+  const shift = 'translateX(calc(' + direction + ' * var(--cell)))';
+  const exit = document.createElement('div');
+  exit.className = 'strip-exit';
+  exit.setAttribute('aria-hidden','true');
+  // Freeze an interrupted entrance at its current visual position before moving it.
+  const current = strip.querySelector(':scope > .next .strip-value');
+  const style = getComputedStyle(current);
+  exit.style.transform = style.transform;
+  exit.style.opacity = style.opacity;
+  for(const value of strip.querySelectorAll(':scope > i .strip-value')){
+    value.getAnimations().forEach(animation => animation.cancel());
+  }
+  exit.append(...strip.querySelectorAll(':scope > i'));
+  exit.querySelector('.next').removeAttribute('aria-current');
+  strip.prepend(...incoming);
+  strip.append(exit);
+  // Retarget any still-visible rows from their current position, even on reversal.
+  for(const row of strip.querySelectorAll('.strip-exit')){
+    const state = getComputedStyle(row);
+    const from = {transform:state.transform, opacity:state.opacity};
+    row.getAnimations().forEach(animation => animation.cancel());
+    if(Number(from.opacity) < .01){
+      row.remove();
+      continue;
+    }
+    const motion = row.animate([from, {
+      transform:'translateX(calc(' + (-direction) + ' * var(--cell)))', opacity:0
+    }], {...timing, fill:'forwards'});
+    motion.onfinish = () => row.remove();
+  }
+  for(const value of strip.querySelectorAll(':scope > i .strip-value')){
+    value.animate([{transform:shift,opacity:0},{transform:'translateX(0)',opacity:1}], timing);
+  }
+}
+function refreshDepthBar(){
+  const strip = $('steps');
+  const nextRoom = (inRound ? pos : 0) + 1;
+  const lastRoom = Math.min(VAULTS[vaultIdx].N, nextRoom + 4);
+  const cells = [];
+  for(let room = nextRoom; room <= lastRoom; room++){
+    cells.push(stripCell(fmtX(mul(room))));
+  }
+  if(!cells.length){
+    const maxWin = document.createElement('i');
+    maxWin.textContent = 'MAX WIN';
+    cells.push(maxWin);
+  }
+  // The strip is a moving window. Its first cell is the next playable room.
+  cells[0].className = 'next';
+  if(!inRound) $('mult').textContent = cells[0].textContent;
+  cells[0].setAttribute('aria-current', 'step');
+  // Show only actual preceding rooms to the left of the pointer.
+  const prior = [];
+  for(let room = nextRoom - 1; room >= 0 && prior.length < 2; room--){
+    const cell = stripCell(room ? fmtX(mul(room)) : stripStart);
+    cell.className = 'prior';
+    cell.setAttribute('aria-hidden','true');
+    prior.push(cell);
+  }
+  const direction = Math.sign(vaultIdx - stripLevel);
+  stripLevel = vaultIdx;
+  if(direction && !inRound && !stripMotion.matches && strip.animate){
+    slideStrip(strip, direction, [...cells, ...prior]);
+  } else {
+    strip.replaceChildren(...cells, ...prior);
+  }
+  strip.scrollLeft = 0;
+}
+function floaty(txt){const el=document.createElement('div');el.className='floaty';el.textContent=txt;$('frame').appendChild(el);setTimeout(()=>el.remove(),1000);}
+function showWin(text){ $('pwin').textContent=text; $('plaqueAmt').textContent=text; }   // what the bets still inside are worth right now
+function setMult(n,animate){
+  const target=n>0?mul(n):1;
+  if(animate){const start=parseFloat($('mult').textContent)||1,t0=performance.now(),dur=420;
+    (function step(t){if(!inRound || pos !== n) return; const k=Math.min(1,(t-t0)/dur);const val=start+(target-start)*k;$('mult').textContent=val.toFixed(2)+'x';showWin(fmt(liveStake()*val));if(k<1)requestAnimationFrame(step);})(t0);
+    // the count-up is drawn frame by frame; if the browser is not drawing frames (tab in the background), still land on the exact value
+    setTimeout(()=>{ if(inRound&&pos===n){ $('mult').textContent=target.toFixed(2)+'x'; showWin(fmt(liveStake()*target)); } },dur+80);
+  } else {$('mult').textContent=target.toFixed(2)+'x';showWin(fmt(liveStake()*target));}
+}
+function toast(m){const t=$('toast');t.textContent=m;t.classList.add('show');clearTimeout(t._t);t._t=setTimeout(()=>t.classList.remove('show'),1800);}
+const BETS=[1,2,3,5,10,15,20,25,50,75,100,150,200,250,500,1000];   // demo stake ladder; a real operator sets its own limits
+
+//============ IDLE / ROUND ============
+function setIdleUI(){
+  if(window.AUDIO) AUDIO.setRound(false);
+  bets.forEach(b=>b.live=false); refreshBets();
+  $('plaque').classList.add('show'); $('winbox').classList.remove('show'); $('steps').classList.add('show');   // the plaque and the multiplier row stay up between rounds
+  $('pass').className='pass'; $('scene').classList.remove('flip'); $('scene2').classList.remove('flip');
+  $('escapeBtn').classList.add('hide'); $('deeperBtn').classList.remove('hide'); $('deeperBtn').classList.add('breathe','betmode');
+  $('deeperBtn').firstChild.textContent='BET';
+  $('hz').textContent=''; camZoomT=1.03; camBlurT=0; setHero('idle'); heroHome(); if(S3D()) SCENE3D.reset();
+  setScene(SCENES.entrance,true); updateDanger(); refreshDepthBar();
+}
+function setRoundUI(){
+  desktopLedger.started();
+  if(HAS_AUDIO()) AUDIO.setRound(true);
+  refreshBets();
+  $('plaque').classList.add('show'); $('winbox').classList.add('show'); $('steps').classList.add('show');
+  $('escapeBtn').classList.remove('hide'); $('deeperBtn').classList.remove('breathe','betmode');
+}
+
+let ending=false;   // from the collapse or the last cash-out until the result card is closed: no new round may start
+async function enterVault(){
+  if(busy||ending)return;
+  const stake=roundStake();
+  if(balance<stake){sfx.denied();toast(bets[1].on?'Not enough balance for both bets':'Not enough balance — top up below');return;}
+  busy=true; sfx.enter();
+  balance-=stake; $('bal').textContent=fmt(balance);
+  bets.forEach(b=>{b.live=b.on;b.took=0;b.tookAt=0;});
+  nonce++; await newSeeds(); collapseAt=await drawCollapse();
+  inRound=true; pos=0; setRoundUI(); setMult(0,false);
+  setCap('ENTERING'); $('mult').textContent='1.00x'; showWin(fmt(stake));
+  $('deeperBtn').firstChild.textContent='DEEPER'; betAt=performance.now(); $('deeperSub').textContent=`NEXT ROOM · ${mul(1).toFixed(2)}x`;
+  refreshBets();
+  setScene(SCENES.run,true); updateDanger(); hazardText(); refreshDepthBar();
+  // little camera push on entry
+  camZoomT=1.09; camBlurT=1.2; setTimeout(()=>{camZoomT=1.03;camBlurT=0;},350);
+  busy=false;
+}
+
+let betAt=0;
+async function goDeeper(){
+  if(busy||!inRound||performance.now()-betAt<450)return;
+  busy=true; sfx.deeper();
+  const target=pos+1;
+  // RUN: the explorer runs away from the camera into the corridor; the camera only drifts after him.
+  // Then a dip to dark through the doorway and the next room starts with him in front again.
+  if(S3D()){
+    // 3D: the explorer really runs into the next room and the camera follows him
+    if(turbo) SCENE3D.jump();
+    else { running=true; const steps=sfx.run(1250,170); await SCENE3D.run(1250); clearInterval(steps); running=false; }
+  } else if(!turbo){
+    running=true; setHero('run'); heroRunDeeper(820); camZoomT=1.13; camBlurT=0;
+    $('flash').classList.remove('go'); void $('flash').offsetWidth;
+    const steps=sfx.run(910,150);
+    await wait(760);
+    $('pass').className='pass on';
+    await wait(150);
+    clearInterval(steps);
+    running=false; setHero('idle'); heroHome();
+    if(target<collapseAt){ $('scene').classList.toggle('flip'); $('scene2').classList.toggle('flip'); }
+    camZoom=0.97; camZoomT=1.03; camBlur=2; camBlurT=0;       // arrive: ease in from slightly wide
+    $('pass').className='pass';
+    await wait(120);
+  }
+
+  if(target>=collapseAt){
+    // COLLAPSE
+    pos=target-1; sfx.collapse(); setHero('fall'); if(S3D()){ SCENE3D.collapse(); $('frame').classList.add('over'); }
+    setScene(SCENES.collapse,false); if(!S3D()){ spawnCollapse(); setTimeout(spawnCollapse,180); } hitShake=S3D()?6:18; camBlurT=2.5; camZoomT=1.12;
+    $('flash').classList.add('go'); setTimeout(()=>{ if(!S3D()) $('pass').className='pass fall'; },160);
+    inRound=false; ending=true;
+    const lost=liveStake(); bets.forEach(b=>b.live=false);
+    // in 3D the ceiling really comes down, so give it time to be seen before the card
+    setTimeout(()=>{camBlurT=0;showTrapped(target,lost);},S3D()?1750:560);
+    busy=false; return;
+  }
+  // SURVIVED
+  pos=target; sfx.advance();
+  setMult(pos,true);
+  $('plaque').classList.remove('punch'); void $('plaque').offsetWidth; $('plaque').classList.add('punch');
+  setCap(`${VAULTS[vaultIdx].name} · ROOM ${pos}`);   // the level row is hidden during a round, so the plaque names the level
+  floaty(fmt(liveStake()*mul(pos)));
+  refreshBets();
+  $('deeperSub').textContent=(pos+1<=VAULTS[vaultIdx].N)?`NEXT ROOM · ${mul(pos+1).toFixed(2)}x`:'MAX WIN!';
+  setScene(tierScene(),true); updateDanger(); hazardText(); refreshDepthBar();
+  if(pos>=VAULTS[vaultIdx].N){setTimeout(()=>doEscape(true),420);}
+  busy=false;
+}
+
+// which = 0 or 1 takes that one bet; leave it out to take everything still inside.
+async function doEscape(auto,which){
+  if((busy&&!auto)||!inRound||pos===0)return;
+  if(which!=null && !bets[which].live) return;
+  // one of two bets leaves while the other rides on: pay it, and the run continues
+  if(which!=null && liveBets().length>1){
+    const b=bets[which]; b.live=false; b.took=stakeOf(b)*mul(pos); b.tookAt=pos;
+    balance+=b.took; $('bal').textContent=fmt(balance);
+    sfx.take(); floaty('+'+fmt(b.took)); youFeedAmt=b.took; pushFeed('YOU',mul(pos),true,false); refreshBets(); hazardText();
+    return;
+  }
+  busy=true;
+  for(const b of liveBets()){ b.live=false; b.took=stakeOf(b)*mul(pos); b.tookAt=pos; balance+=b.took; }
+  $('bal').textContent=fmt(balance);
+  const win=roundTook(); youFeedAmt=win;
+  const perfect=(pos===collapseAt-1);
+  inRound=false; ending=true;
+  if(perfect)sfx.perfect();else sfx.escape();
+  setHero('cheer'); if(S3D()) SCENE3D.cheer();
+  if(!S3D()) spawnCoins(Math.round(20+mul(pos)*6)); hitShake=4;
+  lastReveal={serverSeed,serverHash,clientSeed,nonce,collapseAt,cleared:pos,vault:VAULTS[vaultIdx].name,p:VAULTS[vaultIdx].p,N:VAULTS[vaultIdx].N};
+  pushFeed('YOU',mul(pos),true,perfect);
+  if(S3D()){ $('frame').classList.add('over'); await wait(950); }   // let him turn and cheer first
+  showEscape(win,perfect,auto);
+  busy=false;
+}
+
+//============ OVERLAYS ============
+function showEscape(win,perfect,auto){
+  $('frame').classList.add('over');
+  $('hz').textContent='';
+  const v=VAULTS[vaultIdx];
+  const discovery=(mul(pos)>=5&&Math.random()<0.5);
+  const arts=['Scarab of Dawn','Eye of Horus shard','Canopic seal','Ankh fragment','Bastet idol'];
+  $('scrim').className='scrim show';
+  $('scrim').innerHTML=`
+    <div class="banner">${auto?'🏆 MAX WIN!':(perfect?'⚡ PERFECT ESCAPE!':'🎉 YOU ESCAPED!')}</div>
+    <div class="hugex">${mul(pos).toFixed(2)}x</div>
+    <div class="wonbox"><div class="k">YOU WON</div><div class="v">${fmt(win)}</div></div>
+    ${earlierTakes()}
+    <div class="revl">${auto?`You went as deep as the vault goes — <b>${pos} rooms</b>. That is the biggest prize there is!`:perfect?`The very next room fell down — you got out <b>just in time</b>!`:collapseAt>v.N?`You got out after <b>${pos}</b> room${pos>1?'s':''}. This vault would never have fallen!`:`You got out after <b>${pos}</b> room${pos>1?'s':''}. The vault would have fallen in <b>room ${collapseAt}</b>.`}</div>
+    ${discovery?`<div class="disc">🏺 <b>ARTIFACT DISCOVERED — ${arts[Math.floor(Math.random()*arts.length)]}</b> · added to your Museum</div>`:''}
+    <div class="cbtns"><button class="ghost" onclick="openVerify()">VERIFY</button><button class="cont" onclick="closeOverlay()">CONTINUE</button></div>`;
+}
+// when two bets left from different rooms, say so on the result card
+function earlierTakes(){ const t=bets.map((b,i)=>({b,i})).filter(x=>x.b.on&&x.b.took>0&&x.b.tookAt!==pos);
+  return t.map(x=>`<div class="revl">Bet ${x.i+1} left earlier, in <b>room ${x.b.tookAt}</b>, with <b>${fmt(x.b.took)}</b> (${mul(x.b.tookAt).toFixed(2)}x).</div>`).join(''); }
+function showTrapped(deathChamber,lost){
+  $('frame').classList.add('over');
+  $('hz').textContent='';
+  const v=VAULTS[vaultIdx];
+  $('scrim').className='scrim show';
+  $('scrim').innerHTML=`
+    <div class="banner bad">💥 THE VAULT FELL DOWN</div>
+    <div class="wonbox"><div class="k">YOU LOST</div><div class="v bad">− ${fmt(lost)}</div></div>
+    ${roundTook()>0?`<div class="revl">Your other bet had already left with <b>${fmt(roundTook())}</b>.</div>`:''}
+    <div class="revl">It fell in <b>room ${deathChamber}</b>. You had passed <b>${pos}</b> room${pos!==1?'s':''}. The fall was decided before you started — tap VERIFY to check.</div>
+    <div class="cbtns"><button class="ghost" onclick="openVerify()">VERIFY</button><button class="cont" onclick="closeOverlay()">TRY AGAIN</button></div>`;
+  lastReveal={serverSeed,serverHash,clientSeed,nonce,collapseAt:deathChamber,cleared:pos,vault:v.name,p:v.p,N:v.N};
+  pushFeed('YOU',0,false,false,deathChamber);
+}
+function closeOverlay(){
+  sfx.dismiss();
+  $('frame').classList.remove('over'); ending=false; if($('feedList').querySelector('.fi.pin')) youPinUntil=performance.now()+6000;   // the feed is visible again: keep the player's line up a while longer
+  $('scrim').className='scrim'; pos=0; setMult(0,false); hitShake=0; camBlurT=0; setIdleUI();
+}
+
+//============ VERIFY / HELP ============
+function openVerify(){
+  const r=lastReveal; sfx.card(true); $('modal').classList.add('show');
+  $('mcard').innerHTML=`<h2>🛡️ PROVABLY FAIR</h2>
+    <p>Every round's outcome is locked <b>before</b> you play. We show the SHA-256 hash of the server seed up front; after the round we reveal the seed so you can work out for yourself the exact room where the vault falls.</p>
+    ${r?`<div class="mrow"><span>Nonce</span><b>${r.nonce}</b></div><div class="mrow"><span>Room where it falls</span><b>${r.collapseAt>r.N?'never (max win)':r.collapseAt}</b></div><div class="mrow"><span>Level</span><b>${r.vault} · ${Math.round((1-r.p)*100)}% risk per room</b></div><div class="mrow"><span>Rooms you passed</span><b>${r.cleared}</b></div>
+    <p style="margin-top:10px">Server seed hash (shown before):</p><code>${r.serverHash}</code>
+    <p style="margin-top:8px">Server seed (revealed):</p><code>${r.serverSeed}</code>
+    <p style="margin-top:8px">Client seed:</p><code>${r.clientSeed}</code>
+    <p style="margin-top:10px">For each room k: <code>HMAC_SHA256(serverSeed, clientSeed:nonce:k)</code> → first 8 hex / 2^32 = u. If u &ge; ${r.p} the vault falls as you enter room k.</p>`:`<p>Play a round, then come back to verify it.</p>`}
+    <p style="margin-top:10px">Set your own client seed (next round):</p><input class="seed" id="csIn" value="${clientSeed}">
+    <button class="mclose seed-save" onclick="saveSeed()">SAVE & CLOSE</button>`;
+}
+function closeModal(){if(!$('modal').classList.contains('show'))return;sfx.card(false);$('modal').classList.remove('show');}
+function saveSeed(){const v=$('csIn').value.trim();if(v)clientSeed=v;closeModal();toast('Client seed set');}
+function openHelp(){
+  sfx.card(true); $('modal').classList.add('show');
+  $('mcard').innerHTML=`<h2>HOW TO PLAY · DEEPER</h2>
+    <p>① Pick your <b>bet</b> with − and +, the quick amounts under it, or tap the amount to choose or type any stake. Then tap the green <b>BET</b> button.</p>
+    <p>② Tap <b>DEEPER</b> to run to the next room. Every room you pass makes your treasure bigger.</p>
+    <p>③ Tap the green <b>CASH OUT</b> button to escape and keep your treasure. If the vault falls down while you are inside, you lose your bet.</p>
+    <p>➕ Tap <b>+ BET 2</b> to place a second bet on the same round. Each bet has its own <b>CASH OUT</b> button, so you can cash one out early and let the other go deeper. A bet still inside when the vault falls is lost.</p>
+    <p>④ Pick a <b>risk level</b> at the bottom of the screen before the round. It sets the chance that the vault falls in each room: ${VAULTS.map(v=>`<b>${v.name}</b> ${Math.round((1-v.p)*100)}%`).join(', ')}. A riskier level pays more for every room. The chance is the <b>same in every room</b> of a level: it never gets more or less likely as you go deeper. The top of the screen shows your multiplier and what it is worth, and under it the multipliers of the next rooms, before the round as well as during it.</p>
+    <p>The biggest prize: ${VAULTS.map(v=>`${v.name} <b>${Math.floor(mulOf(v,v.N)).toLocaleString('en-US')}x</b> after ${v.N} rooms`).join(' · ')}.</p>
+    <p>⑤ The game returns <b>98%</b> of all bets to players over time (RTP 98%), on every level and wherever you choose to cash out.</p>
+    <p style="color:#8adfff">Demo with fun credits (auto-tops-up). Keys: Space=bet / go deeper · Enter=cash out everything · T=turbo.</p>
+    <button class="mclose" onclick="closeModal()">GOT IT</button>`;
+}
+
+//============ FEED ============
+const NAMES=['marco_dives','lena_k','kwame_88','amara.b','tomas_v','obsidian_rex','pharaoh_jr','zara99','deepdan','nour_x','viktor','samba_t','rey_88','mina'];
+const TITLES=['EXPLORER','SURVIVOR','TREASURE SEEKER','VAULT MASTER','DEEP DIVER','THE DEEPEST · S1'];
+let youPinUntil=0;   // until when the player's own feed line stays pinned
+function pushFeed(name,m,win,perfect,deathCh){
+  const list=$('feedList'); const t=name==='YOU'?'DEEP DIVER':TITLES[Math.floor(Math.random()*TITLES.length)];
+  let right;
+  if(win)right=`<div class="r w">${fmtX(m)}<small>${perfect?'⚡ ':''}+${fmt(name==='YOU'?youFeedAmt:BETS[betIdx])}</small></div>`;
+  else right=`<div class="r l">trapped<small>room ${deathCh||Math.ceil(Math.random()*10)}</small></div>`;
+  const el=document.createElement('div'); el.className='fi';
+  el.innerHTML=`<div><span class="n">${name}</span><span class="t">${t}</span></div><span>—</span>${right}<span>${name==='YOU'&&win?fmt(youFeedAmt):'—'}</span>`;
+  // The feed shows two lines. The player's own result is pinned to the top line for a few seconds (and until a little
+  // after the result card is closed, since the card hides the feed); other players' results only replace the second line.
+  const pin=list.querySelector('.fi.pin');
+  if(name==='YOU'){ if(pin) pin.remove(); el.classList.add('you','pin'); list.prepend(el); youPinUntil=performance.now()+9000; }
+  else if(pin&&performance.now()<youPinUntil) pin.after(el);
+  else { if(pin) pin.classList.remove('pin'); list.prepend(el); }
+  while(list.children.length>2)list.removeChild(list.lastChild);
+  desktopLedger.result(name,m,win);
+}
+// What the other players in the feed show (set 2026-12-01):
+//   35% escape between 1.02x and 1.54x, 20% between 1.54x and 2.11x, 10% above 2.11x (up to the max win), 35% are trapped.
+// Every win shown is a real multiplier from one of the four levels' ladders, since other players are on any level.
+// In the two lower bands every value is equally likely; above 2.11x the chance falls with the square of the multiplier,
+// so most of those wins are just over 2.11x and a very big one is rare.
+const FEED_SPLIT={low:.35,mid:.20,high:.10}, FEED_LOW_TOP=1.54, FEED_MID_TOP=2.11;
+const FEED_POOL=(()=>{ const seen=new Set(), low=[], mid=[], high=[];
+  for(const v of VAULTS) for(let n=1;n<=v.N;n++){ const m=+mulOf(v,n).toFixed(2); if(seen.has(m)) continue; seen.add(m); (m<=FEED_LOW_TOP?low:m<=FEED_MID_TOP?mid:high).push(m); }
+  let sum=0; const cum=high.map(m=>sum+=1/(m*m));
+  return {low,mid,high,cum,sum}; })();
+function feedWin(u){
+  const any=a=>a[Math.floor(Math.random()*a.length)];
+  if(u<FEED_SPLIT.low) return any(FEED_POOL.low);
+  if(u<FEED_SPLIT.low+FEED_SPLIT.mid) return any(FEED_POOL.mid);
+  const r=Math.random()*FEED_POOL.sum; let i=FEED_POOL.cum.findIndex(c=>c>=r); if(i<0) i=FEED_POOL.high.length-1;
+  return FEED_POOL.high[i];
+}
+function botFeed(){if(HAS_AUDIO())AUDIO.feedTick();const name=NAMES[Math.floor(Math.random()*NAMES.length)];
+  const u=Math.random();
+  if(u<FEED_SPLIT.low+FEED_SPLIT.mid+FEED_SPLIT.high) pushFeed(name,feedWin(u),true,false);
+  else{let d=1;while(d<24&&Math.random()<VAULTS[vaultIdx].p)d++;pushFeed(name,0,false,false,d);}}
+
+//============ LOADING SCREEN ============
+// Up from the first paint. The bar follows the real download of the 3D files (scene3d.js reports it); when the
+// vault is ready, or the 3D scene cannot start and the 2D picture scene takes over, it offers one button.
+// That tap is also the gesture browsers need before sound may play, so the music starts as the vault appears.
+let LOADING=true, ldReady=false, ldShown=0;
+const LD_STEPS=[[0,'Lighting the torches…'],[.3,'Waking the pharaohs…'],[.6,'Sweeping away the sand…'],[.88,'Opening the vault…']];
+function ldSet(p){ p=Math.max(ldShown,Math.min(1,p)); ldShown=p; const pc=Math.round(p*100);
+  $('ldFill').style.width=pc+'%'; $('ldBar').setAttribute('aria-valuenow',pc);
+  let m=LD_STEPS[0][1]; for(const [at,text] of LD_STEPS) if(p>=at) m=text; $('ldMsg').textContent=m+' '+pc+'%'; }
+function ldDone(){ if(ldReady) return; ldReady=true; ldSet(1);
+  setTimeout(()=>{ if(!LOADING) return; $('loader').classList.add('ready'); $('ldEnter').hidden=false; try{$('ldEnter').focus({preventScroll:true});}catch(e){} },350); }
+function ldEnter(){ if(!ldReady||!LOADING) return; LOADING=false; sfx.card(true);
+  $('loader').classList.add('out'); setTimeout(()=>$('loader').remove(),700); }
+document.addEventListener('scene3d-progress',e=>ldSet(e.detail*.96));
+document.addEventListener('scene3d-ready',ldDone);
+document.addEventListener('scene3d-failed',ldDone);
+setTimeout(ldDone,25000);                       // never trap the player behind the loader
+$('ldEnter').onclick=ldEnter;
+
+//============ INPUT ============
+$('deeperBtn').onclick=()=>inRound?goDeeper():enterVault();
+$('escapeBtn').onclick=()=>{if(!$('escapeBtn').classList.contains('dim'))doEscape(false);else sfx.denied();};
+// Draw the bet panels for where the round is. With two bets in a round, each panel turns into that bet's own
+// CASH OUT button for the round (the Enter key cashes out everything still inside).
+// the line under the plaque; a long one (HARDCORE with a room number) is flagged so narrow phones can set it a size smaller
+function setCap(t){ $('plaqueCap').textContent=t; $('plaque').dataset.c=t.length>=17?'long':''; }
+function refreshBets(){
+  const dual=bets[1].on, m=pos>0?mul(pos):1;
+  $('levels').classList.toggle('locked',inRound);
+  $('frame').classList.toggle('playing',inRound||ending);   // the level row is hidden and the controls sit lower until the result card is closed
+  betIdx=bets[0].idx;
+  bets.forEach((b,i)=>{ const el=$('bet'+i);
+    el.classList.toggle('off',!b.on);
+    $('betVal'+i).textContent=stakeText(b);
+    el.classList.toggle('live',inRound&&b.live);
+    el.classList.toggle('took',inRound&&b.on&&!b.live);
+    $('takeLbl'+i).textContent=dual?'CASH OUT '+(i+1):'CASH OUT';
+    $('take'+i).classList.toggle('dim',pos===0);
+    $('takeSub'+i).textContent=fmt(stakeOf(b)*m);
+    $('tookVal'+i).textContent='✓ '+fmt(b.took);
+  });
+  $('addBet').classList.toggle('hide',dual||inRound);
+  if(!inRound){ const t=roundStake(); $('deeperSub').textContent=`€${Number.isInteger(t)?t:t.toFixed(2)}`+(dual?' · 2 BETS':'');
+    drawLevels();
+    $('plaqueAmt').textContent=fmt(t);
+    setCap(VAULTS[vaultIdx].name+' LEVEL');
+    refreshDepthBar();
+    return;
+  }
+  $('escapeBtn').firstChild.textContent=liveBets().length>1?'ESCAPE ALL':'ESCAPE';
+  $('escapeBtn').classList.toggle('dim',pos===0);
+  $('escapeSub').textContent=pos===0?'TAKE THE TREASURE':'TAKE '+fmt(liveStake()*m);
+  showWin(fmt(liveStake()*m)); $('winbox').classList.toggle('solo',!dual);
+}
+function refreshBet(){ refreshBets(); }
+// The risk level: a slim row of four buttons at the bottom of the screen. It can be changed only between rounds.
+function drawLevels(){
+  const levels = $('levels');
+  if(!levels.children.length){
+    VAULTS.forEach((vault, index) => {
+      const button = document.createElement('button');
+      button.className = 'lv ' + vault.key;
+      button.textContent = vault.name;
+      button.setAttribute('role', 'radio');
+      button.setAttribute('aria-label', vault.name + ': ' + Math.round((1-vault.p)*100) + '% chance the vault falls in each room');
+      button.onclick = () => setLevel(index);
+      levels.append(button);
+    });
+  }
+  Array.from(levels.children).forEach((button, index) => {
+    const selected = index === vaultIdx;
+    button.classList.toggle('sel', selected);
+    button.setAttribute('aria-checked', String(selected));
+  });
+}
+function setLevel(i){
+  if(inRound || busy || ending) return sfx.denied();
+  if(i === vaultIdx) return;
+  vaultIdx = i;
+  refreshBets();
+  try { localStorage.setItem('deeper.level', String(i)); } catch(e) {}
+  sfx.tap();
+}
+drawLevels();
+  /* Size the plaque text from its rendered width, including currency separators. */
+  (function(){
+    const plaque = $('plaque');
+    function fit(){
+      const rows = [...plaque.children];
+      for(const row of rows) {
+        row.style.removeProperty('font-size');
+        row.style.removeProperty('letter-spacing');
+      }
+      const style = getComputedStyle(plaque);
+      const available = plaque.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+      if(available <= 0) return;
+      // Measure intrinsic widths, since centered overflow can extend past both edges.
+      const metrics = rows.map(row => {
+        const css = getComputedStyle(row);
+        return {width:row.offsetWidth, size:parseFloat(css.fontSize), spacing:parseFloat(css.letterSpacing) || 0};
+      });
+      rows.forEach((row,i) => {
+        const {width,size,spacing} = metrics[i];
+        if(width <= available) return;
+        const scale = (available - 2) / width;
+        row.style.fontSize = Math.floor(size * scale * 10) / 10 + 'px';
+        row.style.letterSpacing = spacing * scale + 'px';
+      });
+    }
+    new MutationObserver(fit).observe(plaque,{childList:true,characterData:true,subtree:true});
+    new ResizeObserver(fit).observe(plaque);
+    window.addEventListener('resize', fit);
+    document.fonts.ready.then(fit);
+    fit();
+  })();
+function stepBet(i,d){ if(inRound) return sfx.denied(); const b=bets[i]; let was=b.idx; b.lastChip=0;
+  if(b.custom!=null){   // from a typed amount, − and + go to the next ladder step below or above it
+    const v=b.custom; b.custom=null; const k=d>0?BETS.findIndex(x=>x>v):BETS.map(x=>x<v).lastIndexOf(true); b.idx=k<0?(d>0?BETS.length-1:0):k; was=-1;
+  } else b.idx=Math.max(0,Math.min(BETS.length-1,b.idx+d));
+  HAS_AUDIO()?AUDIO.bet(b.idx,BETS.length-1,b.idx!==was):sfx.tap(); refreshBets(); }
+document.querySelectorAll('.bstep').forEach(el=>el.onclick=()=>stepBet(+el.dataset.bet,+el.dataset.d));
+// Tap the amount itself to pick any stake in one go: every step of the ladder, plus MIN, half, double and MAX.
+function openBetPicker(i){
+  if(inRound) return sfx.denied();
+  const b=bets[i]; sfx.card(true); $('modal').classList.add('show');
+  $('mcard').innerHTML=`<h2>${bets[1].on?'BET '+(i+1):'YOUR BET'}</h2>
+    <div class="chips">${BETS.map((v,k)=>`<button class="chip${b.custom==null&&k===b.idx?' sel':''}" onclick="pickBet(${i},${k})">€${v}</button>`).join('')}</div>
+    <div class="chips quick"><button class="chip" onclick="pickBet(${i},0)">MIN</button><button class="chip" onclick="pickBet(${i},nearBet(${stakeOf(b)}/2))">½</button><button class="chip" onclick="pickBet(${i},nearBet(${stakeOf(b)}*2))">2×</button><button class="chip" onclick="pickBet(${i},${BETS.length-1})">MAX</button></div>
+    <div class="custom"><label for="betIn">Or type an amount (€${BET_MIN} to €${BET_MAX})</label>
+      <div class="crow"><input class="seed" id="betIn" type="number" inputmode="decimal" min="${BET_MIN}" max="${BET_MAX}" step="0.01" placeholder="e.g. 37.50" value="${b.custom!=null?b.custom:''}" onkeydown="if(event.key==='Enter'){typeBet(${i});event.preventDefault();}event.stopPropagation();"><button class="chip sel" onclick="typeBet(${i})">SET</button></div>
+      <div class="cerr" id="betErr"></div></div>
+    <p style="margin-top:12px">Balance: <b style="color:#ffd75a">${fmt(balance)}</b></p>
+    <button class="mclose" onclick="closeModal()">CLOSE</button>`;
+}
+// a typed amount: any value in cents between the smallest and largest step
+const BET_MIN=1, BET_MAX=1000;
+function typeBet(i){ const v=Math.round(parseFloat($('betIn').value)*100)/100;
+  if(!isFinite(v)||v<BET_MIN||v>BET_MAX){ sfx.denied(); $('betErr').textContent=`Enter an amount from €${BET_MIN} to €${BET_MAX}.`; return; }
+  const b=bets[i]; b.lastChip=0; setStake(i,v);
+  HAS_AUDIO()?AUDIO.bet(b.idx,BETS.length-1,true):sfx.tap(); refreshBets(); $('modal').classList.remove('show'); }
+// the ladder step closest to an amount (for half and double)
+function nearBet(v){ let best=0; BETS.forEach((x,k)=>{ if(Math.abs(x-v)<Math.abs(BETS[best]-v)) best=k; }); return best; }
+function pickBet(i,k){ const b=bets[i], was=b.idx; b.custom=null; b.lastChip=0; b.idx=Math.max(0,Math.min(BETS.length-1,k));
+  HAS_AUDIO()?AUDIO.bet(b.idx,BETS.length-1,true):sfx.tap(); refreshBets(); $('modal').classList.remove('show'); }
+// any amount in cents inside the limits: a ladder step if it is one, otherwise a custom stake
+function setStake(i,v){ const b=bets[i]; v=Math.max(BET_MIN,Math.min(BET_MAX,Math.round(v*100)/100)); const k=BETS.indexOf(v);
+  if(k>=0){ b.custom=null; b.idx=k; } else { b.custom=v; b.idx=nearBet(v); } }
+// quick amounts under the stepper: the first tap sets that amount, tapping the same one again adds it on
+function chipBet(i,v){ if(inRound) return sfx.denied(); const b=bets[i], was=stakeOf(b);
+  setStake(i, b.lastChip===v ? was+v : v); b.lastChip=v;
+  if(stakeOf(b)===was&&was>=BET_MAX) sfx.denied(); else HAS_AUDIO()?AUDIO.bet(b.idx,BETS.length-1,true):sfx.tap(); refreshBets(); }
+document.querySelectorAll('.bq button').forEach(el=>el.onclick=()=>chipBet(+el.dataset.bet,+el.dataset.q));
+document.querySelectorAll('.bv[data-pick]').forEach(el=>el.onclick=()=>openBetPicker(+el.dataset.pick));
+$('addBet').onclick=()=>{ if(inRound) return sfx.denied(); bets[1].on=true; bets[1].idx=bets[0].idx; bets[1].custom=bets[0].custom; sfx.toggle(true); refreshBets(); };
+$('delBet').onclick=()=>{ if(inRound) return sfx.denied(); bets[1].on=false; sfx.toggle(false); refreshBets(); };
+[0,1].forEach(i=>$('take'+i).onclick=()=>{ if(!inRound||pos===0||busy) return sfx.denied(); doEscape(false,i); });
+const ledger = document.querySelector('.ledger');
+const desktopLedger = createDesktopLedger(ledger);
+const rail = ledger.querySelector('.rail');
+const grab = ledger.querySelector('.grab');
+let railTimer;
+rail.onclick = () => {
+  // Only animate an explicit toggle, never the switch from the mobile sheet.
+  ledger.classList.add('resizing');
+  clearTimeout(railTimer);
+  railTimer=setTimeout(()=>ledger.classList.remove('resizing'),360);
+  const collapsed = ledger.classList.toggle('compact');
+  if(!collapsed) desktopLedger.render();
+  rail.setAttribute('aria-expanded', String(!collapsed));
+  rail.setAttribute('aria-label', collapsed ? 'Expand panel' : 'Collapse panel');
+};
+grab.onclick = () => {
+  const expanded = ledger.classList.toggle('expanded');
+  if(expanded) desktopLedger.render();
+  grab.setAttribute('aria-expanded', String(expanded));
+  grab.setAttribute('aria-label', expanded ? 'Hide bets' : 'Show bets');
+};
+// Keep desktop sidebar dialogs out of the game's keyboard shortcut path.
+function sidebarDialog(open){
+  return event=>{
+    open();
+    if(!matchMedia('(min-width:1051px) and (min-height:541px)').matches) return;
+    const source=event.currentTarget;
+    const modal=$('modal');
+    modal.tabIndex=-1;
+    modal.focus({preventScroll:true});
+    const observer=new MutationObserver(()=>{
+      if(modal.classList.contains('show')) return;
+      observer.disconnect();
+      source.focus({preventScroll:true});
+    });
+    observer.observe(modal,{attributes:true,attributeFilter:['class']});
+  };
+}
+ledger.querySelector('.fair-link').onclick=sidebarDialog(openVerify);
+$('modal').addEventListener('keydown', event => {
+  if(!matchMedia('(min-width:1051px) and (min-height:541px)').matches) return;
+  event.stopPropagation();
+  if(event.key==='Escape') closeModal();
+});
+ledger.addEventListener('keydown', event => {
+  if (event.code === 'Space' || event.code === 'Enter') event.stopPropagation();
+});
+$('pfBtn').onclick=sidebarDialog(openVerify); $('helpBtn').onclick=sidebarDialog(openHelp);
+// the sound switch: its state is shown on the button, announced to screen readers and remembered between visits
+function setSound(on,user){soundOn=on;const b=$('sndBtn');b.textContent=on?'🔊':'🔇';b.title=on?'Sound on — tap to mute':'Sound off — tap to turn on';b.setAttribute('aria-pressed',String(on));
+  if(HAS_AUDIO()){if(user)AUDIO.unlock();AUDIO.setMuted(!on);}try{localStorage.setItem('deeper.sound',on?'1':'0');}catch(e){}if(on&&user)sfx.toggle(true);}
+$('sndBtn').setAttribute('role','button');$('sndBtn').setAttribute('aria-label','Sound');
+$('sndBtn').onclick=()=>setSound(!soundOn,true);
+{let saved=null;try{saved=localStorage.getItem('deeper.sound');}catch(e){}setSound(saved!=='0',false);}
+$('modal').onclick=e=>{if(e.target===$('modal'))closeModal();};
+document.addEventListener('keydown',e=>{
+  if(LOADING){ if(e.code==='Space'||e.code==='Enter'){ ldEnter(); e.preventDefault(); } return; }
+  if(e.target&&e.target.tagName==='INPUT') return;   // typing in a field (bet amount, client seed) must never play the game
+  if($('scrim').classList.contains('show')){if(e.code==='Space'||e.code==='Enter'){if(!e.repeat)closeOverlay();e.preventDefault();}return;}
+  if(e.code==='Space'){inRound?goDeeper():enterVault();e.preventDefault();}
+  else if(e.code==='Enter'){if(!$('escapeBtn').classList.contains('dim')&&inRound)doEscape(false);else if(inRound)sfx.denied();e.preventDefault();}
+  else if(e.key==='t'||e.key==='T'){turbo=!turbo;sfx.toggle(turbo);toast('Turbo '+(turbo?'ON':'OFF'));}
+});
+
+//============ TIMERS ============
+setInterval(()=>{if(balance<1&&!inRound){balance=100000;$('bal').textContent=fmt(balance);sfx.notify();toast('Demo credits topped up to €100,000');}},1500);
+// live feed: a new result from another player after a random gap of 0.1 to 1.5 seconds
+// live feed: a new result every 0.1 to 1.2 seconds on every screen size
+const calmFeed=matchMedia('(orientation:portrait) and (max-width:700px), (orientation:landscape) and (max-height:500px)');
+(function nextBot(){ setTimeout(()=>{ botFeed(); nextBot(); }, 100+Math.random()*1100); })();
+
+//============ BOOT ============
+(async()=>{initSceneGL();sizeCanvas();await loadHero();await newSeeds();for(let i=0;i<5;i++)botFeed();refreshBet();setIdleUI();requestAnimationFrame(tick);})();
+</script>
+</body>
+</html>
