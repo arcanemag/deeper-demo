@@ -1,0 +1,18 @@
+Coin recordings used for the win sound
+=======================================
+
+Coins_Pouring_*.mp3 and Coins_Several_*.mp3
+  From "Coins Sound Effects Library" by Little Robot Sound Factory
+  https://opengameart.org/content/coins-sound-effects-library
+  www.littlerobotsoundfactory.com
+  Licence: Creative Commons Attribution 3.0 (CC-BY 3.0)
+  https://creativecommons.org/licenses/by/3.0/
+  Used unmodified. This licence requires credit: keep this file with the game and
+  include the line "Coin sounds: Little Robot Sound Factory" in the game's credits.
+
+coinsplash.ogg
+  "Coin Splash" by LordTomorrow
+  https://opengameart.org/content/coin-splash
+  Licence: CC0 (public domain). No credit required.
+
+Downloaded 2026-11-30.
