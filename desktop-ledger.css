@@ -162,3 +162,6 @@
   .frame:not(.playing) #bets .bdel {right:auto;left:-34px}
   .frame.playing .hz {bottom:calc(var(--row-bottom) + var(--row-h) + 24px)}
 }
+@media (min-width:1300px) and (min-height:541px) {
+  .frame #steps .next {margin-right:0}   /* same spacing either side of the pointer */
+}

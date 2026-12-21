@@ -1397,6 +1397,9 @@
     #plaque #mult {font-size:16px;letter-spacing:0}
   }
 
+  /* ---------- UI/UX pass · multiplier strip: empty slots before the start ---------- */
+  #steps .blank::after {content:"";display:inline-block;width:5px;height:5px;border-radius:50%;background:rgba(244,226,184,.28);vertical-align:middle}
+
   /* ---------- UI/UX pass · panels: the close button stays in reach while the text scrolls ---------- */
   /* the last shadow fills the panel's bottom padding (the panel's own bottom colour) so no text shows under the button */
   #mcard .mclose {position:sticky;bottom:0;z-index:1;box-shadow:0 5px 0 #7a5510,0 -14px 14px -2px rgba(28,19,9,.94),0 26px 0 0 #1c1309}
@@ -1884,10 +1887,20 @@ function slideStrip(strip, direction, incoming){
     value.animate([{transform:shift,opacity:0},{transform:'translateX(0)',opacity:1}], timing);
   }
 }
+// How many cells fit between the pointer cell and one edge of the strip (at least 2, the old left side).
+function stripSide(strip){
+  const cell = strip.querySelector(':scope > .next')?.offsetWidth || 66;
+  return Math.max(2, Math.round((strip.clientWidth / 2 - cell / 2) / cell));
+}
+let stripSideNow = 0;
+addEventListener('resize', () => { clearTimeout(stripSide.t); stripSide.t = setTimeout(() => {
+  const strip = $('steps'); if(stripSide(strip) !== stripSideNow) refreshDepthBar(); }, 150); });
 function refreshDepthBar(){
   const strip = $('steps');
   const nextRoom = (inRound ? pos : 0) + 1;
-  const lastRoom = Math.min(VAULTS[vaultIdx].N, nextRoom + 4);
+  // Symmetrical: as many rooms on each side of the pointer as the strip has room for.
+  const side = stripSide(strip);
+  const lastRoom = Math.min(VAULTS[vaultIdx].N, nextRoom + side);
   const cells = [];
   for(let room = nextRoom; room <= lastRoom; room++){
     cells.push(stripCell(fmtX(mul(room))));
@@ -1905,16 +1918,25 @@ function refreshDepthBar(){
   cells[0].setAttribute('aria-current', 'step');
   // Show only actual preceding rooms to the left of the pointer.
   const prior = [];
-  for(let room = nextRoom - 1; room >= 0 && prior.length < 2; room--){
+  for(let room = nextRoom - 1; room >= 0 && prior.length < side; room--){
     const cell = stripCell(room ? fmtX(mul(room)) : stripStart);
     cell.className = 'prior';
+    cell.style.right = `calc(50% + ${prior.length + .5} * var(--cell))`;
     cell.setAttribute('aria-hidden','true');
     prior.push(cell);
+  }
+  // Before the start there are no rooms: faint dots keep the left side as full as the right.
+  while(prior.length < side){
+    const dot = document.createElement('i');
+    dot.className = 'prior blank';
+    dot.setAttribute('aria-hidden','true');
+    dot.style.right = `calc(50% + ${prior.length + .5} * var(--cell))`;
+    prior.push(dot);
   }
   // A new level slides the values in from the side it sits on; a room passed rolls the reel one cell on,
   // and the reset after a round rolls it back to the start.
   const direction = Math.sign(vaultIdx - stripLevel) || Math.sign(nextRoom - stripRoom);
-  stripLevel = vaultIdx; stripRoom = nextRoom;
+  stripLevel = vaultIdx; stripRoom = nextRoom; stripSideNow = side;
   if(direction && !stripMotion.matches && strip.animate){
     slideStrip(strip, direction, [...cells, ...prior]);
   } else {
