@@ -32,14 +32,14 @@ const HERO_SCALE = 1.28;    // the explorer model is 1.8 tall; the tomb is built
 // the frame falling away into a deep vignette. The grade runs on the linear HDR image before tone mapping:
 // saturation up, shadows pulled toward umber, highlights toward gold.
 const GradeShader = {
-  uniforms: { tDiffuse: { value: null }, vig: { value: .68 }, aspect: { value: 1.6 } },
+  uniforms: { tDiffuse: { value: null }, vig: { value: .5 }, aspect: { value: 1.6 } },
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
   fragmentShader: `uniform sampler2D tDiffuse; uniform float vig, aspect; varying vec2 vUv;
     void main(){
       vec4 t = texture2D(tDiffuse, vUv); vec3 c = t.rgb;
       float l = dot(c, vec3(.2126, .7152, .0722));
-      c = max(mix(vec3(l), c, 1.06), 0.);                                       // rich colour, with the fire and gold as the accents
-      c *= mix(vec3(1.0, .88, .78), vec3(1.04, 1.0, .9), smoothstep(.0, .6, l));   // umber shadows, golden highlights
+      c = max(mix(vec3(l), c, 1.2), 0.);                                       // rich colour, with the fire and gold as the accents
+      c *= mix(vec3(.95, .93, .93), vec3(1.0, 1.0, .96), smoothstep(.0, .6, l));   // umber shadows, golden highlights
       c += vec3(.022, .011, .004);                                               // shadows lift to warm brown, never dead black
       vec2 d = (vUv - .5) * vec2(aspect, 1.); float r = length(d) / length(vec2(aspect, 1.) * .5);
       c *= mix(1., smoothstep(1.05, .32, r), vig);
@@ -565,7 +565,7 @@ function wallReliefNormal() {
 // The floor: stylised stone blocks, the way a painter draws them: soft pillowy edges, irregular sizes with
 // the odd small block tucked in, each its own warm shade from cream to terracotta, laid in warm brown joints.
 // Top faces sit at y = 0, so everything still stands on the floor.
-const SLAB_TONES = [[.36, .31, .27], [.31, .27, .24], [.42, .36, .3], [.27, .24, .21], [.34, .3, .27], [.45, .38, .31], [.29, .26, .23]];
+const SLAB_TONES = [[.42, .39, .37], [.36, .34, .33], [.48, .44, .41], [.32, .3, .29], [.4, .38, .36], [.5, .46, .42], [.34, .32, .31]];
 function slabFloorGeo() {
   const geos = [], GAP = .016, BEV = .03, T = .1;
   const block = (x0, s0, w, l) => {
@@ -664,7 +664,7 @@ function graniteLintelCanvas() {
 // the palm capital: upright fronds in lapis, teal and gold, gold bands at foot and lip
 function capitalCanvas() {
   const W = 512, H = 256, c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d');
-  const cols = [LAPIS, GOLD_LEAF, '#1f8f8a', GOLD_LEAF];
+  const cols = ['#1a6f6a', GOLD_LEAF, '#2aa39a', GOLD_LEAF];     // teal and gold
   for (let k = 0; k < 32; k++) { const x = k * W / 32; g.fillStyle = cols[k % 4]; g.fillRect(x, 0, W / 32 + 1, H); g.fillStyle = 'rgba(0,0,0,.35)'; g.fillRect(x, 0, 2, H); }
   for (let k = 0; k < 16; k++) { const x = (k + .5) * W / 16; poly(g, [[x - 14, H - 30], [x, 60], [x + 14, H - 30]], 'rgba(255,230,160,.25)'); }
   goldBands(g, 0, 30, W, 3); goldBands(g, H - 40, 40, W, 5);
@@ -673,13 +673,15 @@ function capitalCanvas() {
 // black marble veined with gold, a band of lapis-and-gold leaves at the foot
 function marbleCanvas() {
   const W = 512, H = 1024, c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d');
-  const gr = g.createLinearGradient(0, 0, W, H); gr.addColorStop(0, '#1d1b19'); gr.addColorStop(.5, '#121110'); gr.addColorStop(1, '#1a1715'); g.fillStyle = gr; g.fillRect(0, 0, W, H);
+  const gr = g.createLinearGradient(0, 0, W, H); gr.addColorStop(0, '#2c7d76'); gr.addColorStop(.5, '#1f625d'); gr.addColorStop(1, '#287069'); g.fillStyle = gr; g.fillRect(0, 0, W, H);   // deep teal marble
   for (let i = 0; i < 900; i++) { g.fillStyle = `rgba(${Math.random() < .5 ? '60,56,52' : '0,0,0'},${rnd(.1, .3)})`; g.fillRect(rnd(0, W), rnd(0, H), rnd(1, 3), rnd(1, 3)); }
   const vein = (col, wmin, wmax, n) => { for (let i = 0; i < n; i++) { let x = rnd(0, W), y = rnd(0, H); g.strokeStyle = col; g.lineWidth = rnd(wmin, wmax); g.beginPath(); g.moveTo(x, y);
     for (let k = 0; k < 8; k++) { const nx = x + rnd(-80, 80), ny = y + rnd(30, 140); g.quadraticCurveTo(x + rnd(-60, 60), (y + ny) / 2, nx, ny); x = nx; y = ny; } g.stroke(); } };
   vein('rgba(150,140,130,.25)', .8, 2, 10); vein(GOLD_LEAF, .8, 2.4, 9);
-  const band = H * .1; for (let k = 0; k < 16; k++) { const x = k * W / 16; g.fillStyle = k % 2 ? LAPIS : '#1f8f8a'; g.fillRect(x, H - band, W / 16, band); poly(g, [[x + 4, H - 6], [x + W / 32, H - band + 8], [x + W / 16 - 4, H - 6]], GOLD_LEAF); }
-  g.fillStyle = GOLD_LEAF; g.fillRect(0, H - band - 6, W, 6); g.fillRect(0, 0, W, 8);
+  // two friezes of gold triangles on teal near the foot, gold bands between, as on the painted temple columns
+  const frieze = (y0, h) => { g.fillStyle = '#1a6f6a'; g.fillRect(0, y0, W, h); for (let k = 0; k < 12; k++) { const x = k * W / 12; poly(g, [[x + 3, y0 + h - 3], [x + W / 24, y0 + 6], [x + W / 12 - 3, y0 + h - 3]], GOLD_LEAF); } g.fillStyle = GOLD_LEAF; g.fillRect(0, y0 - 8, W, 8); g.fillRect(0, y0 + h, W, 8); };
+  frieze(H * .86, H * .1); frieze(H * .7, H * .07);
+  g.fillStyle = GOLD_LEAF; g.fillRect(0, 0, W, 8);
   return c;
 }
 // a column drum, fallen or broken out: plain granite at the cut ends, the gold inscription only on its side
@@ -1198,7 +1200,7 @@ function makeBrazier(light = null) {
 // to face into the corridor. The torch leans out from the wall and its fire still burns straight up.
 // A wall torch: a flared gold cup on a gold bracket, burning a big open flame. Built facing +x; buildSegment
 // turns it to face into the corridor.
-function makeSconce(intensity = 16) {
+function makeSconce(intensity = 10) {
   const grp = new THREE.Group();
   box(grp, mats.gold, .05, .62, .24, .025, -.36, 0);                                              // wall plate
   box(grp, mats.pillar, .055, .46, .16, .03, -.36, 0);                                            // its dark inset
@@ -1290,7 +1292,7 @@ function buildSegment() {
   put(g, G.wingedSun, mats.wingedSun, 0, 5.2, -ROOM + 1.215);                                     // and the winged sun under it
   addGlint(g, 0, 5.16, -ROOM + 1.4, .9);
   if (Math.random() < .65) {                                   // a shaft of light falling through the haze from a crack above
-    const s = Math.random() < .5 ? -1 : 1, sh = new THREE.Mesh(G.shaft, mats.ray); sh.position.set(s * (HALF_W - 1.4), HEIGHT / 2, -ROOM * rnd(.3, .7)); sh.rotation.z = s * .3; g.add(sh);
+    const s = Math.random() < .5 ? -1 : 1, sh = new THREE.Mesh(G.shaft, mats.ray); sh.position.set(s * (HALF_W - 1.4), HEIGHT / 2, -ROOM * rnd(.3, .7)); sh.rotation.z = s * .3; sh.scale.set(1.5, 1, 1.5); g.add(sh);
   }
   g.userData.kits = []; for (let i = 0; i < KITS; i++) g.userData.kits.push(buildKit(i, g));
   scene.add(g); return g;
@@ -1417,7 +1419,7 @@ const API = {
     for (const c of coins) scene.remove(c); coins.length = 0;
     for (const c of clouds) { c.t = c.life; c.s.material.opacity = 0; }
     if (torchObj && torchHome) { torchHome.parent.add(torchObj); torchObj.position.copy(torchHome.p); torchObj.quaternion.copy(torchHome.q); torchObj.scale.copy(torchHome.s); torchObj.userData.rec.base = torchHome.base; torchObj.userData.fire.scale.setScalar(1); }
-    torchFall = null; fled = 0; if (heroRoot) heroRoot.position.y = 0; if (loot) loot.visible = false; if (renderer) renderer.toneMappingExposure = .9;
+    torchFall = null; fled = 0; if (heroRoot) heroRoot.position.y = 0; if (loot) loot.visible = false; if (renderer) renderer.toneMappingExposure = 1.0;
     Object.assign(camT, CAM_HOME); Object.assign(cam, CAM_HOME);
     room = 0; heroZ = -STAND; camZ = heroZ; facing = facingT = Math.PI; placeSegments(); play('Idle', { fade: .01 });
   },
@@ -1591,7 +1593,7 @@ async function init() {
   await loadHieroglyphs();
   renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
   renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
-  renderer.outputColorSpace = THREE.SRGBColorSpace; renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = .9;
+  renderer.outputColorSpace = THREE.SRGBColorSpace; renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.0;
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   scene = new THREE.Scene(); scene.background = new THREE.Color(0x3a1e0a); scene.fog = new THREE.Fog(0x3a1e0a, 12, 50);
   camera = new THREE.PerspectiveCamera(50, 16 / 9, .1, 90); clock = new THREE.Clock();
@@ -1600,8 +1602,8 @@ async function init() {
     bloom = new UnrealBloomPass(new THREE.Vector2(512, 512), .62, .6, 1.6); composer.addPass(bloom);
     grade = new ShaderPass(GradeShader); composer.addPass(grade); composer.addPass(new OutputPass());
   } catch (e) { console.warn('post-processing unavailable', e); composer = null; }
-  scene.add(new THREE.HemisphereLight(0xffc888, 0x4a200a, .18));             // cool teal sky fill, warm bounce off the floor
-  rim = new THREE.DirectionalLight(0xffb85a, 1.6); rim.position.set(-2, 5, -8); scene.add(rim, rim.target);   // warm golden rim light from ahead: backlights him, the statues and the props
+  scene.add(new THREE.HemisphereLight(0x9fc4c4, 0x5a3418, .34));             // cool teal sky fill, warm bounce off the floor
+  rim = new THREE.DirectionalLight(0xffd29a, 1.0); rim.position.set(-2, 5, -8); scene.add(rim, rim.target);   // warm golden rim light from ahead: backlights him, the statues and the props
 
   // key light: warm, from above and behind the camera, and the one light that casts shadows
   key = new THREE.SpotLight(0xffd6a0, 42, 22, .5, .8, 1.4); key.castShadow = true;
@@ -1643,7 +1645,7 @@ async function init() {
     const S = 512, h = stoneHeight(S, S, .7), c = document.createElement('canvas'); c.width = c.height = S; const cg = c.getContext('2d'), img = cg.createImageData(S, S);
     for (let i = 0; i < S * S; i++) { const k = .68 + .45 * h[i]; img.data[i * 4] = 214 * k; img.data[i * 4 + 1] = 204 * k; img.data[i * 4 + 2] = 192 * k; img.data[i * 4 + 3] = 255; }
     cg.putImageData(img, 0, 0); const map = finish(c, 8), nrm = normalFromHeight(h, S, S, 10); map.repeat.set(.5, .5); nrm.repeat.set(.5, .5);
-    mats.slab = std({ map, normalMap: nrm, normalScale: new THREE.Vector2(.8, .8), roughness: .36, vertexColors: true, color: 0xd8d0c8 });
+    mats.slab = std({ map, normalMap: nrm, normalScale: new THREE.Vector2(.8, .8), roughness: .5, vertexColors: true, color: 0xd8d0c8 });
     mats.grout = std({ color: 0x140d08, roughness: 1 }); }
   mats.walls = [0, 1, 2, 3].map(() => { const { map, nrm } = carvedWall(); return std({ map, normalMap: nrm, normalScale: new THREE.Vector2(1.2, 1.2), roughness: .88 }); });
   { // the architecture in polished black granite inlaid with gold leaf, like the guardians
@@ -1673,7 +1675,7 @@ async function init() {
     gems: [0xb3361c, 0x2fb3a5, 0x23439c].map(c => new THREE.MeshStandardMaterial({ color: c, emissive: c, emissiveIntensity: .35, roughness: .15, metalness: .2, flatShading: true })) });
   mats.rubble = std({ map: carved, bumpMap: carved, bumpScale: 1.2, roughness: .95, color: 0xa48a66 });
   mats.rock = mats.rubble;
-  mats.ray = new THREE.MeshBasicMaterial({ map: tex.shaft, color: 0xffcf8a, transparent: true, opacity: .13, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+  mats.ray = new THREE.MeshBasicMaterial({ map: tex.shaft, color: 0x8fd4ff, transparent: true, opacity: .32, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
   const corTex = corniceTexture(); corTex.repeat.set(1, 1.4);
   Object.assign(mats, { cornice: (() => { const mr = goldLeaf(corTex.image, .8); mr.repeat.copy(corTex.repeat); return std({ map: corTex, roughnessMap: mr, metalnessMap: mr, roughness: 1, metalness: 1, color: 0xc8b494 }); })(), chest: (() => { const c = chestTexture(), map = finish(c, 4), mr = goldLeaf(c, .34); return new THREE.MeshStandardMaterial({ map, roughnessMap: mr, metalnessMap: mr, roughness: 1, metalness: 1 }); })(), ebony: std({ color: 0x141210, roughness: .35 }),
     wingedSun: new THREE.MeshStandardMaterial({ map: wingedSunTexture(), transparent: true, alphaTest: .4, roughness: .38, metalness: .45, color: 0xe6d6c0, side: THREE.DoubleSide }) });
@@ -1710,7 +1712,7 @@ async function init() {
 
   { const envTex = torchlitEnvironment();
     for (const [m, k] of [[mats.gold, .8], [mats.goldSmooth, .9], [mats.coin, 1.2], [mats.coinPile, 1.1], [mats.heap, 1], [mats.heapCore, .5], [mats.brass, .9], [mats.bronze, .8],
-      [mats.column, .3], [mats.lintel, .3], [mats.columnRound, .3], [mats.papyrus, .3], [mats.marble, .7], [mats.chest, .6], [mats.capital, .35], [mats.binding, .35], [mats.pillar, .3], [mats.cornice, .35], [mats.ceil, .35], [mats.slab, .28], ...mats.walls.map(w => [w, .3])]) { m.envMap = envTex; m.envMapIntensity = k; m.needsUpdate = true; } }
+      [mats.column, .3], [mats.lintel, .3], [mats.columnRound, .3], [mats.papyrus, .3], [mats.marble, .7], [mats.chest, .6], [mats.capital, .35], [mats.binding, .35], [mats.pillar, .3], [mats.cornice, .35], [mats.ceil, .35], [mats.slab, .1], ...mats.walls.map(w => [w, .3])]) { m.envMap = envTex; m.envMapIntensity = k; m.needsUpdate = true; } }
   const loader = new GLTFLoader();
   // download progress for the loading screen: each file counts by its share of the total size (MB)
   const SHARE = { 'Moves.glb': .85, 'StatueBody.web.glb': .6, 'Explorer.web.glb': 1.65, 'anubis.glb': 4.5, 'vases.glb': .7 }, got = {};
