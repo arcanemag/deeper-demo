@@ -27,20 +27,20 @@ const KITS = 5;             // room dressings
 const HERO_SCALE = 1.28;    // the explorer model is 1.8 tall; the tomb is built for a 2.3 hero
 
 // ---------- look ----------
-// Stylised and vivid, in the manner of the big mobile runners: bright and readable, a warm key against a cool
-// teal fill so shadows are coloured rather than black, a cool rim light that outlines every shape, coloured
-// depth haze, and gold that pops. The grade runs on the linear HDR image before tone mapping: saturation up,
-// shadows pulled toward violet-blue, highlights toward warm gold, and a light vignette.
+// A warm, glowing, painterly tomb: everything in amber and gold, shadows a rich warm brown, the corridor ahead
+// glowing golden, a warm rim light that backlights statues and props, generous bloom on flames and gold, and
+// the frame falling away into a deep vignette. The grade runs on the linear HDR image before tone mapping:
+// saturation up, shadows pulled toward umber, highlights toward gold.
 const GradeShader = {
-  uniforms: { tDiffuse: { value: null }, vig: { value: .38 }, aspect: { value: 1.6 } },
+  uniforms: { tDiffuse: { value: null }, vig: { value: .68 }, aspect: { value: 1.6 } },
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
   fragmentShader: `uniform sampler2D tDiffuse; uniform float vig, aspect; varying vec2 vUv;
     void main(){
       vec4 t = texture2D(tDiffuse, vUv); vec3 c = t.rgb;
       float l = dot(c, vec3(.2126, .7152, .0722));
-      c = max(mix(vec3(l), c, 1.22), 0.);                                       // vivid: the colours are the style
-      c *= mix(vec3(.86, .9, 1.14), vec3(1.07, 1.0, .9), smoothstep(.0, .6, l)); // cool violet shadows, warm highlights
-      c += vec3(.012, .014, .03);                                                // shadows lift to blue, never dead black
+      c = max(mix(vec3(l), c, 1.06), 0.);                                       // rich colour, with the fire and gold as the accents
+      c *= mix(vec3(1.0, .88, .78), vec3(1.04, 1.0, .9), smoothstep(.0, .6, l));   // umber shadows, golden highlights
+      c += vec3(.022, .011, .004);                                               // shadows lift to warm brown, never dead black
       vec2 d = (vUv - .5) * vec2(aspect, 1.); float r = length(d) / length(vec2(aspect, 1.) * .5);
       c *= mix(1., smoothstep(1.05, .32, r), vig);
       gl_FragColor = vec4(c, t.a);
@@ -1243,7 +1243,7 @@ const API = {
     for (const c of coins) scene.remove(c); coins.length = 0;
     for (const c of clouds) { c.t = c.life; c.s.material.opacity = 0; }
     if (torchObj && torchHome) { torchHome.parent.add(torchObj); torchObj.position.copy(torchHome.p); torchObj.quaternion.copy(torchHome.q); torchObj.scale.copy(torchHome.s); torchObj.userData.rec.base = torchHome.base; torchObj.userData.fire.scale.setScalar(1); }
-    torchFall = null; fled = 0; if (heroRoot) heroRoot.position.y = 0; if (loot) loot.visible = false; if (renderer) renderer.toneMappingExposure = 1.0;
+    torchFall = null; fled = 0; if (heroRoot) heroRoot.position.y = 0; if (loot) loot.visible = false; if (renderer) renderer.toneMappingExposure = .9;
     Object.assign(camT, CAM_HOME); Object.assign(cam, CAM_HOME);
     room = 0; heroZ = -STAND; camZ = heroZ; facing = facingT = Math.PI; placeSegments(); play('Idle', { fade: .01 });
   },
@@ -1337,10 +1337,10 @@ function step(dt, real = dt) {
   key.intensity = collapsed ? 34 : 10;
   winLight.position.set(0, 2.4, heroZ + 1.6);
   winLight.intensity += ((cheering ? 30 + 10 * Math.sin(now * .012) : 0) - winLight.intensity) * Math.min(1, dt * 5);
-  farGlow.position.set(0, 2.6, camZ - 43); farGlow.material.opacity = collapsed ? Math.max(0, .32 - eventT) : .32 - heat * .14;
+  farGlow.position.set(0, 2.6, camZ - 43); farGlow.material.opacity = collapsed ? Math.max(0, .75 - eventT) : .75 - heat * .3;
 
   // mood: cool and still at the entrance, hot and dusty the deeper he goes; choking dust when it falls
-  C1.setHex(0x163444).lerp(C2.setHex(0x4a1a0c), heat);          // teal depth haze, turning fiery as the danger grows
+  C1.setHex(0x3a1e0a).lerp(C2.setHex(0x4a140a), heat);          // warm amber haze, turning blood-red as the danger grows
   if (collapsed) C1.lerp(C2.setHex(0x4a3a27), Math.min(1, eventT * 1.4));
   scene.fog.color.copy(C1); scene.background.copy(C1);
   const fogNear = collapsed ? Math.max(6, 12 - eventT * 6) : 12, fogFar = collapsed ? Math.max(30, 46 - eventT * 16) : 46 - heat * 6;
@@ -1417,17 +1417,17 @@ async function init() {
   await loadHieroglyphs();
   renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
   renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
-  renderer.outputColorSpace = THREE.SRGBColorSpace; renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.0;
+  renderer.outputColorSpace = THREE.SRGBColorSpace; renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = .9;
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-  scene = new THREE.Scene(); scene.background = new THREE.Color(0x163444); scene.fog = new THREE.Fog(0x163444, 14, 52);
+  scene = new THREE.Scene(); scene.background = new THREE.Color(0x3a1e0a); scene.fog = new THREE.Fog(0x3a1e0a, 12, 50);
   camera = new THREE.PerspectiveCamera(50, 16 / 9, .1, 90); clock = new THREE.Clock();
   try {
     composer = new EffectComposer(renderer); composer.addPass(new RenderPass(scene, camera));
-    bloom = new UnrealBloomPass(new THREE.Vector2(512, 512), .45, .45, 1.7); composer.addPass(bloom);
+    bloom = new UnrealBloomPass(new THREE.Vector2(512, 512), .62, .6, 1.6); composer.addPass(bloom);
     grade = new ShaderPass(GradeShader); composer.addPass(grade); composer.addPass(new OutputPass());
   } catch (e) { console.warn('post-processing unavailable', e); composer = null; }
-  scene.add(new THREE.HemisphereLight(0x5fb4d8, 0x7a4220, .8));             // cool teal sky fill, warm bounce off the floor
-  rim = new THREE.DirectionalLight(0xa8dcff, 1.6); rim.position.set(-2, 5, -8); scene.add(rim, rim.target);   // cool rim light from ahead: outlines him and the props
+  scene.add(new THREE.HemisphereLight(0xffc888, 0x4a200a, .3));             // cool teal sky fill, warm bounce off the floor
+  rim = new THREE.DirectionalLight(0xffb85a, 1.6); rim.position.set(-2, 5, -8); scene.add(rim, rim.target);   // warm golden rim light from ahead: backlights him, the statues and the props
 
   // key light: warm, from above and behind the camera, and the one light that casts shadows
   key = new THREE.SpotLight(0xffd6a0, 42, 22, .5, .8, 1.4); key.castShadow = true;
@@ -1453,7 +1453,7 @@ async function init() {
   const flag = flagstoneTextures(); flag.map.repeat.set(1.5, 3); flag.bump.repeat.set(1.5, 3);
   const std = (o) => new THREE.MeshStandardMaterial({ roughness: .92, metalness: 0, ...o });
   mats = {
-    wall: std({ map: wallTex, bumpMap: wallTex, bumpScale: 2.2 }), floor: std({ map: flag.map, bumpMap: flag.bump, bumpScale: 2.0, roughness: .85, color: 0xa88e6c }),   // matte sandstone, a shade deeper than the walls
+    wall: std({ map: wallTex, bumpMap: wallTex, bumpScale: 2.2 }), floor: std({ map: flag.map, bumpMap: flag.bump, bumpScale: 2.0, roughness: .85, color: 0x86705a }),   // matte stone, deep and warm, so the lit walls and gold stand out
     runner: std({ map: runTex, bumpMap: runTex, bumpScale: 1.5, color: 0xffe2b0, roughness: .7 }),
     ceil: (() => { const mr = goldLeaf(starTex.image, .85); mr.repeat.copy(starTex.repeat); return std({ map: starTex, roughnessMap: mr, metalnessMap: mr, roughness: 1, metalness: 1, emissive: 0xffffff, emissiveMap: starTex, emissiveIntensity: .1 }); })(), beam: std({ map: pilTex, color: 0x8a7a66 }),
     pillar: std({ map: pilTex, bumpMap: pilTex, bumpScale: 2, color: 0xe2d2b0 }), stone: std({ color: 0x9c8a68, roughness: .85 }),
@@ -1525,7 +1525,7 @@ async function init() {
   });
 
   { const envTex = torchlitEnvironment();
-    for (const [m, k] of [[mats.gold, 1.1], [mats.goldSmooth, 1.1], [mats.coin, 1.2], [mats.coinPile, 1.1], [mats.heap, 1], [mats.heapCore, .5], [mats.brass, .9], [mats.bronze, .8],
+    for (const [m, k] of [[mats.gold, .8], [mats.goldSmooth, .9], [mats.coin, 1.2], [mats.coinPile, 1.1], [mats.heap, 1], [mats.heapCore, .5], [mats.brass, .9], [mats.bronze, .8],
       [mats.column, 1], [mats.lintel, 1], [mats.columnRound, 1], [mats.papyrus, 1], [mats.capital, 1], [mats.binding, 1], [mats.pillar, 1], [mats.cornice, .8], [mats.ceil, .8], [mats.floor, .12], ...mats.walls.map(w => [w, .8])]) { m.envMap = envTex; m.envMapIntensity = k; m.needsUpdate = true; } }
   const loader = new GLTFLoader();
   // download progress for the loading screen: each file counts by its share of the total size (MB)
