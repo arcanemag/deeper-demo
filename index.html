@@ -1308,6 +1308,103 @@
     .frame.playing #bets .betbox.live .take,.frame.playing .actions #deeperBtn:not(.betmode) {font-size:calc(26 * var(--u))}
     .frame.playing #bets .betbox.live .take small,.frame.playing .actions #deeperSub {font-size:12px}
   }
+
+  /* ---------- UI/UX pass · controls: real buttons, keyboard focus, 44px touch targets ---------- */
+  /* BET/DEEPER, ESCAPE and the bet amount are <button>s now: drop the browser's own button look. */
+  .frame #bets button.bv {appearance:none;background:none;border:0;margin:0;padding:0;color:inherit;font:inherit;text-shadow:none;
+    flex:1;width:100%;min-width:0;height:100%;align-self:stretch;
+    display:flex;align-items:center;justify-content:center;cursor:pointer;-webkit-tap-highlight-color:transparent}
+  .frame #bets button.bv .v {display:block}
+  /* CASH OUT fills its whole green box, so its edge is not a dead strip */
+  .frame.playing #bets .betbox.live {padding:0}
+  .frame.playing #bets .betbox.live .take {width:100%;height:100%}
+  .frame .actions :is(#deeperBtn,#escapeBtn) {appearance:none;-webkit-tap-highlight-color:transparent}
+  .frame button:focus-visible,.frame .ledger button:focus-visible,#mcard button:focus-visible {outline:2px solid #ffd51a;outline-offset:2px}
+  #mcard:focus {outline:none}   /* the panel itself takes focus when it opens; its buttons show the ring */
+  /* On touch screens every small control gets a 44px hit area: an invisible layer that reaches past the
+     visible shape into the gap around it, never onto a neighbouring control. */
+  @media (pointer:coarse) {
+    .frame #bets .bq button,.frame #levels .lv {position:relative}   /* #addBet is positioned already */
+    .frame #bets .bq button::after,.frame #levels .lv::after,.frame #addBet::after {
+      content:"";position:absolute;left:0;right:0;top:calc((100% - 44px) / 2);bottom:calc((100% - 44px) / 2)}
+    .frame #bets .betbox:not(.live,.took) {gap:8px}
+    .frame #bets .bq button {height:30px;font-size:12px}
+    .frame #levels .lv {height:32px}
+  }
+  @media (pointer:coarse) and (max-width:1050px),(pointer:coarse) and (max-height:540px) {
+    .ledger .topright .ico {position:relative;width:clamp(32px,9.4vw,38px);height:clamp(32px,9.4vw,38px)}
+    .ledger .topright .ico::after {content:"";position:absolute;left:-2px;right:-2px;top:calc((100% - 44px) / 2);bottom:calc((100% - 44px) / 2)}
+  }
+  /* Phones held upright: room for the taller level row, and a clear gap between CASH OUT and DEEPER. */
+  @media (pointer:coarse) and (orientation:portrait) and (max-width:700px) {
+    .frame:not(.playing) {--action-bottom:calc(var(--modes-bottom) + 40px + 8px);--action-height:max(44px, calc(64 * var(--u)))}
+    .frame #bets .brow {height:max(44px, calc(50 * var(--u)))}
+    .frame:not(.playing) #bets {bottom:calc(var(--action-bottom) + var(--action-height) + 8px)}
+    .frame #levels {padding:2px}
+    .frame #levels .lv {height:36px}
+    .frame #addBet {height:32px;bottom:calc(100% + 8px)}
+    .frame.playing #bets {bottom:calc(var(--action-bottom) + var(--action-height) + 16px)}
+  }
+  /* Phones on their side: no height to spare, so BET 2 moves beside the stake and the rows share what it frees. */
+  @media (pointer:coarse) and (orientation:landscape) and (max-height:500px) {
+    .frame #addBet {left:calc(100% + 10px);bottom:auto;top:0;height:44px}
+    .frame #bets .brow {height:44px}
+    .frame #bets .bq button {height:30px}
+    .frame #levels {bottom:calc(var(--dock-bottom) + 34px);padding:2px}
+    .frame #levels .lv {height:30px}
+    .frame:not(.playing) .actions {bottom:calc(var(--dock-bottom) + 34px + 34px + 6px)}
+    .frame:not(.playing) #bets {bottom:calc(var(--dock-bottom) + 34px + 34px + 6px + 44px + 8px)}
+    .frame.playing #bets {bottom:calc(66px + 44px + 14px)}
+  }
+
+  /* ---------- UI/UX pass · readable small print ---------- */
+  .frame .rgline {font-size:11px;line-height:1.3;color:rgba(244,226,184,.62);letter-spacing:.02em;text-shadow:0 1px 2px #000}
+  #plaque .cap {font-size:12px;letter-spacing:1.5px}
+  @media (orientation:landscape) and (max-height:500px) {
+    #plaque .cap {font-size:11px;letter-spacing:.8px}
+  }
+  @media (orientation:portrait) and (max-width:700px) {
+    #plaque .cap {font-size:11px;letter-spacing:.4px}
+  }
+
+  /* ---------- UI/UX pass · help as short steps, profit on the win card ---------- */
+  .mcard .howto {margin:0 0 12px;padding-left:22px;display:grid;gap:6px}
+  .mcard .howto li {margin:0;font-size:.84rem;line-height:1.45;padding-left:2px}
+  .mcard .howto li::marker {color:#ffd75a;font-weight:800}
+  .mcard .levels-table {width:100%;border-collapse:collapse;margin:0 0 12px;font-size:.78rem;color:#d8c9a0;font-variant-numeric:tabular-nums}
+  .mcard .levels-table th {text-align:left;font-weight:600;color:rgba(244,226,184,.62);padding:0 6px 5px;border-bottom:1px solid rgba(217,179,106,.3)}
+  .mcard .levels-table td {padding:6px;border-bottom:1px solid rgba(217,179,106,.12)}
+  .mcard .levels-table td:first-child {font-weight:800;color:#f4e2b8}
+  .mcard .levels-table b {color:#ffd75a}
+  .mcard p b {color:#f4e2b8}
+  .mcard .keys {color:#8adfff}
+  .mcard .note {color:rgba(244,226,184,.62)}
+  @media (pointer:coarse) { .mcard .keys {display:none} }
+  /* ---------- UI/UX pass · plaque: the money is the headline, the multiplier the line under it ----------
+     The rows keep their own colours (money green, multiplier gold) and trade places and sizes.
+     A value too wide for the plaque is still scaled down by the fit script. */
+  #plaque #plaqueAmt {order:-1;font-size:49.6px;line-height:1.05;letter-spacing:0;
+    text-shadow:0 3px 0 #1d4a12,0 0 22px rgba(120,220,90,.35)}
+  #plaque #mult {font-size:18.4px;line-height:1.15;letter-spacing:.5px;text-shadow:0 2px 0 #5a3f0a}
+  #plaque.punch #mult {animation:none}
+  #plaque.punch #plaqueAmt {animation:hud-punch .4s cubic-bezier(.2,1.4,.4,1)}
+  @media (orientation:landscape) and (max-height:500px) {
+    #plaque #plaqueAmt {font-size:33.6px}
+    #plaque #mult {font-size:16px}
+  }
+  @media (orientation:portrait) and (max-width:700px) {
+    #plaque #plaqueAmt {font-size:28.8px}
+    #plaque #mult {font-size:16px;letter-spacing:0}
+  }
+
+  /* ---------- UI/UX pass · multiplier strip: empty slots before the start ---------- */
+  #steps .blank::after {content:"";display:inline-block;width:5px;height:5px;border-radius:50%;background:rgba(244,226,184,.28);vertical-align:middle}
+
+  /* ---------- UI/UX pass · panels: the close button stays in reach while the text scrolls ---------- */
+  /* the last shadow fills the panel's bottom padding (the panel's own bottom colour) so no text shows under the button */
+  #mcard .mclose {position:sticky;bottom:0;z-index:1;box-shadow:0 5px 0 #7a5510,0 -14px 14px -2px rgba(28,19,9,.94),0 26px 0 0 #1c1309}
+  #mcard .seed-save {box-shadow:inset 0 2px rgba(255,250,222,.65),0 0 16px rgba(245,170,50,.4),0 -14px 14px -2px rgba(28,19,9,.94),0 26px 0 0 #1c1309}
+  #scrim .wonbox .pf {font:600 13px/1.3 var(--designer-ui);color:#b5ef91;margin-top:3px;letter-spacing:.01em}
 </style>
 <link rel="stylesheet" href="desktop-ledger.css">
 </head>
@@ -1373,7 +1470,7 @@
     <div class="betbox" id="bet0">
       <div class="brow">
         <button class="bstep" data-bet="0" data-d="-1" aria-label="Lower bet 1">−</button>
-        <div class="bv" data-pick="0" role="button" aria-label="Choose the amount of bet 1"><div class="v" id="betVal0">€10</div></div>
+        <button type="button" class="bv" data-pick="0" aria-label="Choose the amount of bet 1"><span class="v" id="betVal0">€10</span></button>
         <button class="bstep" data-bet="0" data-d="1" aria-label="Raise bet 1">+</button>
       </div>
       <div class="bq"><button data-bet="0" data-q="10" aria-label="Bet 1: set or add 10">10</button><button data-bet="0" data-q="50" aria-label="Bet 1: set or add 50">50</button><button data-bet="0" data-q="100" aria-label="Bet 1: set or add 100">100</button><button data-bet="0" data-q="500" aria-label="Bet 1: set or add 500">500</button></div>
@@ -1383,7 +1480,7 @@
     <div class="betbox off" id="bet1">
       <div class="brow">
         <button class="bstep" data-bet="1" data-d="-1" aria-label="Lower bet 2">−</button>
-        <div class="bv" data-pick="1" role="button" aria-label="Choose the amount of bet 2"><div class="v" id="betVal1">€10</div></div>
+        <button type="button" class="bv" data-pick="1" aria-label="Choose the amount of bet 2"><span class="v" id="betVal1">€10</span></button>
         <button class="bstep" data-bet="1" data-d="1" aria-label="Raise bet 2">+</button>
       </div>
       <div class="bq"><button data-bet="1" data-q="10" aria-label="Bet 2: set or add 10">10</button><button data-bet="1" data-q="50" aria-label="Bet 2: set or add 50">50</button><button data-bet="1" data-q="100" aria-label="Bet 2: set or add 100">100</button><button data-bet="1" data-q="500" aria-label="Bet 2: set or add 500">500</button></div>
@@ -1395,8 +1492,8 @@
   </div>
 
   <div class="actions">
-    <div class="gbtn" id="escapeBtn">ESCAPE<small id="escapeSub">TAKE THE TREASURE</small></div>
-    <div class="abtn breathe betmode" id="deeperBtn">BET<small id="deeperSub">€10</small></div>
+    <button type="button" class="gbtn" id="escapeBtn">ESCAPE<small id="escapeSub">TAKE THE TREASURE</small></button>
+    <button type="button" class="abtn breathe betmode" id="deeperBtn">BET<small id="deeperSub">€10</small></button>
   </div>
 
   <div class="toast" id="toast"></div>
@@ -1746,7 +1843,7 @@ function stripCell(label){
   return cell;
 }
 const stripMotion = matchMedia('(prefers-reduced-motion: reduce)');
-let stripLevel;
+let stripLevel, stripRoom;   // what the strip shows now: a change of either slides it
 function stopStripMotion(){
   const strip = $('steps');
   strip.querySelectorAll('.strip-exit').forEach(row => row.remove());
@@ -1764,14 +1861,12 @@ function slideStrip(strip, direction, incoming){
   exit.setAttribute('aria-hidden','true');
   // Freeze an interrupted entrance at its current visual position before moving it.
   const current = strip.querySelector(':scope > .next .strip-value');
-  const style = getComputedStyle(current);
-  exit.style.transform = style.transform;
-  exit.style.opacity = style.opacity;
+  if(current){ const style = getComputedStyle(current); exit.style.transform = style.transform; exit.style.opacity = style.opacity; }
   for(const value of strip.querySelectorAll(':scope > i .strip-value')){
     value.getAnimations().forEach(animation => animation.cancel());
   }
   exit.append(...strip.querySelectorAll(':scope > i'));
-  exit.querySelector('.next').removeAttribute('aria-current');
+  exit.querySelector('.next')?.removeAttribute('aria-current');
   strip.prepend(...incoming);
   strip.append(exit);
   // Retarget any still-visible rows from their current position, even on reversal.
@@ -1792,34 +1887,57 @@ function slideStrip(strip, direction, incoming){
     value.animate([{transform:shift,opacity:0},{transform:'translateX(0)',opacity:1}], timing);
   }
 }
+// How many cells fit between the pointer cell and one edge of the strip (at least 2, the old left side).
+function stripSide(strip){
+  const cell = strip.querySelector(':scope > .next')?.offsetWidth || 66;
+  return Math.max(2, Math.round((strip.clientWidth / 2 - cell / 2) / cell));
+}
+let stripSideNow = 0;
+addEventListener('resize', () => { clearTimeout(stripSide.t); stripSide.t = setTimeout(() => {
+  const strip = $('steps'); if(stripSide(strip) !== stripSideNow) refreshDepthBar(); }, 150); });
 function refreshDepthBar(){
   const strip = $('steps');
   const nextRoom = (inRound ? pos : 0) + 1;
-  const lastRoom = Math.min(VAULTS[vaultIdx].N, nextRoom + 4);
+  // Symmetrical: as many rooms on each side of the pointer as the strip has room for.
+  const side = stripSide(strip);
+  const lastRoom = Math.min(VAULTS[vaultIdx].N, nextRoom + side);
   const cells = [];
   for(let room = nextRoom; room <= lastRoom; room++){
     cells.push(stripCell(fmtX(mul(room))));
   }
   if(!cells.length){
     const maxWin = document.createElement('i');
-    maxWin.textContent = 'MAX WIN';
+    const label = document.createElement('span');
+    label.className = 'strip-value';
+    label.textContent = 'MAX WIN';
+    maxWin.append(label);
     cells.push(maxWin);
   }
   // The strip is a moving window. Its first cell is the next playable room.
   cells[0].className = 'next';
-  if(!inRound) $('mult').textContent = cells[0].textContent;
   cells[0].setAttribute('aria-current', 'step');
   // Show only actual preceding rooms to the left of the pointer.
   const prior = [];
-  for(let room = nextRoom - 1; room >= 0 && prior.length < 2; room--){
+  for(let room = nextRoom - 1; room >= 0 && prior.length < side; room--){
     const cell = stripCell(room ? fmtX(mul(room)) : stripStart);
     cell.className = 'prior';
+    cell.style.right = `calc(50% + ${prior.length + .5} * var(--cell))`;
     cell.setAttribute('aria-hidden','true');
     prior.push(cell);
   }
-  const direction = Math.sign(vaultIdx - stripLevel);
-  stripLevel = vaultIdx;
-  if(direction && !inRound && !stripMotion.matches && strip.animate){
+  // Before the start there are no rooms: faint dots keep the left side as full as the right.
+  while(prior.length < side){
+    const dot = document.createElement('i');
+    dot.className = 'prior blank';
+    dot.setAttribute('aria-hidden','true');
+    dot.style.right = `calc(50% + ${prior.length + .5} * var(--cell))`;
+    prior.push(dot);
+  }
+  // A new level slides the values in from the side it sits on; a room passed rolls the reel one cell on,
+  // and the reset after a round rolls it back to the start.
+  const direction = Math.sign(vaultIdx - stripLevel) || Math.sign(nextRoom - stripRoom);
+  stripLevel = vaultIdx; stripRoom = nextRoom; stripSideNow = side;
+  if(direction && !stripMotion.matches && strip.animate){
     slideStrip(strip, direction, [...cells, ...prior]);
   } else {
     strip.replaceChildren(...cells, ...prior);
@@ -1965,7 +2083,7 @@ function showEscape(win,perfect,auto){
   $('scrim').innerHTML=`
     <div class="banner">${auto?'🏆 MAX WIN!':(perfect?'⚡ PERFECT ESCAPE!':'🎉 YOU ESCAPED!')}</div>
     <div class="hugex">${mul(pos).toFixed(2)}x</div>
-    <div class="wonbox"><div class="k">YOU WON</div><div class="v">${fmt(win)}</div></div>
+    <div class="wonbox"><div class="k">YOU WON</div><div class="v">${fmt(win)}</div><div class="pf">+${fmt(win-roundStake())} profit on your ${fmt(roundStake())} bet${bets[1].on?'s':''}</div></div>
     ${earlierTakes()}
     <div class="revl">${auto?`You went as deep as the vault goes — <b>${pos} rooms</b>. That is the biggest prize there is!`:perfect?`The very next room fell down — you got out <b>just in time</b>!`:collapseAt>v.N?`You got out after <b>${pos}</b> room${pos>1?'s':''}. This vault would never have fallen!`:`You got out after <b>${pos}</b> room${pos>1?'s':''}. The vault would have fallen in <b>room ${collapseAt}</b>.`}</div>
     ${discovery?`<div class="disc">🏺 <b>ARTIFACT DISCOVERED — ${arts[Math.floor(Math.random()*arts.length)]}</b> · added to your Museum</div>`:''}
@@ -2012,14 +2130,20 @@ function saveSeed(){const v=$('csIn').value.trim();if(v)clientSeed=v;closeModal(
 function openHelp(){
   sfx.card(true); $('modal').classList.add('show');
   $('mcard').innerHTML=`<h2>HOW TO PLAY · DEEPER</h2>
-    <p>① Pick your <b>bet</b> with − and +, the quick amounts under it, or tap the amount to choose or type any stake. Then tap the green <b>BET</b> button.</p>
-    <p>② Tap <b>DEEPER</b> to run to the next room. Every room you pass makes your treasure bigger.</p>
-    <p>③ Tap the green <b>CASH OUT</b> button to escape and keep your treasure. If the vault falls down while you are inside, you lose your bet.</p>
-    <p>➕ Tap <b>+ BET 2</b> to place a second bet on the same round. Each bet has its own <b>CASH OUT</b> button, so you can cash one out early and let the other go deeper. A bet still inside when the vault falls is lost.</p>
-    <p>④ Pick a <b>risk level</b> at the bottom of the screen before the round. It sets the chance that the vault falls in each room: ${VAULTS.map(v=>`<b>${v.name}</b> ${Math.round((1-v.p)*100)}%`).join(', ')}. A riskier level pays more for every room. The chance is the <b>same in every room</b> of a level: it never gets more or less likely as you go deeper. The top of the screen shows your multiplier and what it is worth, and under it the multipliers of the next rooms, before the round as well as during it.</p>
-    <p>The biggest prize: ${VAULTS.map(v=>`${v.name} <b>${Math.floor(mulOf(v,v.N)).toLocaleString('en-US')}x</b> after ${v.N} rooms`).join(' · ')}.</p>
-    <p>⑤ The game returns <b>98%</b> of all bets to players over time (RTP 98%), on every level and wherever you choose to cash out.</p>
-    <p style="color:#8adfff">Demo with fun credits (auto-tops-up). Keys: Space=bet / go deeper · Enter=cash out everything · T=turbo.</p>
+    <ol class="howto">
+      <li><b>Set your bet.</b> Use − and +, a quick amount, or tap the amount to type any stake.</li>
+      <li><b>Pick a risk level.</b> A riskier level pays more for every room (table below).</li>
+      <li><b>Tap BET</b> to enter the vault.</li>
+      <li><b>Tap DEEPER</b> to run to the next room. Every room you pass raises your multiplier.</li>
+      <li><b>Tap CASH OUT</b> to escape with your treasure. If the vault falls while you are inside, the bet is lost.</li>
+    </ol>
+    <table class="levels-table"><thead><tr><th>Level</th><th>Falls in each room</th><th>Biggest prize</th></tr></thead><tbody>
+      ${VAULTS.map(v=>`<tr><td>${v.name}</td><td>${Math.round((1-v.p)*100)}%</td><td><b>${Math.floor(mulOf(v,v.N)).toLocaleString('en-US')}x</b> after ${v.N} rooms</td></tr>`).join('')}
+    </tbody></table>
+    <p><b>Two bets:</b> tap <b>+ BET 2</b> to play a second bet on the same round. Each has its own CASH OUT, so you can take one early and let the other go deeper.</p>
+    <p><b>Fair odds:</b> the chance of a fall is the same in every room of a level. The game returns 98% of all bets over time (RTP 98%), on every level, wherever you cash out.</p>
+    <p class="keys">Keyboard: Space = bet / go deeper · Enter = cash out everything · T = turbo</p>
+    <p class="note">Demo with fun credits only. They top up automatically. 18+.</p>
     <button class="mclose" onclick="closeModal()">GOT IT</button>`;
 }
 
@@ -2260,8 +2384,8 @@ function sidebarDialog(open){
   };
 }
 ledger.querySelector('.fair-link').onclick=sidebarDialog(openVerify);
+// Keys inside an open panel stay in the panel on every screen size, and Escape closes it.
 $('modal').addEventListener('keydown', event => {
-  if(!matchMedia('(min-width:1051px) and (min-height:541px)').matches) return;
   event.stopPropagation();
   if(event.key==='Escape') closeModal();
 });
@@ -2276,9 +2400,23 @@ $('sndBtn').setAttribute('role','button');$('sndBtn').setAttribute('aria-label',
 $('sndBtn').onclick=()=>setSound(!soundOn,true);
 {let saved=null;try{saved=localStorage.getItem('deeper.sound');}catch(e){}setSound(saved!=='0',false);}
 $('modal').onclick=e=>{if(e.target===$('modal'))closeModal();};
+// An opened panel takes keyboard focus (so Space scrolls it instead of pressing a game button behind it)
+// and hands focus back to where it was when it closes.
+{ const modal=$('modal'), card=$('mcard'); let back=null;
+  card.tabIndex=-1;
+  new MutationObserver(()=>{
+    const open=modal.classList.contains('show');
+    if(open && !modal.contains(document.activeElement)){ back=document.activeElement; card.focus({preventScroll:true}); }
+    else if(!open && back){ const el=back; back=null; if(modal.contains(document.activeElement)||document.activeElement===document.body) el.focus({preventScroll:true}); }
+  }).observe(modal,{attributes:true,attributeFilter:['class']}); }
 document.addEventListener('keydown',e=>{
   if(LOADING){ if(e.code==='Space'||e.code==='Enter'){ ldEnter(); e.preventDefault(); } return; }
+  if($('modal').classList.contains('show')){   // no bets behind an open panel, not even from a button that kept focus
+    if(e.key==='Escape') closeModal(); else if(e.code==='Space'||e.code==='Enter') e.preventDefault();
+    return; }
   if(e.target&&e.target.tagName==='INPUT') return;   // typing in a field (bet amount, client seed) must never play the game
+  // A focused button answers Space and Enter itself: tabbing to − and pressing Enter must change the bet, not cash out.
+  if((e.code==='Space'||e.code==='Enter')&&e.target&&e.target.closest&&e.target.closest('button,[role=button],[role=tab],[role=radio]')) return;
   if($('scrim').classList.contains('show')){if(e.code==='Space'||e.code==='Enter'){if(!e.repeat)closeOverlay();e.preventDefault();}return;}
   if(e.code==='Space'){inRound?goDeeper():enterVault();e.preventDefault();}
   else if(e.code==='Enter'){if(!$('escapeBtn').classList.contains('dim')&&inRound)doEscape(false);else if(inRound)sfx.denied();e.preventDefault();}

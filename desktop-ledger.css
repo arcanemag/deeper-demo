@@ -43,12 +43,9 @@
   .frame:not(.playing) #bets:has(#bet1:not(.off)) .bv .v {font-size:19px}
   .frame:not(.playing) #bets .bdel {top:9px;right:-34px;border:0;font-size:0;
     background:url(art/ui/designer/close-button.svg) center/contain no-repeat}
-  .frame:not(.playing) #bets:not(:has(#bet1:not(.off))) .bq {
-    position:absolute;bottom:calc(100% + 14px);left:0;width:100%;
-    display:grid;grid-template-columns:1fr 1fr 96px 1fr 1fr;gap:4px
-  }
+  /* Quick amounts sit in their own row under the stake, as on phones; BET 2 stays alone above the stake. */
+  .frame:not(.playing) #bets:not(:has(#bet1:not(.off))) .bq {display:grid;grid-template-columns:repeat(4,1fr);gap:4px}
   .frame:not(.playing) #bets:not(:has(#bet1:not(.off))) .bq button {padding:0;min-width:0}
-  .frame:not(.playing) #bets:not(:has(#bet1:not(.off))) .bq button:nth-child(3) {grid-column:4}
   .frame:not(.playing) #bets .betbox {position:relative}
   .frame.playing #bets .brow {display:none}
   .frame.playing .hz {bottom:260px;translate:none}
@@ -136,3 +133,35 @@
   .desktop-panel .empty {text-align:center;padding:28px 14px;color:#f4e2b8;line-height:1.6}
   .desktop-panel .scope {font-size:12px;text-align:center;color:#f4e2b8b0;padding:4px 0}
   .desktop-panel .headline {padding:14px 6px 6px;font-weight:600}
+
+/* ---------- Wide desktop: a two-column control deck instead of a six-row stack ----------
+   Left: the stake (and its quick amounts); right: BET. Risk levels and a wider multiplier strip run under both.
+   In a round CASH OUT takes the stake's place and DEEPER stays exactly where BET was, so nothing jumps.
+   Narrower desktops keep the stack, since the bets panel would cover a wider deck. */
+@media (min-width:1300px) and (min-height:541px) {
+  .frame {
+    --deck:min(640px, calc(100vw - 2 * var(--panel-width) - 64px));
+    --deck-gap:16px;
+    --col:calc((var(--deck) - var(--deck-gap)) / 2);
+    --row-h:74px;
+    --levels-bottom:calc(var(--dock-bottom) + var(--film) + 12px);
+    --row-bottom:calc(var(--levels-bottom) + 35px + 14px);
+  }
+  .frame #steps {width:var(--deck);--cell:70px}
+  .frame #levels {width:var(--deck);bottom:var(--levels-bottom)}
+  .frame #levels .lv {height:29px}
+  .frame #bets,.frame:not(.playing) #bets,.frame.playing #bets,
+  .frame:not(.playing) #bets:has(#bet1:not(.off)),.frame.playing #bets:has(#bet1:not(.off)) {
+    width:var(--col);left:calc(var(--dock-center) - var(--deck) / 2);transform:none;bottom:var(--row-bottom)
+  }
+  .frame .actions,.frame:not(.playing) .actions,.frame.playing .actions {
+    width:var(--col);left:calc(var(--dock-center) + var(--deck-gap) / 2);transform:none;translate:none;bottom:var(--row-bottom)
+  }
+  .frame .actions #deeperBtn.betmode,.frame.playing .actions #deeperBtn:not(.betmode),
+  .frame.playing #bets .betbox.live {height:var(--row-h)}
+  .frame:not(.playing) #bets .bdel {right:auto;left:-34px}
+  .frame.playing .hz {bottom:calc(var(--row-bottom) + var(--row-h) + 24px)}
+}
+@media (min-width:1300px) and (min-height:541px) {
+  .frame #steps .next {margin-right:0}   /* same spacing either side of the pointer */
+}
