@@ -610,13 +610,64 @@ function prepareStatue(body, clip) {
   for (let i = 0; i < 40; i++) { const t = i / 40 * Math.PI * 2, c = Math.cos(t), sn = Math.sin(t);
     [.08, .165].forEach((r, k) => { const zz = H.z - .015 + sn * r * (sn > 0 ? .5 : .7); let p = hit(probe, H.x + c * r, A.chin.y - .012, zz, 0, -1, 0); if (!p || p.y < A.chin.y - .17) p = V3(H.x + c * r, A.chin.y - (k ? .15 : .1), zz); p.y += .007; A.collar[k].push(p); }); }
 }
-function makeStatue() {
+// The two guardians at the entrance are gods with animal heads, built over the measured human head so it is
+// hidden inside them: Anubis, the jackal, in black basalt; Ra, the falcon, crowned with a glowing sun disk.
+function godGeos() {
+  if (G.god) return G.god;
+  const cone = (r, h, seg = 12) => new THREE.ConeGeometry(r, h, seg).rotateX(Math.PI / 2).translate(0, 0, h / 2);   // base at z=0, tip at +z
+  return G.god = {
+    skull: new THREE.SphereGeometry(1, 28, 20),
+    muzzle: cone(.06, .27, 16), jaw: cone(.04, .2, 12), ear: new THREE.ConeGeometry(.06, .3, 4), earIn: new THREE.ConeGeometry(.036, .22, 3),
+    beak: cone(.05, .13, 16), hook: new THREE.ConeGeometry(.024, .07, 10), almond: new THREE.SphereGeometry(1, 14, 8),
+    disk: new THREE.CylinderGeometry(.115, .115, .04, 48).rotateX(Math.PI / 2), rim: new THREE.TorusGeometry(.115, .011, 8, 48),
+    hood: new THREE.SphereGeometry(1, 14, 10, 0, Math.PI * 2, 0, Math.PI * .5),
+  };
+}
+function godHead(fig, kind) {
+  const A = STATUE.at, H = A.Head, Q = godGeos();
+  const hw = A.side, hd = (A.brow - A.back) / 2, top = A.top, chin = A.chin.y, hh = (top - chin) / 2, hc = (top + chin) / 2, cz = (A.brow + A.back) / 2;
+  const front = cz + hd + .03, eyeY = hc + hh * .2;
+  const skin = kind === 'anubis' ? mats.basalt : mats.statue, gold = mats.goldSmooth;
+  const skull = put(fig, Q.skull, skin, H.x, hc + .005, cz + .012, true); skull.scale.set(hw + .022, hh + .018, hd + .03);
+  if (kind === 'anubis') {
+    // long muzzle and lower jaw, a black nose, gold-rimmed eyes, and tall ears standing out of the wig
+    const muzzle = put(fig, Q.muzzle, skin, H.x, eyeY - .04, front - .06, true); muzzle.scale.set(.9, .8, 1); muzzle.rotation.x = .08;
+    const jaw = put(fig, Q.jaw, skin, H.x, eyeY - .09, front - .06, true); jaw.scale.set(1, .55, 1); jaw.rotation.x = .14;
+    const nose = put(fig, Q.almond, mats.goldSmooth, H.x, eyeY - .062, front + .19); nose.scale.set(.016, .013, .016);
+    for (const s of [-1, 1]) {
+      const rim = put(fig, Q.almond, gold, H.x + s * .046, eyeY, front - .04); rim.scale.set(.026, .012, .012); rim.rotation.z = s * -.35;
+      const eye = put(fig, Q.almond, mats.godEye, H.x + s * .047, eyeY, front - .034); eye.scale.set(.017, .007, .008); eye.rotation.z = s * -.35;
+      const ear = put(fig, Q.ear, skin, H.x + s * hw * .6, top + .11, cz - .01, true); ear.scale.set(1, 1, .42); ear.rotation.set(-.06, Math.PI / 4, -s * .16);
+      const inner = put(fig, Q.earIn, gold, H.x + s * hw * .6, top + .095, cz + .015); inner.scale.set(1, 1, .25); inner.rotation.set(-.06, 0, -s * .16);
+    }
+  } else {
+    // falcon: short hooked beak, round eyes with the dark tear-stripe under them, sun disk with a cobra in front
+    const beak = put(fig, Q.beak, gold, H.x, eyeY - .025, front - .035, true); beak.scale.set(.8, 1, 1); beak.rotation.x = .38;
+    const hook = put(fig, Q.hook, gold, H.x, eyeY - .075, front + .075, true); hook.rotation.x = Math.PI - .5;
+    for (const s of [-1, 1]) {
+      const rim = put(fig, Q.almond, gold, H.x + s * .048, eyeY + .01, front - .045); rim.scale.set(.024, .022, .012);
+      const eye = put(fig, Q.almond, mats.dark, H.x + s * .049, eyeY + .01, front - .038); eye.scale.set(.015, .015, .009);
+      const tear = box(fig, mats.dark, .012, .07, .012, H.x + s * .052, eyeY - .035, front - .05); tear.rotation.z = s * .12;
+    }
+    const sunY = top + .13, sunZ = cz - .02;
+    put(fig, Q.disk, mats.sun, H.x, sunY, sunZ);
+    put(fig, Q.rim, gold, H.x, sunY, sunZ + .018);
+    const glow = sprite(tex.goldGlow, { opacity: .32, color: 0xff7a30 }); glow.position.set(H.x, sunY, sunZ + .03); glow.scale.setScalar(.5); fig.add(glow);
+    const cobra = put(fig, G.cobra, gold, H.x, sunY - .095, sunZ + .035); cobra.scale.setScalar(1.5); cobra.rotation.x = -.15;
+    const hood = put(fig, Q.hood, gold, H.x, sunY - .055, sunZ + .036); hood.scale.set(.022, .03, .006);
+    box(fig, gold, .02, .05, .02, H.x, top + .02, sunZ);   // the post that carries the disk
+  }
+}
+function makeStatue(kind = 'pharaoh') {
   const g = new THREE.Group(), K = 2.25, BASE = .5;
+  const god = kind !== 'pharaoh';
   box(g, mats.throne, 1.55, BASE, 2.15, 0, BASE / 2, .32, true);                                  // plinth
   box(g, mats.gold, 1.59, .07, 2.19, 0, BASE - .035, .32);
   if (!STATUE.parts.length) return g;
   const fig = new THREE.Group(); fig.scale.setScalar(K); fig.position.y = BASE; g.add(fig);
-  for (const p of STATUE.parts) { const m = new THREE.Mesh(p.geo, p.eyes ? eyeMat : mats.statue); m.castShadow = !p.eyes; m.receiveShadow = !p.eyes; fig.add(m); }
+  const stone = kind === 'anubis' ? mats.basalt : mats.statue;
+  for (const p of STATUE.parts) { if (god && p.eyes) continue;   // a god's own eyes are on his animal head
+    const m = new THREE.Mesh(p.geo, p.eyes ? eyeMat : stone); m.castShadow = !p.eyes; m.receiveShadow = !p.eyes; fig.add(m); }
   const A = STATUE.at, H = A.Head, P = A.pelvis, foot = A.foot_l.clone().add(A.foot_r).multiplyScalar(.5);
   // throne: seat block, high back with a gold rail, arm-height side slabs, footrest
   const seat = A.thL.y - A.thighR - .005, backZ = P.z - .2;
@@ -639,13 +690,19 @@ function makeStatue() {
   put(fig, G.kilt, mats.linen, (A.thL.x + A.thR.x) / 2, A.thL.y, P.z - .03, true);
   // headcloth: a fitted cap, a gold brow band, the cloth standing out behind the ears, two lappets on the chest
   const cy = H.y + .14, cz = (A.brow + A.back) / 2, ry = A.top - cy + .014;
-  const dome = put(fig, G.nemesDome, mats.nemes, H.x, cy, cz, true); dome.scale.set(A.side + .016, ry, (A.brow - A.back) / 2 + .016); dome.rotation.x = -.22;
-  const band = put(fig, G.ring, mats.gold, H.x, cy + .004, cz + .002); band.rotation.x = Math.PI / 2 - .22; band.scale.set(A.side + .018, (A.brow - A.back) / 2 + .018, .11);
+  if (!god) {
+    const dome = put(fig, G.nemesDome, mats.nemes, H.x, cy, cz, true); dome.scale.set(A.side + .016, ry, (A.brow - A.back) / 2 + .016); dome.rotation.x = -.22;
+    const band = put(fig, G.ring, mats.gold, H.x, cy + .004, cz + .002); band.rotation.x = Math.PI / 2 - .22; band.scale.set(A.side + .018, (A.brow - A.back) / 2 + .018, .11);
+  }
   const hood = put(fig, G.nemesHood, mats.nemes2, H.x, H.y + .03, cz + .012, true); hood.scale.set(A.side + .095, A.top - H.y - .03 + .012, (A.brow - A.back) / 2 + .03);
   for (const lg of G.lappets) { const m = new THREE.Mesh(lg, mats.nemes2); m.castShadow = true; fig.add(m); }
-  const cobra = put(fig, G.cobra, mats.gold, H.x, cy + .035, A.brow + .004); cobra.rotation.x = .3;
-  // false beard from the point of the chin, and the broad collar lying on chest and shoulders
-  const beard = put(fig, G.beard, mats.nemes, H.x, A.chin.y - .045, A.chin.z - .02, true); beard.rotation.x = .12; beard.scale.setScalar(.72);
+  if (god) godHead(fig, kind);
+  else {
+    const cobra = put(fig, G.cobra, mats.gold, H.x, cy + .035, A.brow + .004); cobra.rotation.x = .3;
+    // false beard from the point of the chin
+    const beard = put(fig, G.beard, mats.nemes, H.x, A.chin.y - .045, A.chin.z - .02, true); beard.rotation.x = .12; beard.scale.setScalar(.72);
+  }
+  // the broad collar lying on chest and shoulders
   const collar = new THREE.Mesh(G.collarBand, mats.collar); fig.add(collar);
   return g;
 }
@@ -691,7 +748,7 @@ function buildKit(i, g) {
   const k = new THREE.Group(); g.add(k);
   const X = HALF_W;
   if (i === 0) {            // guardians: two seated statues watching the path
-    for (const s of [-1, 1]) { const st = makeStatue(); st.position.set(s * (X - 1.0), 0, -9.7); st.rotation.y = -s * .6; k.add(st); }
+    for (const s of [-1, 1]) { const st = makeStatue(s < 0 ? 'anubis' : 'ra'); st.position.set(s * (X - 1.0), 0, -9.7); st.rotation.y = -s * .6; k.add(st); }
     makeHeap(.5, k, -(X - 1.0), -3.0); const u0 = makeUrn(1.1); u0.position.set(X - .8, 0, -3.2); k.add(u0);
   } else if (i === 1) {     // treasure room
     makeHeap(1.05, k, -(X - 1.2), -9.2); makeHeap(.8, k, X - 1.1, -10.0); makeHeap(.6, k, X - .9, -3.0); makeHeap(.45, k, -(X - .8), -3.6);
@@ -1109,6 +1166,10 @@ async function init() {
     goldSmooth: new THREE.MeshStandardMaterial({ color: 0xe0a93a, metalness: .85, roughness: .32, emissive: 0x3a2200 }), dark: std({ color: 0x14100c, roughness: .5 }),
     columnRound: std({ map: colTex, roughness: .9, color: 0xb09a76 }), sand: new THREE.MeshStandardMaterial({ map: sandTex, transparent: true, opacity: .75, color: 0xcbb590, depthWrite: false, roughness: 1, polygonOffset: true, polygonOffsetFactor: -2 }),
     gems: [0xc2182a, 0x1a8f5a, 0x2a52c8].map(c => new THREE.MeshStandardMaterial({ color: c, emissive: c, emissiveIntensity: .35, roughness: .15, metalness: .2, flatShading: true })) });
+  // the gods at the entrance: Anubis in polished black basalt, Ra's sun disk burning red-gold
+  mats.basalt = std({ map: carved, bumpMap: carved, bumpScale: .35, roughness: .36, metalness: .2, color: 0x3a342e });
+  mats.sun = new THREE.MeshStandardMaterial({ color: 0xc8361a, emissive: 0xb02a08, emissiveIntensity: .9, metalness: .45, roughness: .35 });
+  mats.godEye = new THREE.MeshBasicMaterial({ color: 0xffd36a });
   mats.rubble = std({ map: carved, bumpMap: carved, bumpScale: 1.2, roughness: .95, color: 0xbfa27a });
   eyeMat = new THREE.MeshBasicMaterial({ color: 0x40ffd8 });
   { const s = new THREE.Shape(); s.moveTo(-.12, .2); s.lineTo(.12, .2); s.quadraticCurveTo(.2, .16, .225, .0); s.lineTo(.205, -.19); s.lineTo(-.205, -.19); s.lineTo(-.225, .0); s.quadraticCurveTo(-.2, .16, -.12, .2);
