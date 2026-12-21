@@ -607,24 +607,61 @@ function coffinTexture() {                            // a painted and gilded mu
   for (let i = 0; i < 2600; i++) { g.fillStyle = `rgba(${Math.random() < .6 ? '30,18,6' : '255,240,200'},${rnd(.05, .2)})`; g.fillRect(rnd(0, W), rnd(0, H), rnd(1, 5), rnd(1, 3)); }
   return finish(c, 4);
 }
-function makeHeap(r, parent, x, z) {
+// A hoard: hundreds of coins heaped on a mound and spilling out across the floor, some in little stacks.
+// The mound underneath is dark, so the gaps between coins read as shadow. The coins are one instanced mesh
+// per hoard, each coin tilted its own way and in its own shade of gold, a few of them tarnished.
+const COIN_TONES = [0xffe08a, 0xffd36a, 0xf7c95c, 0xf0bd4c, 0xe6b24a, 0xffe9a6].map(c => new THREE.Color(c)), TARNISH = new THREE.Color(0xa88a4e);
+const UP = new THREE.Vector3(0, 1, 0), QA = new THREE.Quaternion(), QB = new THREE.Quaternion(), MX = new THREE.Matrix4(), SC = new THREE.Vector3(1, 1, 1), PV = new THREE.Vector3(), NV = new THREE.Vector3(), AX = new THREE.Vector3();
+function makeHeap(r, parent, x, z, { spill: spills = true } = {}) {
   const g = new THREE.Group(); g.position.set(x, 0, z);
-  const cone = put(g, G.heap, mats.heap, 0, 0, 0, true); cone.scale.set(r, r * .6, r);
-  const lump = put(g, G.heap, mats.heap, r * .7, 0, r * .3, false); lump.scale.set(r * .55, r * .3, r * .55);
-  for (let i = 0; i < 26; i++) {   // loose coins: some lying round the heap, some stuck on it
-    const a = Math.random() * 6.28, on = i > 12, d = on ? r * rnd(.15, .85) : r * rnd(1.0, 1.9);
-    const c = put(g, G.coin, mats.coin, Math.cos(a) * d, on ? r * .6 * Math.sqrt(Math.max(0, 1 - (d / r) ** 2)) + .01 : .02, Math.sin(a) * d);
-    c.rotation.set(rnd(-.5, .5), 0, rnd(-.5, .5));
+  // two mounds: the main heap and a smaller slump against it (centre, radius, height)
+  const mounds = [[0, 0, r, r * .6], [r * .7, r * .3, r * .55, r * .3]];
+  for (const [mx, mz, mr, mh] of mounds) { const m = put(g, G.heap, mats.heapCore, mx, 0, mz, mx === 0); m.scale.set(mr * .97, mh * .94, mr * .97); }
+  const onMound = Math.round(50 + 290 * r * r), spill = spills ? Math.round(14 + 40 * r) : 0, stacks = spills ? 1 + Math.round(r * 3) : 0;
+  const coins = new THREE.InstancedMesh(G.coin, mats.coinPile, onMound + spill + stacks * 6);
+  coins.receiveShadow = true; let n = 0;          // the mound under them casts the heap's shadow; the coins themselves need not
+  const add = (px, py, pz, nx, ny, nz, tilt) => {
+    NV.set(nx, ny, nz).normalize(); QA.setFromUnitVectors(UP, NV);
+    AX.set(rnd(-1, 1), 0, rnd(-1, 1)).normalize(); QB.setFromAxisAngle(AX, rnd(0, tilt)); QA.premultiply(QB);
+    QB.setFromAxisAngle(NV, rnd(0, 6.28)); QA.premultiply(QB);
+    coins.setMatrixAt(n, MX.compose(PV.set(px, py, pz), QA, SC));
+    coins.setColorAt(n, Math.random() < .07 ? TARNISH : COIN_TONES[(Math.random() * COIN_TONES.length) | 0]); n++;
+  };
+  for (let i = 0; i < onMound; i++) {           // the heap itself, coins lying along its slope
+    const [mx, mz, mr, mh] = mounds[Math.random() < .78 ? 0 : 1], a = rnd(0, 6.28), d = mr * Math.sqrt(Math.random()) * .98;
+    const lx = Math.cos(a) * d, lz = Math.sin(a) * d, y = mh * Math.sqrt(Math.max(0, 1 - (d / mr) ** 2));
+    add(mx + lx, y + rnd(-.004, .012), mz + lz, lx / (mr * mr), y / (mh * mh), lz / (mr * mr), .7);
   }
-  if (r > .42) {                    // the bigger hoards have a goblet and a few cut stones in them
+  for (let i = 0; i < spill; i++) {             // the spill round the foot of the heap
+    const a = rnd(0, 6.28), d = r * (1 + Math.pow(Math.random(), 1.6) * .9);
+    add(Math.cos(a) * d, .013 + rnd(0, .004), Math.sin(a) * d, rnd(-.15, .15), 1, rnd(-.15, .15), .25);
+  }
+  for (let k = 0; k < stacks; k++) {            // a few neat stacks someone counted out and left
+    const a = rnd(0, 6.28), d = r * rnd(1.05, 1.5), sx = Math.cos(a) * d, sz = Math.sin(a) * d, h = 3 + ((Math.random() * 4) | 0);
+    for (let j = 0; j < h; j++) add(sx + rnd(-.008, .008), .013 + j * .026, sz + rnd(-.008, .008), rnd(-.03, .03), 1, rnd(-.03, .03), .04);
+  }
+  coins.count = n; coins.instanceMatrix.needsUpdate = true; if (coins.instanceColor) coins.instanceColor.needsUpdate = true;
+  coins.computeBoundingSphere(); g.add(coins);
+  if (r > .42) {                    // the bigger hoards have a lotus cup and a few cut stones in them
     const cup = put(g, G.goblet, mats.gold, -r * .35, r * .5, r * .2, true); cup.scale.setScalar(.9 + r * .5); cup.rotation.set(.5, 0, .4);
-    for (let i = 0; i < 4; i++) { const a = rnd(0, 6.28), d = r * rnd(.2, .7), gem = put(g, G.gem, mats.gems[i % mats.gems.length], Math.cos(a) * d, r * .6 * Math.sqrt(1 - (d / r) ** 2) + .03, Math.sin(a) * d); gem.rotation.set(rnd(0, 3), rnd(0, 3), 0); }
+    for (let i = 0; i < 5; i++) { const a = rnd(0, 6.28), d = r * rnd(.2, .7), gem = put(g, G.gem, mats.gems[i % mats.gems.length], Math.cos(a) * d, r * .6 * Math.sqrt(1 - (d / r) ** 2) + .02, Math.sin(a) * d); gem.rotation.set(rnd(0, 3), rnd(0, 3), 0); }
   }
-  const glow = sprite(tex.goldGlow, { opacity: .16 }); glow.position.y = r * .6; glow.scale.setScalar(r * 4.2); g.add(glow);
-  addGlint(g, rnd(-.2, .2) * r, r * .75, rnd(-.2, .2) * r, .55 + r * .4);
-  addGlint(g, r * .6, r * .35, r * .3, .4 + r * .3);
+  if (spills) { const glow = sprite(tex.goldGlow, { opacity: .1 }); glow.position.y = r * .6; glow.scale.setScalar(r * 4); g.add(glow);
+    addGlint(g, rnd(-.2, .2) * r, r * .66, rnd(-.2, .2) * r, .55 + r * .4);
+    addGlint(g, r * .6, r * .3, r * .3, .4 + r * .3); }
   parent.add(g); return g;
 }
+// What the gold reflects: a warm, dark room with a few torches in it. Metals without something to mirror
+// look like flat orange paint; with this they get bright glints and dark edges, like real gold.
+function torchlitEnvironment() {
+  const env = new THREE.Scene(); env.background = new THREE.Color(0x1a0d06);
+  const blob = (x, y, z, s, r, g, b) => { const m = new THREE.Mesh(new THREE.SphereGeometry(s, 12, 8), new THREE.MeshBasicMaterial({ color: new THREE.Color(r, g, b) })); m.position.set(x, y, z); env.add(m); };
+  for (const [x, y, z] of [[4, 2, -3], [-4, 2.4, -2], [3, 1.6, 4], [-3.5, 1.8, 4], [0, 3, -5]]) blob(x, y, z, .55, 9, 4.8, 1.6);      // torches
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(40, 40), new THREE.MeshBasicMaterial({ color: new THREE.Color(.42, .24, .1) })); floor.rotation.x = -Math.PI / 2; floor.position.y = -1.5; env.add(floor);
+  const wall = new THREE.Mesh(new THREE.CylinderGeometry(9, 9, 6, 24, 1, true), new THREE.MeshBasicMaterial({ color: new THREE.Color(.34, .19, .08), side: THREE.BackSide })); env.add(wall);
+  const pm = new THREE.PMREMGenerator(renderer), t = pm.fromScene(env, .03).texture; pm.dispose(); return t;
+}
+
 // An upright mummy case on a low base: rounded, shouldered body, painted and gilded, with a gold
 // face, crossed arms and the crook and flail.
 function makeSarcophagus() {
@@ -668,8 +705,7 @@ function makeChest() {
   box(hinge, mats.ebony, .85, .06, .5, 0, .07, .32, true);                                                           // the raised panel of the lid
   const kn = put(hinge, G.ball, mats.gold, 0, .07, .62); kn.scale.set(.035, .03, .035);
   const knob = put(g, G.ball, mats.gold, 0, LEG + .33, .325); knob.scale.set(.04, .04, .03);
-  const hoard = put(g, G.heap, mats.heap, 0, LEG + .44, 0); hoard.scale.set(.4, .2, .25);
-  for (let i = 0; i < 9; i++) { const co = put(g, G.coin, mats.coin, rnd(-.33, .33), LEG + .56 + rnd(0, .06), rnd(-.18, .18)); co.rotation.set(rnd(-.6, .6), 0, rnd(-.6, .6)); }
+  for (const hx of [-.2, .2]) makeHeap(.26, g, hx, 0, { spill: false }).position.y = LEG + .4;          // filled to the brim with coins
   addGlint(g, .1, LEG + .68, .05, .6);
   return g;
 }
@@ -1331,9 +1367,9 @@ async function init() {
     trim: std({ color: 0x8a5a2a, roughness: .7 }), metal: std({ color: 0x4a2f18, roughness: .6, metalness: .3 }),
     wood: std({ color: 0x5a3519, roughness: .8 }), clay: std({ color: 0xa25a32, roughness: .75, side: THREE.DoubleSide }), clay2: std({ color: 0x3f6f78, roughness: .6, side: THREE.DoubleSide }),
     vine: std({ color: 0x2a1d12, roughness: 1 }), rock: std({ color: 0xa88e68, flatShading: true }),
-    heap: new THREE.MeshStandardMaterial({ color: 0xe9a92e, metalness: .8, roughness: .42, emissive: 0x2a1700 }),
-    gold: new THREE.MeshStandardMaterial({ color: 0xf2b53a, metalness: .9, roughness: .32, emissive: 0x4a2c00, flatShading: true }),
-    coin: new THREE.MeshStandardMaterial({ color: 0xffc94a, metalness: .85, roughness: .25, emissive: 0x6a4200 }),
+    heap: new THREE.MeshStandardMaterial({ color: 0xe9a92e, metalness: 1, roughness: .38 }), heapCore: new THREE.MeshStandardMaterial({ color: 0x4a3010, metalness: .7, roughness: .7 }),
+    gold: new THREE.MeshStandardMaterial({ color: 0xf5c25a, metalness: 1, roughness: .3 }),
+    coin: new THREE.MeshStandardMaterial({ color: 0xf8cf62, metalness: 1, roughness: .36 }), coinPile: new THREE.MeshStandardMaterial({ color: 0xffffff, metalness: 1, roughness: .4 }),     // each coin brings its own shade
   };
   mats.walls = [0, 1, 2, 3].map(() => std({ map: muralTexture(), bumpMap: tex.wallBump, bumpScale: 1.6, roughness: .9, color: 0x8f8068 }));
   mats.column = std({ map: colTex, roughness: .9, color: 0xa29278 }); mats.lintel = std({ map: linTex, roughness: .9, color: 0xa29278 });
@@ -1348,7 +1384,7 @@ async function init() {
   const sandTex = sandTexture(); sandTex.repeat.set(1, 3);
   Object.assign(mats, { clay: std({ map: potteryTexture('#a8603a', '#3a2010', '#ead6a4'), roughness: .72, side: THREE.DoubleSide }), clay2: std({ map: potteryTexture('#2c7c84', '#c99a2e', '#0f2f3a'), roughness: .32, side: THREE.DoubleSide }),
     plank: std({ map: plankTexture(), roughness: .8, side: THREE.DoubleSide }), coffin: std({ map: coffinTexture(), roughness: .42, metalness: .35 }),
-    goldSmooth: new THREE.MeshStandardMaterial({ color: 0xe0a93a, metalness: .85, roughness: .32, emissive: 0x3a2200 }), dark: std({ color: 0x14100c, roughness: .5 }),
+    goldSmooth: new THREE.MeshStandardMaterial({ color: 0xf0bd58, metalness: 1, roughness: .26 }), dark: std({ color: 0x14100c, roughness: .5 }),
     columnRound: std({ map: colTex, roughness: .9, color: 0xb09a76 }), sand: new THREE.MeshStandardMaterial({ map: sandTex, transparent: true, opacity: .75, color: 0xcbb590, depthWrite: false, roughness: 1, polygonOffset: true, polygonOffsetFactor: -2 }),
     gems: [0xb3361c, 0x2fb3a5, 0x23439c].map(c => new THREE.MeshStandardMaterial({ color: c, emissive: c, emissiveIntensity: .35, roughness: .15, metalness: .2, flatShading: true })) });
   mats.rubble = std({ map: carved, bumpMap: carved, bumpScale: 1.2, roughness: .95, color: 0xa48a66 });
@@ -1366,7 +1402,7 @@ async function init() {
     firebowl: new THREE.LatheGeometry([[0, 0], [.08, 0], [.1, .04], [.07, .1], [.2, .2], [.33, .3], [.37, .37], [.34, .37], [.2, .27], [0, .23]].map(p => new THREE.Vector2(p[0], p[1])), 20), petal: new THREE.ConeGeometry(.05, .15, 4),
     floor: new THREE.PlaneGeometry(HALF_W * 2, ROOM), runner: new THREE.PlaneGeometry(2.4, ROOM), wall: new THREE.PlaneGeometry(ROOM, HEIGHT),
     stick: new THREE.CylinderGeometry(.06, .09, .9, 6), cup: new THREE.CylinderGeometry(.16, .08, .2, 8),
-    heap: new THREE.SphereGeometry(1, 14, 6, 0, Math.PI * 2, 0, Math.PI / 2), coin: new THREE.CylinderGeometry(.085, .085, .025, 10), rock: rockGeo(1),
+    heap: new THREE.SphereGeometry(1, 14, 6, 0, Math.PI * 2, 0, Math.PI / 2), coin: new THREE.LatheGeometry([[0, -.0125], [.077, -.0125], [.086, 0], [.077, .0125], [0, .0125]].map(p => new THREE.Vector2(p[0], p[1])), 12),   // rounded rim, 96 triangles rock: rockGeo(1),
     nemes: new THREE.CylinderGeometry(.36, .62, .82, 4), eye: new THREE.SphereGeometry(.045, 8, 6), ball: new THREE.SphereGeometry(1, 12, 10),
     sarc: new THREE.CylinderGeometry(.66, .44, 2.9, 6), column: new THREE.CylinderGeometry(.44, .5, 3, 12), disc: new THREE.CylinderGeometry(.5, .5, .1, 24),
     shaft: new THREE.CylinderGeometry(.25, 1.5, HEIGHT, 16, 1, true),
@@ -1381,6 +1417,8 @@ async function init() {
     bowl: new THREE.LatheGeometry([[0, 0], [.16, 0], [.2, .06], [.5, .3], [.46, .3], [.18, .1], [0, .1]].map(p => new THREE.Vector2(p[0], p[1])), 14),
   });
 
+  { const envTex = torchlitEnvironment();
+    for (const [m, k] of [[mats.gold, 1.1], [mats.goldSmooth, 1.1], [mats.coin, 1.2], [mats.coinPile, 1.1], [mats.heap, 1], [mats.heapCore, .5], [mats.brass, .9], [mats.bronze, .8]]) { m.envMap = envTex; m.envMapIntensity = k; m.needsUpdate = true; } }
   const loader = new GLTFLoader();
   // download progress for the loading screen: each file counts by its share of the total size (MB)
   const SHARE = { 'Moves.glb': .85, 'StatueBody.web.glb': .6, 'Explorer.web.glb': 1.65, 'anubis.glb': 4.5, 'vases.glb': .7 }, got = {};
