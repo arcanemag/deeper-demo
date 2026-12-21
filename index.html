@@ -1366,6 +1366,21 @@
   @media (orientation:portrait) and (max-width:700px) {
     #plaque .cap {font-size:11px;letter-spacing:.4px}
   }
+
+  /* ---------- UI/UX pass · help as short steps, profit on the win card ---------- */
+  .mcard .howto {margin:0 0 12px;padding-left:22px;display:grid;gap:6px}
+  .mcard .howto li {margin:0;font-size:.84rem;line-height:1.45;padding-left:2px}
+  .mcard .howto li::marker {color:#ffd75a;font-weight:800}
+  .mcard .levels-table {width:100%;border-collapse:collapse;margin:0 0 12px;font-size:.78rem;color:#d8c9a0;font-variant-numeric:tabular-nums}
+  .mcard .levels-table th {text-align:left;font-weight:600;color:rgba(244,226,184,.62);padding:0 6px 5px;border-bottom:1px solid rgba(217,179,106,.3)}
+  .mcard .levels-table td {padding:6px;border-bottom:1px solid rgba(217,179,106,.12)}
+  .mcard .levels-table td:first-child {font-weight:800;color:#f4e2b8}
+  .mcard .levels-table b {color:#ffd75a}
+  .mcard p b {color:#f4e2b8}
+  .mcard .keys {color:#8adfff}
+  .mcard .note {color:rgba(244,226,184,.62)}
+  @media (pointer:coarse) { .mcard .keys {display:none} }
+  #scrim .wonbox .pf {font:600 13px/1.3 var(--designer-ui);color:#b5ef91;margin-top:3px;letter-spacing:.01em}
 </style>
 <link rel="stylesheet" href="desktop-ledger.css">
 </head>
@@ -1865,7 +1880,6 @@ function refreshDepthBar(){
   }
   // The strip is a moving window. Its first cell is the next playable room.
   cells[0].className = 'next';
-  if(!inRound) $('mult').textContent = cells[0].textContent;
   cells[0].setAttribute('aria-current', 'step');
   // Show only actual preceding rooms to the left of the pointer.
   const prior = [];
@@ -2023,7 +2037,7 @@ function showEscape(win,perfect,auto){
   $('scrim').innerHTML=`
     <div class="banner">${auto?'🏆 MAX WIN!':(perfect?'⚡ PERFECT ESCAPE!':'🎉 YOU ESCAPED!')}</div>
     <div class="hugex">${mul(pos).toFixed(2)}x</div>
-    <div class="wonbox"><div class="k">YOU WON</div><div class="v">${fmt(win)}</div></div>
+    <div class="wonbox"><div class="k">YOU WON</div><div class="v">${fmt(win)}</div><div class="pf">+${fmt(win-roundStake())} profit on your ${fmt(roundStake())} bet${bets[1].on?'s':''}</div></div>
     ${earlierTakes()}
     <div class="revl">${auto?`You went as deep as the vault goes — <b>${pos} rooms</b>. That is the biggest prize there is!`:perfect?`The very next room fell down — you got out <b>just in time</b>!`:collapseAt>v.N?`You got out after <b>${pos}</b> room${pos>1?'s':''}. This vault would never have fallen!`:`You got out after <b>${pos}</b> room${pos>1?'s':''}. The vault would have fallen in <b>room ${collapseAt}</b>.`}</div>
     ${discovery?`<div class="disc">🏺 <b>ARTIFACT DISCOVERED — ${arts[Math.floor(Math.random()*arts.length)]}</b> · added to your Museum</div>`:''}
@@ -2070,14 +2084,20 @@ function saveSeed(){const v=$('csIn').value.trim();if(v)clientSeed=v;closeModal(
 function openHelp(){
   sfx.card(true); $('modal').classList.add('show');
   $('mcard').innerHTML=`<h2>HOW TO PLAY · DEEPER</h2>
-    <p>① Pick your <b>bet</b> with − and +, the quick amounts under it, or tap the amount to choose or type any stake. Then tap the green <b>BET</b> button.</p>
-    <p>② Tap <b>DEEPER</b> to run to the next room. Every room you pass makes your treasure bigger.</p>
-    <p>③ Tap the green <b>CASH OUT</b> button to escape and keep your treasure. If the vault falls down while you are inside, you lose your bet.</p>
-    <p>➕ Tap <b>+ BET 2</b> to place a second bet on the same round. Each bet has its own <b>CASH OUT</b> button, so you can cash one out early and let the other go deeper. A bet still inside when the vault falls is lost.</p>
-    <p>④ Pick a <b>risk level</b> at the bottom of the screen before the round. It sets the chance that the vault falls in each room: ${VAULTS.map(v=>`<b>${v.name}</b> ${Math.round((1-v.p)*100)}%`).join(', ')}. A riskier level pays more for every room. The chance is the <b>same in every room</b> of a level: it never gets more or less likely as you go deeper. The top of the screen shows your multiplier and what it is worth, and under it the multipliers of the next rooms, before the round as well as during it.</p>
-    <p>The biggest prize: ${VAULTS.map(v=>`${v.name} <b>${Math.floor(mulOf(v,v.N)).toLocaleString('en-US')}x</b> after ${v.N} rooms`).join(' · ')}.</p>
-    <p>⑤ The game returns <b>98%</b> of all bets to players over time (RTP 98%), on every level and wherever you choose to cash out.</p>
-    <p style="color:#8adfff">Demo with fun credits (auto-tops-up). Keys: Space=bet / go deeper · Enter=cash out everything · T=turbo.</p>
+    <ol class="howto">
+      <li><b>Set your bet.</b> Use − and +, a quick amount, or tap the amount to type any stake.</li>
+      <li><b>Pick a risk level.</b> A riskier level pays more for every room (table below).</li>
+      <li><b>Tap BET</b> to enter the vault.</li>
+      <li><b>Tap DEEPER</b> to run to the next room. Every room you pass raises your multiplier.</li>
+      <li><b>Tap CASH OUT</b> to escape with your treasure. If the vault falls while you are inside, the bet is lost.</li>
+    </ol>
+    <table class="levels-table"><thead><tr><th>Level</th><th>Falls in each room</th><th>Biggest prize</th></tr></thead><tbody>
+      ${VAULTS.map(v=>`<tr><td>${v.name}</td><td>${Math.round((1-v.p)*100)}%</td><td><b>${Math.floor(mulOf(v,v.N)).toLocaleString('en-US')}x</b> after ${v.N} rooms</td></tr>`).join('')}
+    </tbody></table>
+    <p><b>Two bets:</b> tap <b>+ BET 2</b> to play a second bet on the same round. Each has its own CASH OUT, so you can take one early and let the other go deeper.</p>
+    <p><b>Fair odds:</b> the chance of a fall is the same in every room of a level. The game returns 98% of all bets over time (RTP 98%), on every level, wherever you cash out.</p>
+    <p class="keys">Keyboard: Space = bet / go deeper · Enter = cash out everything · T = turbo</p>
+    <p class="note">Demo with fun credits only. They top up automatically. 18+.</p>
     <button class="mclose" onclick="closeModal()">GOT IT</button>`;
 }
 
