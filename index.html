@@ -1819,7 +1819,7 @@ function stripCell(label){
   return cell;
 }
 const stripMotion = matchMedia('(prefers-reduced-motion: reduce)');
-let stripLevel;
+let stripLevel, stripRoom;   // what the strip shows now: a change of either slides it
 function stopStripMotion(){
   const strip = $('steps');
   strip.querySelectorAll('.strip-exit').forEach(row => row.remove());
@@ -1837,14 +1837,12 @@ function slideStrip(strip, direction, incoming){
   exit.setAttribute('aria-hidden','true');
   // Freeze an interrupted entrance at its current visual position before moving it.
   const current = strip.querySelector(':scope > .next .strip-value');
-  const style = getComputedStyle(current);
-  exit.style.transform = style.transform;
-  exit.style.opacity = style.opacity;
+  if(current){ const style = getComputedStyle(current); exit.style.transform = style.transform; exit.style.opacity = style.opacity; }
   for(const value of strip.querySelectorAll(':scope > i .strip-value')){
     value.getAnimations().forEach(animation => animation.cancel());
   }
   exit.append(...strip.querySelectorAll(':scope > i'));
-  exit.querySelector('.next').removeAttribute('aria-current');
+  exit.querySelector('.next')?.removeAttribute('aria-current');
   strip.prepend(...incoming);
   strip.append(exit);
   // Retarget any still-visible rows from their current position, even on reversal.
@@ -1875,7 +1873,10 @@ function refreshDepthBar(){
   }
   if(!cells.length){
     const maxWin = document.createElement('i');
-    maxWin.textContent = 'MAX WIN';
+    const label = document.createElement('span');
+    label.className = 'strip-value';
+    label.textContent = 'MAX WIN';
+    maxWin.append(label);
     cells.push(maxWin);
   }
   // The strip is a moving window. Its first cell is the next playable room.
@@ -1889,9 +1890,11 @@ function refreshDepthBar(){
     cell.setAttribute('aria-hidden','true');
     prior.push(cell);
   }
-  const direction = Math.sign(vaultIdx - stripLevel);
-  stripLevel = vaultIdx;
-  if(direction && !inRound && !stripMotion.matches && strip.animate){
+  // A new level slides the values in from the side it sits on; a room passed rolls the reel one cell on,
+  // and the reset after a round rolls it back to the start.
+  const direction = Math.sign(vaultIdx - stripLevel) || Math.sign(nextRoom - stripRoom);
+  stripLevel = vaultIdx; stripRoom = nextRoom;
+  if(direction && !stripMotion.matches && strip.animate){
     slideStrip(strip, direction, [...cells, ...prior]);
   } else {
     strip.replaceChildren(...cells, ...prior);
