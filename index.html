@@ -1308,6 +1308,54 @@
     .frame.playing #bets .betbox.live .take,.frame.playing .actions #deeperBtn:not(.betmode) {font-size:calc(26 * var(--u))}
     .frame.playing #bets .betbox.live .take small,.frame.playing .actions #deeperSub {font-size:12px}
   }
+
+  /* ---------- UI/UX pass · controls: real buttons, keyboard focus, 44px touch targets ---------- */
+  /* BET/DEEPER, ESCAPE and the bet amount are <button>s now: drop the browser's own button look. */
+  .frame #bets button.bv {appearance:none;background:none;border:0;margin:0;padding:0;color:inherit;font:inherit;text-shadow:none;
+    flex:1;width:100%;min-width:0;height:100%;align-self:stretch;
+    display:flex;align-items:center;justify-content:center;cursor:pointer;-webkit-tap-highlight-color:transparent}
+  .frame #bets button.bv .v {display:block}
+  /* CASH OUT fills its whole green box, so its edge is not a dead strip */
+  .frame.playing #bets .betbox.live {padding:0}
+  .frame.playing #bets .betbox.live .take {width:100%;height:100%}
+  .frame .actions :is(#deeperBtn,#escapeBtn) {appearance:none;-webkit-tap-highlight-color:transparent}
+  .frame button:focus-visible,.frame .ledger button:focus-visible,#mcard button:focus-visible {outline:2px solid #ffd51a;outline-offset:2px}
+  #mcard:focus {outline:none}   /* the panel itself takes focus when it opens; its buttons show the ring */
+  /* On touch screens every small control gets a 44px hit area: an invisible layer that reaches past the
+     visible shape into the gap around it, never onto a neighbouring control. */
+  @media (pointer:coarse) {
+    .frame #bets .bq button,.frame #levels .lv {position:relative}   /* #addBet is positioned already */
+    .frame #bets .bq button::after,.frame #levels .lv::after,.frame #addBet::after {
+      content:"";position:absolute;left:0;right:0;top:calc((100% - 44px) / 2);bottom:calc((100% - 44px) / 2)}
+    .frame #bets .betbox:not(.live,.took) {gap:8px}
+    .frame #bets .bq button {height:30px;font-size:12px}
+    .frame #levels .lv {height:32px}
+  }
+  @media (pointer:coarse) and (max-width:1050px),(pointer:coarse) and (max-height:540px) {
+    .ledger .topright .ico {position:relative;width:clamp(32px,9.4vw,38px);height:clamp(32px,9.4vw,38px)}
+    .ledger .topright .ico::after {content:"";position:absolute;left:-2px;right:-2px;top:calc((100% - 44px) / 2);bottom:calc((100% - 44px) / 2)}
+  }
+  /* Phones held upright: room for the taller level row, and a clear gap between CASH OUT and DEEPER. */
+  @media (pointer:coarse) and (orientation:portrait) and (max-width:700px) {
+    .frame:not(.playing) {--action-bottom:calc(var(--modes-bottom) + 40px + 8px);--action-height:max(44px, calc(64 * var(--u)))}
+    .frame #bets .brow {height:max(44px, calc(50 * var(--u)))}
+    .frame:not(.playing) #bets {bottom:calc(var(--action-bottom) + var(--action-height) + 8px)}
+    .frame #levels {padding:2px}
+    .frame #levels .lv {height:36px}
+    .frame #addBet {height:32px;bottom:calc(100% + 8px)}
+    .frame.playing #bets {bottom:calc(var(--action-bottom) + var(--action-height) + 16px)}
+  }
+  /* Phones on their side: no height to spare, so BET 2 moves beside the stake and the rows share what it frees. */
+  @media (pointer:coarse) and (orientation:landscape) and (max-height:500px) {
+    .frame #addBet {left:calc(100% + 10px);bottom:auto;top:0;height:44px}
+    .frame #bets .brow {height:44px}
+    .frame #bets .bq button {height:30px}
+    .frame #levels {bottom:calc(var(--dock-bottom) + 34px);padding:2px}
+    .frame #levels .lv {height:30px}
+    .frame:not(.playing) .actions {bottom:calc(var(--dock-bottom) + 34px + 34px + 6px)}
+    .frame:not(.playing) #bets {bottom:calc(var(--dock-bottom) + 34px + 34px + 6px + 44px + 8px)}
+    .frame.playing #bets {bottom:calc(66px + 44px + 14px)}
+  }
 </style>
 <link rel="stylesheet" href="desktop-ledger.css">
 </head>
@@ -1373,7 +1421,7 @@
     <div class="betbox" id="bet0">
       <div class="brow">
         <button class="bstep" data-bet="0" data-d="-1" aria-label="Lower bet 1">−</button>
-        <div class="bv" data-pick="0" role="button" aria-label="Choose the amount of bet 1"><div class="v" id="betVal0">€10</div></div>
+        <button type="button" class="bv" data-pick="0" aria-label="Choose the amount of bet 1"><span class="v" id="betVal0">€10</span></button>
         <button class="bstep" data-bet="0" data-d="1" aria-label="Raise bet 1">+</button>
       </div>
       <div class="bq"><button data-bet="0" data-q="10" aria-label="Bet 1: set or add 10">10</button><button data-bet="0" data-q="50" aria-label="Bet 1: set or add 50">50</button><button data-bet="0" data-q="100" aria-label="Bet 1: set or add 100">100</button><button data-bet="0" data-q="500" aria-label="Bet 1: set or add 500">500</button></div>
@@ -1383,7 +1431,7 @@
     <div class="betbox off" id="bet1">
       <div class="brow">
         <button class="bstep" data-bet="1" data-d="-1" aria-label="Lower bet 2">−</button>
-        <div class="bv" data-pick="1" role="button" aria-label="Choose the amount of bet 2"><div class="v" id="betVal1">€10</div></div>
+        <button type="button" class="bv" data-pick="1" aria-label="Choose the amount of bet 2"><span class="v" id="betVal1">€10</span></button>
         <button class="bstep" data-bet="1" data-d="1" aria-label="Raise bet 2">+</button>
       </div>
       <div class="bq"><button data-bet="1" data-q="10" aria-label="Bet 2: set or add 10">10</button><button data-bet="1" data-q="50" aria-label="Bet 2: set or add 50">50</button><button data-bet="1" data-q="100" aria-label="Bet 2: set or add 100">100</button><button data-bet="1" data-q="500" aria-label="Bet 2: set or add 500">500</button></div>
@@ -1395,8 +1443,8 @@
   </div>
 
   <div class="actions">
-    <div class="gbtn" id="escapeBtn">ESCAPE<small id="escapeSub">TAKE THE TREASURE</small></div>
-    <div class="abtn breathe betmode" id="deeperBtn">BET<small id="deeperSub">€10</small></div>
+    <button type="button" class="gbtn" id="escapeBtn">ESCAPE<small id="escapeSub">TAKE THE TREASURE</small></button>
+    <button type="button" class="abtn breathe betmode" id="deeperBtn">BET<small id="deeperSub">€10</small></button>
   </div>
 
   <div class="toast" id="toast"></div>
@@ -2260,8 +2308,8 @@ function sidebarDialog(open){
   };
 }
 ledger.querySelector('.fair-link').onclick=sidebarDialog(openVerify);
+// Keys inside an open panel stay in the panel on every screen size, and Escape closes it.
 $('modal').addEventListener('keydown', event => {
-  if(!matchMedia('(min-width:1051px) and (min-height:541px)').matches) return;
   event.stopPropagation();
   if(event.key==='Escape') closeModal();
 });
@@ -2276,9 +2324,23 @@ $('sndBtn').setAttribute('role','button');$('sndBtn').setAttribute('aria-label',
 $('sndBtn').onclick=()=>setSound(!soundOn,true);
 {let saved=null;try{saved=localStorage.getItem('deeper.sound');}catch(e){}setSound(saved!=='0',false);}
 $('modal').onclick=e=>{if(e.target===$('modal'))closeModal();};
+// An opened panel takes keyboard focus (so Space scrolls it instead of pressing a game button behind it)
+// and hands focus back to where it was when it closes.
+{ const modal=$('modal'), card=$('mcard'); let back=null;
+  card.tabIndex=-1;
+  new MutationObserver(()=>{
+    const open=modal.classList.contains('show');
+    if(open && !modal.contains(document.activeElement)){ back=document.activeElement; card.focus({preventScroll:true}); }
+    else if(!open && back){ const el=back; back=null; if(modal.contains(document.activeElement)||document.activeElement===document.body) el.focus({preventScroll:true}); }
+  }).observe(modal,{attributes:true,attributeFilter:['class']}); }
 document.addEventListener('keydown',e=>{
   if(LOADING){ if(e.code==='Space'||e.code==='Enter'){ ldEnter(); e.preventDefault(); } return; }
+  if($('modal').classList.contains('show')){   // no bets behind an open panel, not even from a button that kept focus
+    if(e.key==='Escape') closeModal(); else if(e.code==='Space'||e.code==='Enter') e.preventDefault();
+    return; }
   if(e.target&&e.target.tagName==='INPUT') return;   // typing in a field (bet amount, client seed) must never play the game
+  // A focused button answers Space and Enter itself: tabbing to − and pressing Enter must change the bet, not cash out.
+  if((e.code==='Space'||e.code==='Enter')&&e.target&&e.target.closest&&e.target.closest('button,[role=button],[role=tab],[role=radio]')) return;
   if($('scrim').classList.contains('show')){if(e.code==='Space'||e.code==='Enter'){if(!e.repeat)closeOverlay();e.preventDefault();}return;}
   if(e.code==='Space'){inRound?goDeeper():enterVault();e.preventDefault();}
   else if(e.code==='Enter'){if(!$('escapeBtn').classList.contains('dim')&&inRound)doEscape(false);else if(inRound)sfx.denied();e.preventDefault();}
