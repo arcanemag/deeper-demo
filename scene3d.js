@@ -674,8 +674,16 @@ function makeChest() {
   return g;
 }
 // A painted jar with a foot, a full belly, a narrow neck, a rolled lip and two lug handles.
+// Painted vases: "Egyptian pottery" by Kristiyan Marinov (Sketchfab, CC BY 4.0 — art/3d/pottery/CREDITS.txt), four
+// pieces standing on the ground at the origin. They keep their sizes relative to one another: the tallest is
+// POTS.H at scale 1, about the height of the jars they replace. Without the file, jars are built in code.
+const POTS = { list: [], H: 1.2, k: 1 };
 function makeUrn(scale = 1, mat = mats.clay) {
   const g = new THREE.Group();
+  if (POTS.list.length) {
+    const v = POTS.list[(Math.random() * POTS.list.length) | 0].clone(); v.scale.setScalar(POTS.k); g.add(v);
+    g.scale.setScalar(scale); g.rotation.y = rnd(0, 6); return g;
+  }
   put(g, G.urn, mat, 0, 0, 0, true);
   for (const s of [-1, 1]) { const hd = put(g, G.lug, mat, s * .29, .84, 0, true); hd.rotation.z = -s * (Math.PI / 2 - .5); }
   g.scale.setScalar(scale); g.rotation.y = rnd(0, 6);
@@ -1375,12 +1383,17 @@ async function init() {
 
   const loader = new GLTFLoader();
   // download progress for the loading screen: each file counts by its share of the total size (MB)
-  const SHARE = { 'Moves.glb': .85, 'StatueBody.web.glb': .6, 'Explorer.web.glb': 1.65, 'anubis.glb': 4.5 }, got = {};
+  const SHARE = { 'Moves.glb': .85, 'StatueBody.web.glb': .6, 'Explorer.web.glb': 1.65, 'anubis.glb': 4.5, 'vases.glb': .7 }, got = {};
   const load = url => { const k = url.split('/').pop();
     const tell = f => { got[k] = f; let s = 0, t = 0; for (const n in SHARE) { s += (got[n] || 0) * SHARE[n]; t += SHARE[n]; } document.dispatchEvent(new CustomEvent('scene3d-progress', { detail: s / t })); };
     return loader.loadAsync(url, e => { if (e.total) tell(e.loaded / e.total); }).then(g => { tell(1); return g; }); };
-  const [lib, statueBody, anubis] = await Promise.all([load('art/3d/explorer/Moves.glb'), load('art/3d/explorer/StatueBody.web.glb').catch(() => null),
-    load('art/3d/anubis/anubis.glb').catch(() => null)]);
+  const [lib, statueBody, anubis, vases] = await Promise.all([load('art/3d/explorer/Moves.glb'), load('art/3d/explorer/StatueBody.web.glb').catch(() => null),
+    load('art/3d/anubis/anubis.glb').catch(() => null), load('art/3d/pottery/vases.glb').catch(() => null)]);
+  if (vases) {
+    vases.scene.traverse(o => { if (o.isMesh) { o.castShadow = o.receiveShadow = true; POTS.list.push(o); } });
+    const tallest = Math.max(...POTS.list.map(m => new THREE.Box3().setFromObject(m).getSize(V).y));
+    POTS.list = POTS.list.map(m => { m.parent.remove(m); m.position.set(0, 0, 0); return m; }); POTS.k = POTS.H / tallest;
+  }
   if (statueBody) prepareStatue(statueBody, lib.animations.find(c => c.name === 'Sitting_Idle_Loop'));
   if (anubis) {
     anubis.scene.traverse(o => { if (o.isMesh) { o.castShadow = o.receiveShadow = true; const m = o.material; if (m && m.envMapIntensity !== undefined) m.envMapIntensity = .6; } });
