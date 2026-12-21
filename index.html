@@ -1380,6 +1380,10 @@
   .mcard .keys {color:#8adfff}
   .mcard .note {color:rgba(244,226,184,.62)}
   @media (pointer:coarse) { .mcard .keys {display:none} }
+  /* ---------- UI/UX pass · panels: the close button stays in reach while the text scrolls ---------- */
+  /* the last shadow fills the panel's bottom padding (the panel's own bottom colour) so no text shows under the button */
+  #mcard .mclose {position:sticky;bottom:0;z-index:1;box-shadow:0 5px 0 #7a5510,0 -14px 14px -2px rgba(28,19,9,.94),0 26px 0 0 #1c1309}
+  #mcard .seed-save {box-shadow:inset 0 2px rgba(255,250,222,.65),0 0 16px rgba(245,170,50,.4),0 -14px 14px -2px rgba(28,19,9,.94),0 26px 0 0 #1c1309}
   #scrim .wonbox .pf {font:600 13px/1.3 var(--designer-ui);color:#b5ef91;margin-top:3px;letter-spacing:.01em}
 </style>
 <link rel="stylesheet" href="desktop-ledger.css">
