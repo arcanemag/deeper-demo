@@ -1420,7 +1420,7 @@ async function init() {
   const flag = flagstoneTextures(); flag.map.repeat.set(1.5, 3); flag.bump.repeat.set(1.5, 3);
   const std = (o) => new THREE.MeshStandardMaterial({ roughness: .92, metalness: 0, ...o });
   mats = {
-    wall: std({ map: wallTex, bumpMap: wallTex, bumpScale: 2.2 }), floor: std({ map: flag.map, bumpMap: flag.bump, bumpScale: 2.0, roughness: .5, color: 0xd6c2a0 }),
+    wall: std({ map: wallTex, bumpMap: wallTex, bumpScale: 2.2 }), floor: std({ map: flag.map, bumpMap: flag.bump, bumpScale: 2.0, roughness: .85, color: 0xa88e6c }),   // matte sandstone, a shade deeper than the walls
     runner: std({ map: runTex, bumpMap: runTex, bumpScale: 1.5, color: 0xffe2b0, roughness: .7 }),
     ceil: (() => { const mr = goldLeaf(starTex.image, .85); mr.repeat.copy(starTex.repeat); return std({ map: starTex, roughnessMap: mr, metalnessMap: mr, roughness: 1, metalness: 1, emissive: 0xffffff, emissiveMap: starTex, emissiveIntensity: .1 }); })(), beam: std({ map: pilTex, color: 0x8a7a66 }),
     pillar: std({ map: pilTex, bumpMap: pilTex, bumpScale: 2, color: 0xe2d2b0 }), stone: std({ color: 0x9c8a68, roughness: .85 }),
@@ -1437,7 +1437,7 @@ async function init() {
     const col = graniteColumnCanvas(), lin = graniteLintelCanvas(), run = runnerCanvas();
     const lux = (c, rough, rx = 1, ry = 1) => { const map = finish(c), mr = goldLeaf(c, rough); map.repeat.set(rx, ry); mr.repeat.set(rx, ry);
       return new THREE.MeshStandardMaterial({ map, roughnessMap: mr, metalnessMap: mr, roughness: 1, metalness: 1 }); };
-    mats.column = lux(col, .3); mats.lintel = lux(lin, .3); mats.runner = lux(run, .46, 1, ROOM / 2.8);   // the way is walked on: a soft sheen, not a mirror
+    mats.column = lux(col, .3); mats.lintel = lux(lin, .3); mats.runner = lux(run, .62, 1, ROOM / 2.8);   // the way is walked on: a soft sheen, not a mirror
     mats.runner.polygonOffset = true; mats.runner.polygonOffsetFactor = -2;
     const gr = document.createElement('canvas'); gr.width = gr.height = 256; granite(gr.getContext('2d'), 256, 256);
     mats.pillar = lux(gr, .32);
@@ -1488,7 +1488,7 @@ async function init() {
 
   { const envTex = torchlitEnvironment();
     for (const [m, k] of [[mats.gold, 1.1], [mats.goldSmooth, 1.1], [mats.coin, 1.2], [mats.coinPile, 1.1], [mats.heap, 1], [mats.heapCore, .5], [mats.brass, .9], [mats.bronze, .8],
-      [mats.column, 1], [mats.lintel, 1], [mats.runner, .6], [mats.pillar, 1], [mats.cornice, .8], [mats.ceil, .8], [mats.floor, .45], ...mats.walls.map(w => [w, .8])]) { m.envMap = envTex; m.envMapIntensity = k; m.needsUpdate = true; } }
+      [mats.column, 1], [mats.lintel, 1], [mats.runner, .35], [mats.pillar, 1], [mats.cornice, .8], [mats.ceil, .8], [mats.floor, .12], ...mats.walls.map(w => [w, .8])]) { m.envMap = envTex; m.envMapIntensity = k; m.needsUpdate = true; } }
   const loader = new GLTFLoader();
   // download progress for the loading screen: each file counts by its share of the total size (MB)
   const SHARE = { 'Moves.glb': .85, 'StatueBody.web.glb': .6, 'Explorer.web.glb': 1.65, 'anubis.glb': 4.5, 'vases.glb': .7 }, got = {};
