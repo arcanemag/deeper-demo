@@ -1303,12 +1303,12 @@ async function init() {
 
   const loader = new GLTFLoader();
   // download progress for the loading screen: each file counts by its share of the total size (MB)
-  const SHARE = { 'Moves.glb': .85, 'StatueBody.web.glb': .6, 'Explorer.web.glb': 1.65 }, got = {};
+  const SHARE = { 'Moves.glb': .85, 'StatueBody.web.glb': .6, 'Explorer.web.glb': 1.65, 'anubis.glb': 4.5 }, got = {};
   const load = url => { const k = url.split('/').pop();
     const tell = f => { got[k] = f; let s = 0, t = 0; for (const n in SHARE) { s += (got[n] || 0) * SHARE[n]; t += SHARE[n]; } document.dispatchEvent(new CustomEvent('scene3d-progress', { detail: s / t })); };
     return loader.loadAsync(url, e => { if (e.total) tell(e.loaded / e.total); }).then(g => { tell(1); return g; }); };
   const [lib, statueBody, anubis] = await Promise.all([load('art/3d/explorer/Moves.glb'), load('art/3d/explorer/StatueBody.web.glb').catch(() => null),
-    loader.loadAsync('art/3d/anubis/anubis.glb').catch(() => null)]);
+    load('art/3d/anubis/anubis.glb').catch(() => null)]);
   if (statueBody) prepareStatue(statueBody, lib.animations.find(c => c.name === 'Sitting_Idle_Loop'));
   if (anubis) {
     anubis.scene.traverse(o => { if (o.isMesh) { o.castShadow = o.receiveShadow = true; const m = o.material; if (m && m.envMapIntensity !== undefined) m.envMapIntensity = .6; } });
