@@ -159,6 +159,68 @@ async function loadHieroglyphs() {
 function sign(g, ch, x, y, s, col) {
   g.save(); g.font = `${s * 1.08}px ${HIERO.font}`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = col; g.fillText(ch, x, y); g.restore();
 }
+// ---------- painted figures ----------
+// The big figures of the wall paintings are the font's own signs, drawn large and then painted the way a
+// tomb painter coloured an outline drawing: every area the ink line closes is filled with flat mineral
+// colour chosen by where it sits on the body, then the line goes back on top.
+const PAINT = { wig: '#1b2236', skin: '#a24e2a', linen: '#efe6cb', gold: '#d6a13a', blue: '#27508c', green: '#3f7a4a', ink: '#1a140e' };
+const FIGS = {
+  king: [0x1301A, 0x1301B, 0x13019], bearer: [0x13059, 0x13017],
+  god: [[0x13062, '#16130f'], [0x1305F, '#1b2236'], [0x13060, '#2f6f6a'], [0x13069, PAINT.blue], [0x1306C, PAINT.blue]],   // [sign, colour of the head]
+};
+// enthroned gods wear a white robe: ochre shows at the face and arms, the large areas of the body are linen
+const godColour = (fy, small, head, fx, big) => small ? PAINT.gold : big ? PAINT.linen : fy < .2 ? head : PAINT.skin;
+function bodyColour(fy, small, head) {
+  if (small) return PAINT.gold;                       // collars, armlets, sceptre heads
+  if (fy < .2) return head || PAINT.wig;
+  if (fy < .5) return PAINT.skin;
+  if (fy < .74) return PAINT.linen;
+  return PAINT.skin;
+}
+// draws sign `cp` standing on `ground`, `h` tall, centred on x; dir 1 faces left (as the font draws it), -1 faces right
+function paintedSign(g, cp, x, ground, h, dir = 1, head = null, colour = bodyColour) {
+  const ch = String.fromCodePoint(cp), pad = 6, m0 = document.createElement('canvas').getContext('2d');
+  m0.font = `100px ${HIERO.font}`; const m = m0.measureText(ch), k = h / (m.actualBoundingBoxAscent + m.actualBoundingBoxDescent);
+  const W = Math.ceil((m.actualBoundingBoxLeft + m.actualBoundingBoxRight) * k) + pad * 2, H = Math.ceil(h) + pad * 2;
+  const draw = (c, col) => { c.font = `${100 * k}px ${HIERO.font}`; c.fillStyle = col; c.textBaseline = 'alphabetic'; c.fillText(ch, pad + m.actualBoundingBoxLeft * k, pad + m.actualBoundingBoxAscent * k); };
+  const line = document.createElement('canvas'); line.width = W; line.height = H; const lc = line.getContext('2d', { willReadFrequently: true });
+  draw(lc, '#000'); const src = lc.getImageData(0, 0, W, H).data, N = W * H;
+  // 0 = unvisited open pixel, 1 = ink, 2 = outside the figure, 3+ = an enclosed area
+  const lab = new Int32Array(N); for (let i = 0; i < N; i++) if (src[i * 4 + 3] > 110) lab[i] = 1;
+  const stack = new Int32Array(N), flood = (seed, v) => { let n = 0, sp = 0, minY = H, maxY = 0, sy = 0, sx = 0; stack[sp++] = seed; lab[seed] = v;
+    while (sp) { const p = stack[--sp], px = p % W, py = (p / W) | 0; n++; sy += py; sx += px; if (py < minY) minY = py; if (py > maxY) maxY = py;
+      if (px > 0 && !lab[p - 1]) { lab[p - 1] = v; stack[sp++] = p - 1; } if (px < W - 1 && !lab[p + 1]) { lab[p + 1] = v; stack[sp++] = p + 1; }
+      if (py > 0 && !lab[p - W]) { lab[p - W] = v; stack[sp++] = p - W; } if (py < H - 1 && !lab[p + W]) { lab[p + W] = v; stack[sp++] = p + W; } }
+    return { n, cy: sy / n, cx: sx / n }; };
+  for (let px = 0; px < W; px++) for (const p of [px, N - W + px]) if (!lab[p]) flood(p, 2);
+  for (let py = 0; py < H; py++) for (const p of [py * W, py * W + W - 1]) if (!lab[p]) flood(p, 2);
+  const fill = document.createElement('canvas'); fill.width = W; fill.height = H; const fc = fill.getContext('2d'), img = fc.createImageData(W, H), d = img.data, cols = [];
+  for (let i = 0, v = 3; i < N; i++) if (!lab[i]) { const r = flood(i, v); cols[v] = colour((r.cy - pad) / h, r.n < h * h * .0012, head, (r.cx - pad) / (W - pad * 2), r.n > h * h * .035); v++; }
+  // a god's head is his colour from the neck up (jackal black, ibis and ram heads), even where the outline leaves a gap
+  const neck = pad + h * .27;
+  const rgb = {}; for (let i = 0; i < N; i++) { const v = lab[i]; if (v < 3) continue; const c = head && i < neck * W && cols[v] !== PAINT.gold ? head : cols[v], q = rgb[c] || (rgb[c] = [1, 3, 5].map(o => parseInt(c.slice(o, o + 2), 16)));
+    d[i * 4] = q[0]; d[i * 4 + 1] = q[1]; d[i * 4 + 2] = q[2]; d[i * 4 + 3] = 255; }
+  fc.putImageData(img, 0, 0);
+  // At wall size the font's strokes are far heavier than a painter's line: thin the ink by `thin` px a side, and
+  // spread the colour out under where the ink was so no plaster shows between them.
+  const thin = Math.max(0, Math.round(h / 150));
+  fc.globalCompositeOperation = 'destination-over'; for (let i = 0; i <= thin + 1; i++) for (const [ox, oy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) fc.drawImage(fill, ox, oy);
+  const ink = document.createElement('canvas'); ink.width = W; ink.height = H; const ic = ink.getContext('2d'); draw(ic, PAINT.ink);
+  if (thin) { const full = document.createElement('canvas'); full.width = W; full.height = H; full.getContext('2d').drawImage(ink, 0, 0);
+    ic.globalCompositeOperation = 'destination-in'; for (const [ox, oy] of [[thin, 0], [-thin, 0], [0, thin], [0, -thin]]) ic.drawImage(full, ox, oy); }
+  fc.globalCompositeOperation = 'source-over'; fc.drawImage(ink, 0, 0);
+  g.save(); g.translate(x, ground + pad); g.scale(dir, 1); g.drawImage(fill, -W / 2, -H); g.restore();
+  return W - pad * 2;
+}
+// an offering table between king and god: a stand heaped with loaves, a jar and a lotus
+function offeringTable(g, x, ground, s) {
+  poly(g, [[x - .1 * s, ground], [x + .1 * s, ground], [x + .06 * s, ground - .42 * s], [x - .06 * s, ground - .42 * s]], PAINT.gold);
+  g.fillStyle = PAINT.ink; g.fillRect(x - .32 * s, ground - .46 * s, .64 * s, .05 * s);
+  for (let i = 0; i < 5; i++) { const bx = x - .24 * s + i * .12 * s; g.fillStyle = i % 2 ? '#c98a3e' : '#b8692e'; g.beginPath(); g.ellipse(bx, ground - .53 * s, .06 * s, .08 * s, 0, 0, 7); g.fill(); }
+  g.fillStyle = PAINT.green; g.beginPath(); g.moveTo(x, ground - .6 * s); g.quadraticCurveTo(x - .14 * s, ground - .78 * s, x - .03 * s, ground - .9 * s); g.lineTo(x, ground - .74 * s); g.lineTo(x + .03 * s, ground - .9 * s); g.quadraticCurveTo(x + .14 * s, ground - .78 * s, x, ground - .6 * s); g.fill();
+  g.strokeStyle = PAINT.ink; g.lineWidth = .012 * s; g.stroke();
+}
+
 // one small sign of picture-writing, in a box of size s centred on (x, y)
 function glyph(g, x, y, s, col) {
   if (HIERO.ok) return sign(g, SIGNS[(Math.random() * SIGNS.length) | 0], x, y, s, col);
@@ -211,7 +273,8 @@ function figure(g, x, ground, h, dir, kind) {
   g.restore();
 }
 function emblem(g, cx, cy, s) {
-  const t = (Math.random() * (HIERO.ok ? 4 : 3)) | 0; g.save(); g.translate(cx, cy); g.scale(s / 100, s / 100); g.lineCap = 'round';
+  // without the font only the winged sun can be drawn well
+  const t = HIERO.ok ? (Math.random() * 4) | 0 : 0; g.save(); g.translate(cx, cy); g.scale(s / 100, s / 100); g.lineCap = 'round';
   if (t === 3) {           // a king's name in its cartouche, under the sun, with "life" either side
     g.fillStyle = PAL.white; g.beginPath(); g.roundRect(-52, -150, 104, 270, 52); g.fill();
     g.strokeStyle = PAL.ink; g.lineWidth = 12; g.stroke(); g.strokeStyle = PAL.gold; g.lineWidth = 5; g.stroke();
@@ -219,18 +282,14 @@ function emblem(g, cx, cy, s) {
     for (let k = 0; k < 4; k++) sign(g, SIGNS[(Math.random() * SIGNS.length) | 0], 0, -100 + k * 58, 54, [PAL.ink, PAL.red, PAL.blue, PAL.ink][k]);
     disc(g, 0, -182, 24, PAL.red); g.strokeStyle = PAL.gold; g.lineWidth = 5; g.beginPath(); g.arc(0, -182, 24, 0, 7); g.stroke();
     for (const d of [-1, 1]) sign(g, SACRED[0], d * 104, -10, 90, PAL.blue);
-  } else if (t === 0) {           // winged sun
-    for (const d of [-1, 1]) for (let k = 0; k < 7; k++) poly(g, [[d * 22, -14 + k * 4], [d * (150 - k * 12), -18 + k * 9], [d * (150 - k * 12), -10 + k * 9], [d * 22, -8 + k * 4]], [PAL.teal, PAL.gold, PAL.red, PAL.blue][k % 4]);
-    disc(g, 0, 0, 30, PAL.red); g.strokeStyle = PAL.gold; g.lineWidth = 6; g.beginPath(); g.arc(0, 0, 30, 0, 7); g.stroke();
-  } else if (t === 1) {    // the eye
-    g.strokeStyle = PAL.ink; g.lineWidth = 11; g.beginPath(); g.moveTo(-70, 0); g.quadraticCurveTo(0, -62, 80, -6); g.quadraticCurveTo(0, 40, -70, 0); g.stroke();
-    disc(g, 2, -8, 22, PAL.blue); g.beginPath(); g.moveTo(-80, -52); g.quadraticCurveTo(0, -92, 96, -44); g.stroke();
-    g.beginPath(); g.moveTo(-6, 22); g.lineTo(-6, 74); g.moveTo(14, 22); g.quadraticCurveTo(40, 92, 86, 70); g.quadraticCurveTo(98, 60, 86, 52); g.stroke();
-  } else {                 // scarab holding the sun
-    g.fillStyle = PAL.blue; g.beginPath(); g.ellipse(0, 20, 38, 50, 0, 0, 7); g.fill(); disc(g, 0, -34, 24, PAL.ink);
-    g.strokeStyle = PAL.gold; g.lineWidth = 5; g.beginPath(); g.moveTo(0, -12); g.lineTo(0, 68); g.moveTo(-36, 6); g.lineTo(36, 6); g.stroke();
-    g.strokeStyle = PAL.ink; g.lineWidth = 8; for (const d of [-1, 1]) for (const [y, e] of [[-4, -30], [24, 20], [52, 70]]) { g.beginPath(); g.moveTo(d * 34, y); g.lineTo(d * 66, e); g.stroke(); }
-    disc(g, 0, -86, 26, PAL.red); g.strokeStyle = PAL.gold; g.lineWidth = 5; g.beginPath(); g.arc(0, -86, 26, 0, 7); g.stroke();
+  } else if (t === 0) {           // winged sun, the same painting as over the doorways
+    tex.sunArt = tex.sunArt || wingedSunTexture().image; g.drawImage(tex.sunArt, -170, -60, 340, 85);
+  } else if (t === 1) {    // the wedjat, the healed eye of Horus: brow and lid in lapis, the eye itself white
+    paintedSign(g, 0x13080, 0, 60, 120, 1, null, (fy, small, head, fx) => Math.abs(fx - .5) < .1 && fy < .4 ? PAINT.ink : small ? PAINT.blue : PAINT.linen);
+    disc(g, 0, -120, 26, PAL.red); g.strokeStyle = PAL.gold; g.lineWidth = 5; g.beginPath(); g.arc(0, -120, 26, 0, 7); g.stroke();
+  } else {                 // the scarab rolling the sun up out of the dark: lapis shell, gold markings
+    paintedSign(g, 0x131A3, 0, 90, 170, 1, null, (fy, small) => small ? PAINT.gold : PAINT.blue);
+    disc(g, 0, -118, 28, PAL.red); g.strokeStyle = PAL.gold; g.lineWidth = 5; g.beginPath(); g.arc(0, -118, 28, 0, 7); g.stroke();
   }
   g.restore();
 }
@@ -273,7 +332,20 @@ function muralTexture() {
   let x = 30, last = '';
   while (x < W - 120) {
     let kind = ['figs', 'text', 'figs', 'emblem'][(Math.random() * 4) | 0]; if (kind === last && kind !== 'figs') kind = 'figs'; last = kind;
-    if (kind === 'figs') {
+    if (kind === 'figs' && HIERO.ok) {
+      // the king before a god: he stands with staff and mace, an offering table between them, the god enthroned
+      // on a low dais; a short column of text above each names them
+      const sw = 600; if (x + sw > W - 20) break;
+      const flip = Math.random() < .5, at = f => flip ? x + sw - f : x + f, face = d => flip ? -d : d;
+      const pick = a => a[(Math.random() * a.length) | 0], [god, head] = pick(FIGS.god), dais = 26;
+      paintedSign(g, pick(FIGS.king), at(120), base, 540, face(-1));
+      offeringTable(g, at(300), base, 300);
+      poly(g, [[at(380), base], [at(560), base], [at(560), base - dais], [at(380), base - dais]], PAINT.blue); g.fillStyle = PAINT.gold; g.fillRect(Math.min(at(380), at(560)), base - dais, 180, 6);
+      paintedSign(g, god, at(470), base - dais, 430, face(1), head, godColour);
+      for (const [cx, rows] of [[at(120), 2], [at(470), 3]]) for (let r = 0; r < rows; r++) for (const dx of [-26, 26]) glyph(g, cx + dx, top + 40 + r * 52, 40, [PAL.ink, PAL.blue, PAL.red][(Math.random() * 3) | 0]);
+      g.fillStyle = PAL.ink; g.fillRect(Math.min(at(60), at(540)), top + 14, 480, 3);
+      x += sw + 14;
+    } else if (kind === 'figs') {
       const n = 2 + ((Math.random() * 2) | 0), dir = Math.random() < .5 ? 1 : -1, gap = 190; if (x + n * gap > W - 20) break;
       for (let i = 0; i < n; i++) {
         const fx = x + gap * (i + .5), kinds = ['man', 'man', 'king', 'jackal', 'falcon'];
