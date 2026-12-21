@@ -494,21 +494,6 @@ function graniteLintelCanvas() {
   goldBands(g, 206, 50, W, 5);
   return c;
 }
-// the processional way down the middle of each room: black granite between borders of gold and lapis, a gold
-// medallion of "life" at every step. One tile is 2.8 long; it repeats down the room.
-function runnerCanvas() {
-  const W = 512, H = 640, c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d');
-  granite(g, W, H);
-  for (const [x, w, col] of [[0, 18, GOLD_LEAF], [24, 10, LAPIS], [40, 4, GOLD_LEAF]]) { g.fillStyle = col; g.fillRect(x, 0, w, H); g.fillRect(W - x - w, 0, w, H); }
-  g.fillStyle = GOLD_LEAF; g.fillRect(40, 0, W - 80, 3);                         // the joint between slabs, inlaid in gold
-  const cy = H / 2; g.strokeStyle = GOLD_LEAF; g.lineWidth = 8; g.beginPath(); g.arc(W / 2, cy, 92, 0, 7); g.stroke();
-  g.lineWidth = 3; g.beginPath(); g.arc(W / 2, cy, 78, 0, 7); g.stroke();
-  for (let k = 0; k < 16; k++) { const a = k * Math.PI / 8; poly(g, [[W / 2 + Math.cos(a) * 100, cy + Math.sin(a) * 100], [W / 2 + Math.cos(a + .1) * 120, cy + Math.sin(a + .1) * 120], [W / 2 + Math.cos(a - .1) * 120, cy + Math.sin(a - .1) * 120]], GOLD_LEAF); }   // rays
-  g.fillStyle = LAPIS; g.beginPath(); g.arc(W / 2, cy, 74, 0, 7); g.fill();
-  if (HIERO.ok) sign(g, SACRED[0], W / 2, cy, 112, GOLD_LEAF); else { g.fillStyle = GOLD_LEAF; g.fillRect(W / 2 - 6, cy - 50, 12, 100); }
-  return c;
-}
-
 // ---------- building blocks ----------
 const BOX = new THREE.BoxGeometry(1, 1, 1);
 function put(parent, geo, mat, x = 0, y = 0, z = 0, cast = false) {
@@ -1055,7 +1040,6 @@ let wallN = 0;
 function buildSegment() {
   const g = new THREE.Group();
   const floor = put(g, G.floor, mats.floor, 0, 0, -ROOM / 2); floor.rotation.x = -Math.PI / 2;
-  const way = put(g, G.runner, mats.runner, 0, .004, -ROOM / 2); way.rotation.x = -Math.PI / 2;                // the processional way
   const ceil = put(g, G.floor, mats.ceil, 0, HEIGHT, -ROOM / 2); ceil.rotation.x = Math.PI / 2;
   for (const z of [-ROOM * .3, -ROOM * .66]) box(g, mats.beam, HALF_W * 2, .4, .7, 0, HEIGHT - .2, z);
   for (const s of [-1, 1]) {
@@ -1434,11 +1418,10 @@ async function init() {
   };
   mats.walls = [0, 1, 2, 3].map(() => { const map = muralTexture(), mr = goldLeaf(map.image, .9); return std({ map, roughnessMap: mr, metalnessMap: mr, roughness: 1, metalness: 1, bumpMap: tex.wallBump, bumpScale: 1.6, color: 0x8f8068 }); });
   { // the architecture in polished black granite inlaid with gold leaf, like the guardians
-    const col = graniteColumnCanvas(), lin = graniteLintelCanvas(), run = runnerCanvas();
+    const col = graniteColumnCanvas(), lin = graniteLintelCanvas();
     const lux = (c, rough, rx = 1, ry = 1) => { const map = finish(c), mr = goldLeaf(c, rough); map.repeat.set(rx, ry); mr.repeat.set(rx, ry);
       return new THREE.MeshStandardMaterial({ map, roughnessMap: mr, metalnessMap: mr, roughness: 1, metalness: 1 }); };
-    mats.column = lux(col, .3); mats.lintel = lux(lin, .3); mats.runner = lux(run, .62, 1, ROOM / 2.8);   // the way is walked on: a soft sheen, not a mirror
-    mats.runner.polygonOffset = true; mats.runner.polygonOffsetFactor = -2;
+    mats.column = lux(col, .3); mats.lintel = lux(lin, .3);
     const gr = document.createElement('canvas'); gr.width = gr.height = 256; granite(gr.getContext('2d'), 256, 256);
     mats.pillar = lux(gr, .32);
   }
@@ -1488,7 +1471,7 @@ async function init() {
 
   { const envTex = torchlitEnvironment();
     for (const [m, k] of [[mats.gold, 1.1], [mats.goldSmooth, 1.1], [mats.coin, 1.2], [mats.coinPile, 1.1], [mats.heap, 1], [mats.heapCore, .5], [mats.brass, .9], [mats.bronze, .8],
-      [mats.column, 1], [mats.lintel, 1], [mats.runner, .35], [mats.pillar, 1], [mats.cornice, .8], [mats.ceil, .8], [mats.floor, .12], ...mats.walls.map(w => [w, .8])]) { m.envMap = envTex; m.envMapIntensity = k; m.needsUpdate = true; } }
+      [mats.column, 1], [mats.lintel, 1], [mats.pillar, 1], [mats.cornice, .8], [mats.ceil, .8], [mats.floor, .12], ...mats.walls.map(w => [w, .8])]) { m.envMap = envTex; m.envMapIntensity = k; m.needsUpdate = true; } }
   const loader = new GLTFLoader();
   // download progress for the loading screen: each file counts by its share of the total size (MB)
   const SHARE = { 'Moves.glb': .85, 'StatueBody.web.glb': .6, 'Explorer.web.glb': 1.65, 'anubis.glb': 4.5, 'vases.glb': .7 }, got = {};
