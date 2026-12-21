@@ -32,17 +32,17 @@ const HERO_SCALE = 1.28;    // the explorer model is 1.8 tall; the tomb is built
 // the frame falling away into a deep vignette. The grade runs on the linear HDR image before tone mapping:
 // saturation up, shadows pulled toward umber, highlights toward gold.
 const GradeShader = {
-  uniforms: { tDiffuse: { value: null }, vig: { value: .68 }, aspect: { value: 1.6 } },
+  uniforms: { tDiffuse: { value: null }, vig: { value: .74 }, aspect: { value: 1.6 } },
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
   fragmentShader: `uniform sampler2D tDiffuse; uniform float vig, aspect; varying vec2 vUv;
     void main(){
       vec4 t = texture2D(tDiffuse, vUv); vec3 c = t.rgb;
       float l = dot(c, vec3(.2126, .7152, .0722));
       c = max(mix(vec3(l), c, 1.06), 0.);                                       // rich colour, with the fire and gold as the accents
-      c *= mix(vec3(1.0, .88, .78), vec3(1.04, 1.0, .9), smoothstep(.0, .6, l));   // umber shadows, golden highlights
-      c += vec3(.022, .011, .004);                                               // shadows lift to warm brown, never dead black
+      c *= mix(vec3(.72, .72, 1.26), vec3(1.03, 1.0, .92), smoothstep(.0, .55, l));   // shadows sink to indigo, the lit stone stays gold
+      c += vec3(.012, .008, .03);                                                // the darkness is deep purple-blue, never dead black
       vec2 d = (vUv - .5) * vec2(aspect, 1.); float r = length(d) / length(vec2(aspect, 1.) * .5);
-      c *= mix(1., smoothstep(1.05, .32, r), vig);
+      c = mix(c, vec3(.02, .012, .05), (1. - smoothstep(1.05, .32, r)) * vig);   // the corners fall away into indigo
       gl_FragColor = vec4(c, t.a);
     }`,
 };
@@ -1514,7 +1514,7 @@ function step(dt, real = dt) {
   farGlow.position.set(0, 2.6, camZ - 43); farGlow.material.opacity = collapsed ? Math.max(0, .75 - eventT) : .75 - heat * .3;
 
   // mood: cool and still at the entrance, hot and dusty the deeper he goes; choking dust when it falls
-  C1.setHex(0x3a1e0a).lerp(C2.setHex(0x4a140a), heat);          // warm amber haze, turning blood-red as the danger grows
+  C1.setHex(0x1a1238).lerp(C2.setHex(0x3a0c14), heat);          // warm amber haze, turning blood-red as the danger grows
   if (collapsed) C1.lerp(C2.setHex(0x4a3a27), Math.min(1, eventT * 1.4));
   scene.fog.color.copy(C1); scene.background.copy(C1);
   const fogNear = collapsed ? Math.max(6, 12 - eventT * 6) : 12, fogFar = collapsed ? Math.max(30, 46 - eventT * 16) : 46 - heat * 6;
@@ -1593,14 +1593,14 @@ async function init() {
   renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
   renderer.outputColorSpace = THREE.SRGBColorSpace; renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = .9;
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-  scene = new THREE.Scene(); scene.background = new THREE.Color(0x3a1e0a); scene.fog = new THREE.Fog(0x3a1e0a, 12, 50);
+  scene = new THREE.Scene(); scene.background = new THREE.Color(0x1a1238); scene.fog = new THREE.Fog(0x1a1238, 11, 48);
   camera = new THREE.PerspectiveCamera(50, 16 / 9, .1, 90); clock = new THREE.Clock();
   try {
     composer = new EffectComposer(renderer); composer.addPass(new RenderPass(scene, camera));
     bloom = new UnrealBloomPass(new THREE.Vector2(512, 512), .62, .6, 1.6); composer.addPass(bloom);
     grade = new ShaderPass(GradeShader); composer.addPass(grade); composer.addPass(new OutputPass());
   } catch (e) { console.warn('post-processing unavailable', e); composer = null; }
-  scene.add(new THREE.HemisphereLight(0xffc888, 0x4a200a, .18));             // cool teal sky fill, warm bounce off the floor
+  scene.add(new THREE.HemisphereLight(0x5a4ab8, 0x3a1a10, .26));             // cool teal sky fill, warm bounce off the floor
   rim = new THREE.DirectionalLight(0xffb85a, 1.6); rim.position.set(-2, 5, -8); scene.add(rim, rim.target);   // warm golden rim light from ahead: backlights him, the statues and the props
 
   // key light: warm, from above and behind the camera, and the one light that casts shadows
