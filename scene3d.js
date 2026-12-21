@@ -11,6 +11,7 @@
 // Outfits and Universal Animation Library — all CC0 (licences in art/3d/explorer/), with our own hat and pack.
 import * as THREE from 'three';
 import { GLTFLoader } from './vendor/three/loaders/GLTFLoader.js';
+import { mergeVertices } from './vendor/three/utils/BufferGeometryUtils.js';
 import { EffectComposer } from './vendor/three/postprocessing/EffectComposer.js';
 import { RenderPass } from './vendor/three/postprocessing/RenderPass.js';
 import { ShaderPass } from './vendor/three/postprocessing/ShaderPass.js';
@@ -494,6 +495,32 @@ function graniteLintelCanvas() {
   goldBands(g, 206, 50, W, 5);
   return c;
 }
+// the capital's sepals: gold leaves rising round the bud, one on each stem, lapis between them, gold at the lip
+function capitalCanvas() {
+  const W = 512, H = 256, c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d');
+  granite(g, W, H);
+  for (let k = 0; k <= 8; k++) { const x = k * W / 8; poly(g, [[x - 30, H], [x, 40], [x + 30, H]], GOLD_LEAF); poly(g, [[x - 16, H], [x, 110], [x + 16, H]], LAPIS); }
+  for (let k = 0; k < 8; k++) { const x = (k + .5) * W / 8; poly(g, [[x - 18, H], [x, 120], [x + 18, H]], '#1fa39a'); }
+  goldBands(g, 0, 26, W, 3); goldBands(g, H - 18, 18, W, 1);
+  return c;
+}
+// a column drum, fallen or broken out: plain granite at the cut ends, the gold inscription only on its side
+function drumCanvas() {
+  const W = 256, H = 512, c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d');
+  granite(g, W, H);
+  g.fillStyle = GOLD_LEAF; g.fillRect(0, 96, W, 6); g.fillRect(0, H - 102, W, 6);
+  g.strokeStyle = GOLD_LEAF; g.lineWidth = 4; g.strokeRect(84, 120, 88, H - 240);
+  for (let y = 150; y < H - 130; y += 56) glyph(g, 128, y, 42, GOLD_LEAF);
+  return c;
+}
+// the torus moulding's binding: a ribbon wound round the rod, gold and lapis on granite
+function bindingCanvas() {
+  const W = 64, H = 128, c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d');
+  granite(g, W, H);
+  for (let y = -H; y < H * 2; y += 32) { poly(g, [[0, y], [W, y + 40], [W, y + 52], [0, y + 12]], GOLD_LEAF); poly(g, [[0, y + 16], [W, y + 56], [W, y + 62], [0, y + 22]], LAPIS); }
+  return c;
+}
+
 // ---------- building blocks ----------
 const BOX = new THREE.BoxGeometry(1, 1, 1);
 function put(parent, geo, mat, x = 0, y = 0, z = 0, cast = false) {
@@ -771,21 +798,40 @@ function wallBitGeo(u0, v0) {                         // a jagged piece broken o
   s.moveTo(pts[0][0], pts[0][1]); for (let i = 1; i < n; i++) s.lineTo(pts[i][0], pts[i][1]); s.closePath();
   const g = new THREE.ExtrudeGeometry(s, { depth: .22, bevelEnabled: false }); g.translate(-u0, -v0, -.11); return g;
 }
-function rockGeo(seed) {                              // a lumpy, faceted stone
-  const geo = new THREE.IcosahedronGeometry(1, 1), p = geo.attributes.position, v = new THREE.Vector3();
-  for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i); const n = 1 + .22 * Math.sin(v.x * 3.1 + seed) * Math.cos(v.y * 2.7 + seed * 2) + .14 * Math.sin(v.z * 5.3 + seed * 3); p.setXYZ(i, v.x * n, v.y * n * .8, v.z * n); }
-  geo.computeVertexNormals(); return geo;
+function rockGeo(seed) {                              // a rounded, lumpy boulder: smooth shading, no facets
+  let geo = new THREE.IcosahedronGeometry(1, 3); geo.deleteAttribute('normal'); geo.deleteAttribute('uv'); geo = mergeVertices(geo);
+  const p = geo.attributes.position, v = new THREE.Vector3(), uv = new Float32Array(p.count * 2);
+  for (let i = 0; i < p.count; i++) {
+    v.fromBufferAttribute(p, i);
+    const n = 1 + .22 * Math.sin(v.x * 3.1 + seed) * Math.cos(v.y * 2.7 + seed * 2) + .14 * Math.sin(v.z * 5.3 + seed * 3) + .05 * Math.sin(v.x * 9 + v.z * 7 + seed);
+    uv[i * 2] = Math.atan2(v.x, v.z) / 6.283 + .5; uv[i * 2 + 1] = v.y * .5 + .5;
+    p.setXYZ(i, v.x * n, v.y * n * .8, v.z * n);
+  }
+  geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); geo.computeVertexNormals(); return geo;
 }
 // A column of the ruin: painted drum on a base. `broken` leaves a jagged stump; otherwise it carries a
 // spreading papyrus capital.
-function makeColumn(height, broken) {
-  const g = new THREE.Group();
-  const base = put(g, G.columnBase, mats.throne, 0, 0, 0, true);
-  const shaft = put(g, G.column, mats.columnRound, 0, .12 + height / 2, 0, true); shaft.scale.y = height / 3;
-  if (broken) { const top = put(g, G.rocks[1], mats.rock, 0, .12 + height, 0, true); top.scale.set(.42, .22, .42); }
-  else { put(g, G.capital, mats.columnRound, 0, .12 + height, 0, true); box(g, mats.throne, 1.2, .16, 1.2, 0, .12 + height + .58, 0, true); }
+// The papyrus column: eight papyrus stems bound into one shaft that swells above a narrow foot, tied with
+// gold bands under a closed-bud capital painted with sepals, and topped by a square abacus. Every turned part
+// is a lathe with the eight stems pressed into it, so it reads round and carved, not as a box or a tube.
+const lathe = (pts, segs) => new THREE.LatheGeometry(pts.map(([r, y]) => new THREE.Vector2(r, y)), segs);
+function lobed(geo, lobes = 8, depth = .07) {
+  const p = geo.attributes.position, v = new THREE.Vector3();
+  for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i); const k = 1 - depth + depth * Math.pow(Math.abs(Math.cos(Math.atan2(v.x, v.z) * lobes / 2)), .5); p.setXYZ(i, v.x * k, v.y, v.z * k); }
+  geo.computeVertexNormals(); return geo;
+}
+const PAP = { BASE: .16, CAP: .9, ABACUS: .2 };      // heights of the parts that are not the shaft
+function makePapyrus(shaftH, broken = false) {
+  const g = new THREE.Group(), top = PAP.BASE + shaftH;
+  put(g, G.papBase, mats.pillar, 0, 0, 0, true);
+  const shaft = put(g, G.papShaft, mats.papyrus, 0, PAP.BASE, 0, true); shaft.scale.y = shaftH;
+  if (broken) { const r = put(g, G.rocks[1], mats.rock, 0, top, 0, true); r.scale.set(.42, .22, .42); return g; }
+  for (const f of [.9, .93, .96]) { const b = put(g, G.papBand, mats.gold, 0, PAP.BASE + shaftH * f, 0); b.rotation.x = Math.PI / 2; }
+  put(g, G.papCap, mats.capital, 0, top, 0, true);
+  box(g, mats.pillar, .8, PAP.ABACUS, .8, 0, top + PAP.CAP + PAP.ABACUS / 2, 0, true);
   return g;
 }
+function makeColumn(height, broken) { return makePapyrus(height, broken); }
 // ---------- pharaoh statue ----------
 // A real human figure (art/3d/explorer/StatueBody.web.glb) is posed seated with a clip from the animation
 // library, the pose is frozen into plain geometry once, and every statue is that geometry in stone,
@@ -1012,7 +1058,7 @@ function buildKit(i, g) {
   } else if (i === 2) {     // sarcophagi standing against the walls
     for (const s of [-1, 1]) {
       const sc = makeSarcophagus(); sc.position.set(s * (X - .75), 0, -9.4); sc.rotation.y = -s * Math.PI / 2; k.add(sc);
-      for (const dz of [-1.5, 1.5]) { const u = makeUrn(rnd(.8, 1.15)); u.position.set(s * (X - .65), 0, -9.4 + dz); k.add(u); }
+      for (const dz of [-1.3, 1.5]) { const u = makeUrn(rnd(.8, 1.15)); u.position.set(s * (X - .65), 0, -9.4 + dz); k.add(u); }
     }
     makeHeap(.5, k, X - .9, -3.1);
   } else if (i === 3) {     // ruin: broken columns, rubble, a shaft of cool light from a crack above
@@ -1047,14 +1093,16 @@ function buildSegment() {
     box(g, mats.pillar, .3, .4, ROOM, s * (HALF_W - .15), .2, -ROOM / 2);                       // skirting
     box(g, mats.gold, .32, .035, ROOM, s * (HALF_W - .15), .4175, -ROOM / 2);                    // its gold edge
     const sand = put(g, G.sand, mats.sand, s * (HALF_W - 1.1), .02, -ROOM / 2); sand.rotation.set(-Math.PI / 2, 0, s > 0 ? Math.PI : 0); sand.receiveShadow = true;
-    for (const z of [-1.3, -7.7]) { box(g, mats.column, .42, HEIGHT, .9, s * (HALF_W - .2), HEIGHT / 2, z); box(g, mats.gold, .5, .14, 1.0, s * (HALF_W - .2), HEIGHT * .845, z); }
+    for (const z of [-1.3, -7.2]) {                                                              // engaged papyrus columns, half in the wall
+      const c = makePapyrus(HEIGHT - .01 - PAP.BASE - PAP.CAP - PAP.ABACUS); c.scale.set(.8, 1, .8); c.position.set(s * (HALF_W - .18), 0, z); c.rotation.y = s * Math.PI / 2; g.add(c);
+    }
     // doorway at the far end of the room
     // the jambs stop under the lintel: running them to the ceiling put their faces in exactly the same plane as the
     // lintel's, and the two flickered through each other in the top corners whenever the camera moved a hair
     box(g, mats.column, 1.5, 4.7, 1.2, s * (HALF_W - .75), 4.7 / 2, -ROOM + .6, true);
-    box(g, mats.trim, 1.8, .4, 1.5, s * (HALF_W - .75), 4.5, -ROOM + .6);
+    box(g, mats.pillar, 1.8, .4, 1.5, s * (HALF_W - .75), 4.5, -ROOM + .6);
     box(g, mats.pillar, 1.8, .5, 1.5, s * (HALF_W - .75), .25, -ROOM + .6);
-    box(g, mats.gold, .1, 3.75, .12, s * (HALF_W - 1.52), 2.4, -ROOM + 1.22);
+    const tv = put(g, G.torusRod, mats.binding, s * (HALF_W - 1.5), 2.4, -ROOM + 1.2, true); tv.scale.y = 3.8;     // the round torus moulding up the jamb
     // torch in an iron holder on the wall, mid-room
     const t = makeSconce(); t.scale.setScalar(.68); t.position.set(s * (HALF_W - .02), 2.35, -ROOM * .42); t.rotation.y = s > 0 ? Math.PI : 0; g.add(t);
     // hanging roots
@@ -1065,6 +1113,7 @@ function buildSegment() {
   const doorLight = new THREE.PointLight(0xffb870, 22, 11, 2); doorLight.position.set(0, 1.7, -ROOM + 2.1); g.add(doorLight);
   for (const s of [-1, 1]) { const b = makeBrazier(s < 0 ? doorLight : null); b.position.set(s * 1.75, 0, -ROOM + 1.95); g.add(b); }
   box(g, mats.lintel, HALF_W * 2, HEIGHT - 4.7, 1.2, 0, 4.7 + (HEIGHT - 4.7) / 2, -ROOM + .6);       // lintel
+  { const th = put(g, G.torusRod, mats.binding, 0, 4.75, -ROOM + 1.22, true); th.scale.y = 4.4; th.rotation.z = Math.PI / 2; }   // and across the top
   box(g, mats.gold, HALF_W * 2 - 3, .2, 1.3, 0, 4.6, -ROOM + .6);
   put(g, G.cornice, mats.cornice, 0, HEIGHT - .52, -ROOM + 1.2, true);                          // gorge cornice over the doorway
   put(g, G.wingedSun, mats.wingedSun, 0, 5.2, -ROOM + 1.215);                                     // and the winged sun under it
@@ -1422,6 +1471,8 @@ async function init() {
     const lux = (c, rough, rx = 1, ry = 1) => { const map = finish(c), mr = goldLeaf(c, rough); map.repeat.set(rx, ry); mr.repeat.set(rx, ry);
       return new THREE.MeshStandardMaterial({ map, roughnessMap: mr, metalnessMap: mr, roughness: 1, metalness: 1 }); };
     mats.column = lux(col, .3); mats.lintel = lux(lin, .3);
+    mats.papyrus = lux(col, .3, 2, 1);                        // the glyph column twice round the shaft: one faces the corridor
+    mats.capital = lux(capitalCanvas(), .32); mats.binding = lux(bindingCanvas(), .3, 1, 6);
     const gr = document.createElement('canvas'); gr.width = gr.height = 256; granite(gr.getContext('2d'), 256, 256);
     mats.pillar = lux(gr, .32);
   }
@@ -1437,7 +1488,7 @@ async function init() {
   Object.assign(mats, { clay: std({ map: potteryTexture('#a8603a', '#3a2010', '#ead6a4'), roughness: .72, side: THREE.DoubleSide }), clay2: std({ map: potteryTexture('#2c7c84', '#c99a2e', '#0f2f3a'), roughness: .32, side: THREE.DoubleSide }),
     plank: std({ map: plankTexture(), roughness: .8, side: THREE.DoubleSide }), coffin: std({ map: coffinTexture(), roughness: .42, metalness: .35 }),
     goldSmooth: new THREE.MeshStandardMaterial({ color: 0xf0bd58, metalness: 1, roughness: .26 }), dark: std({ color: 0x14100c, roughness: .5 }),
-    columnRound: mats.column, sand: new THREE.MeshStandardMaterial({ map: sandTex, transparent: true, opacity: .75, color: 0xcbb590, depthWrite: false, roughness: 1, polygonOffset: true, polygonOffsetFactor: -2 }),
+    columnRound: (() => { const c = drumCanvas(), map = finish(c), mr = goldLeaf(c, .32); map.repeat.set(2, 1); mr.repeat.set(2, 1); return new THREE.MeshStandardMaterial({ map, roughnessMap: mr, metalnessMap: mr, roughness: 1, metalness: 1 }); })(), sand: new THREE.MeshStandardMaterial({ map: sandTex, transparent: true, opacity: .75, color: 0xcbb590, depthWrite: false, roughness: 1, polygonOffset: true, polygonOffsetFactor: -2 }),
     gems: [0xb3361c, 0x2fb3a5, 0x23439c].map(c => new THREE.MeshStandardMaterial({ color: c, emissive: c, emissiveIntensity: .35, roughness: .15, metalness: .2, flatShading: true })) });
   mats.rubble = std({ map: carved, bumpMap: carved, bumpScale: 1.2, roughness: .95, color: 0xa48a66 });
   mats.rock = mats.rubble;
@@ -1456,7 +1507,7 @@ async function init() {
     stick: new THREE.CylinderGeometry(.06, .09, .9, 6), cup: new THREE.CylinderGeometry(.16, .08, .2, 8),
     heap: new THREE.SphereGeometry(1, 14, 6, 0, Math.PI * 2, 0, Math.PI / 2), coin: new THREE.LatheGeometry([[0, -.0125], [.077, -.0125], [.086, 0], [.077, .0125], [0, .0125]].map(p => new THREE.Vector2(p[0], p[1])), 12),   // rounded rim, 96 triangles rock: rockGeo(1),
     nemes: new THREE.CylinderGeometry(.36, .62, .82, 4), eye: new THREE.SphereGeometry(.045, 8, 6), ball: new THREE.SphereGeometry(1, 12, 10),
-    sarc: new THREE.CylinderGeometry(.66, .44, 2.9, 6), column: new THREE.CylinderGeometry(.44, .5, 3, 12), disc: new THREE.CylinderGeometry(.5, .5, .1, 24),
+    sarc: new THREE.CylinderGeometry(.66, .44, 2.9, 6), column: lobed(lathe([[0, -1.5], [.44, -1.5], [.47, -1.45], [.5, -1.3], [.48, 1.3], [.45, 1.45], [.42, 1.5], [0, 1.5]], 40)),   // a drum of the papyrus shaft disc: new THREE.CylinderGeometry(.5, .5, .1, 24),
     shaft: new THREE.CylinderGeometry(.25, 1.5, HEIGHT, 16, 1, true),
     urn: new THREE.LatheGeometry([[0, 0], [.14, 0], [.165, .03], [.13, .07], [.2, .2], [.3, .42], [.335, .6], [.3, .78], [.2, .9], [.13, .96], [.12, 1.04], [.17, 1.1], [.19, 1.125], [.16, 1.125], [.1, 1.06]].map(p => new THREE.Vector2(p[0], p[1])), 24),
     lug: new THREE.TorusGeometry(.075, .02, 6, 12, Math.PI), goblet: new THREE.LatheGeometry([[0, 0], [.07, 0], [.075, .015], [.02, .04], [.018, .14], [.05, .17], [.085, .28], [.09, .3], [.075, .3], [.04, .19], [0, .18]].map(p => new THREE.Vector2(p[0], p[1])), 14), gem: new THREE.OctahedronGeometry(.05),
@@ -1466,12 +1517,16 @@ async function init() {
     capital: new THREE.LatheGeometry([[.44, 0], [.47, .1], [.62, .42], [.72, .5], [.66, .5], [0, .5]].map(p => new THREE.Vector2(p[0], p[1])), 20),
     cornice: corniceGeo(HALF_W * 2),
     brazierStand: new THREE.LatheGeometry([[0, 0], [.24, 0], [.25, .04], [.2, .07], [.11, .12], [.07, .2], [.065, .6], [.08, .66], [.07, .7], [.09, .8], [.17, .86], [0, .86]].map(p => new THREE.Vector2(p[0], p[1])), 18), wingedSun: new THREE.PlaneGeometry(3.4, .85),
+    papBase: lathe([[0, 0], [.56, 0], [.6, .035], [.61, .09], [.57, .14], [.46, .16], [0, .16]], 40),
+    papShaft: lobed(lathe([[0, 0], [.34, 0], [.36, .02], [.42, .06], [.46, .14], [.455, .4], [.44, .7], [.42, .92], [.41, 1], [0, 1]], 48)),
+    papCap: lobed(lathe([[0, 0], [.41, 0], [.44, .06], [.54, .25], [.6, .45], [.57, .62], [.47, .78], [.38, .88], [.36, .9], [0, .9]], 48), 8, .09),
+    papBand: new THREE.TorusGeometry(.43, .026, 8, 48), torusRod: new THREE.CylinderGeometry(.075, .075, 1, 18, 1, true),
     bowl: new THREE.LatheGeometry([[0, 0], [.16, 0], [.2, .06], [.5, .3], [.46, .3], [.18, .1], [0, .1]].map(p => new THREE.Vector2(p[0], p[1])), 14),
   });
 
   { const envTex = torchlitEnvironment();
     for (const [m, k] of [[mats.gold, 1.1], [mats.goldSmooth, 1.1], [mats.coin, 1.2], [mats.coinPile, 1.1], [mats.heap, 1], [mats.heapCore, .5], [mats.brass, .9], [mats.bronze, .8],
-      [mats.column, 1], [mats.lintel, 1], [mats.pillar, 1], [mats.cornice, .8], [mats.ceil, .8], [mats.floor, .12], ...mats.walls.map(w => [w, .8])]) { m.envMap = envTex; m.envMapIntensity = k; m.needsUpdate = true; } }
+      [mats.column, 1], [mats.lintel, 1], [mats.columnRound, 1], [mats.papyrus, 1], [mats.capital, 1], [mats.binding, 1], [mats.pillar, 1], [mats.cornice, .8], [mats.ceil, .8], [mats.floor, .12], ...mats.walls.map(w => [w, .8])]) { m.envMap = envTex; m.envMapIntensity = k; m.needsUpdate = true; } }
   const loader = new GLTFLoader();
   // download progress for the loading screen: each file counts by its share of the total size (MB)
   const SHARE = { 'Moves.glb': .85, 'StatueBody.web.glb': .6, 'Explorer.web.glb': 1.65, 'anubis.glb': 4.5, 'vases.glb': .7 }, got = {};
