@@ -26,20 +26,20 @@ const KITS = 5;             // room dressings
 const HERO_SCALE = 1.28;    // the explorer model is 1.8 tall; the tomb is built for a 2.3 hero
 
 // ---------- look ----------
-// Rendered like a lit diorama: the frame is mostly warm brown shadow, every flame makes a hot pool of light,
-// and flames, gold and glints bloom into the dusty air. The grade runs on the linear HDR image before tone
-// mapping: shadows are pulled toward a warm umber, highlights toward amber, the mid-tones lose a little
-// saturation so the colour comes from the light rather than the paint, and the corners fall away.
+// Stylised and vivid, in the manner of the big mobile runners: bright and readable, a warm key against a cool
+// teal fill so shadows are coloured rather than black, a cool rim light that outlines every shape, coloured
+// depth haze, and gold that pops. The grade runs on the linear HDR image before tone mapping: saturation up,
+// shadows pulled toward violet-blue, highlights toward warm gold, and a light vignette.
 const GradeShader = {
-  uniforms: { tDiffuse: { value: null }, vig: { value: .62 }, aspect: { value: 1.6 } },
+  uniforms: { tDiffuse: { value: null }, vig: { value: .38 }, aspect: { value: 1.6 } },
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
   fragmentShader: `uniform sampler2D tDiffuse; uniform float vig, aspect; varying vec2 vUv;
     void main(){
       vec4 t = texture2D(tDiffuse, vUv); vec3 c = t.rgb;
       float l = dot(c, vec3(.2126, .7152, .0722));
-      c = mix(vec3(l), c, .86);                                                  // ease off the paint
-      c *= mix(vec3(.92, .78, .72), vec3(1.06, .98, .86), smoothstep(.0, .55, l)); // umber shadows, amber highlights
-      c += vec3(.010, .005, .002);                                               // shadows never go dead black
+      c = max(mix(vec3(l), c, 1.22), 0.);                                       // vivid: the colours are the style
+      c *= mix(vec3(.86, .9, 1.14), vec3(1.07, 1.0, .9), smoothstep(.0, .6, l)); // cool violet shadows, warm highlights
+      c += vec3(.012, .014, .03);                                                // shadows lift to blue, never dead black
       vec2 d = (vUv - .5) * vec2(aspect, 1.); float r = length(d) / length(vec2(aspect, 1.) * .5);
       c *= mix(1., smoothstep(1.05, .32, r), vig);
       gl_FragColor = vec4(c, t.a);
@@ -57,7 +57,7 @@ let torchObj = null, torchHome = null, torchFall = null, loot = null, lootHand =
 const LIE = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, .7, Math.PI / 2 - .06));   // a torch lying on the floor
 const Q = new THREE.Quaternion();
 let shake = 0, heat = 0, collapsed = false, cheering = false, eventT = 0, nextRumble = 6, stepT = 0;
-let key, keyTarget, winLight, farGlow, eyeMat, motes, embers, grit, mats, tex = {};
+let key, keyTarget, rim, winLight, farGlow, eyeMat, motes, embers, grit, mats, tex = {};
 const segs = [], rocks = [], coins = [], flames = [], glints = [], clouds = [];
 const cam = { x: 0, lx: 0, y: 3.1, z: 6.2, ly: 1.0, lz: -3.5, fov: 50 }, camT = { ...cam };
 const CAM_HOME = { x: 0, lx: 0, y: 3.1, z: 6.2, ly: 1.0, lz: -3.5, fov: 50 };
@@ -140,7 +140,7 @@ function shaftTexture() {
 // ---------- painted tomb walls (our own design, drawn in code) ----------
 // Laid out the way real painted tombs are: a dark dado at the foot, one tall register of striding
 // figures, columns of picture-writing and big emblems on cream plaster, and a spear-top frieze above.
-const PAL = { plaster: '#d4c29c', red: '#a8401e', teal: '#2f8f8a', blue: '#27508c', gold: '#e0a82e', ink: '#1e1a14', white: '#f1e8cf', green: '#5d8a3a', skin: '#9a4a26' };
+const PAL = { plaster: '#e8d4a6', red: '#c8402a', teal: '#1fa39a', blue: '#2c60c4', gold: '#f2b52e', ink: '#1e1a14', white: '#f6eed6', green: '#4f9a3e', skin: '#b8562e' };
 function poly(g, pts, fill) { g.beginPath(); pts.forEach((p, i) => i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1])); g.closePath(); g.fillStyle = fill; g.fill(); }
 function disc(g, x, y, r, fill) { g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fillStyle = fill; g.fill(); }
 // Real hieroglyphs (Noto Sans Egyptian Hieroglyphs, art/fonts/, loaded by init before any texture is drawn):
@@ -163,7 +163,7 @@ function sign(g, ch, x, y, s, col) {
 // The big figures of the wall paintings are the font's own signs, drawn large and then painted the way a
 // tomb painter coloured an outline drawing: every area the ink line closes is filled with flat mineral
 // colour chosen by where it sits on the body, then the line goes back on top.
-const PAINT = { wig: '#1b2236', skin: '#a24e2a', linen: '#efe6cb', gold: '#d6a13a', blue: '#27508c', green: '#3f7a4a', ink: '#1a140e' };
+const PAINT = { wig: '#1b2236', skin: '#c05a30', linen: '#f6eed6', gold: '#f2b52e', blue: '#2c60c4', green: '#4f9a3e', ink: '#1a140e' };
 const FIGS = {
   king: [0x1301A, 0x1301B, 0x13019], bearer: [0x13059, 0x13017],
   god: [[0x13062, '#16130f'], [0x1305F, '#1b2236'], [0x13060, '#2f6f6a'], [0x13069, PAINT.blue], [0x1306C, PAINT.blue]],   // [sign, colour of the head]
@@ -368,7 +368,7 @@ function muralTexture() {
       x += pw + 24;
     }
   }
-  seams(g, W, H, 'rgba(60,38,14,.28)', 3); age(g, W, H);
+  seams(g, W, H, 'rgba(60,38,14,.18)', 3); age(g, W, H, .22);     // a touch of age, not grime: the style is clean
   return finish(c);
 }
 function wallBumpTexture() {
@@ -468,8 +468,8 @@ function goldLeaf(c, rough) {
 }
 const GOLD_LEAF = '#e2b04c', LAPIS = '#1f3f86';
 function granite(g, W, H) {                            // polished black granite: near-black with dark and pale flecks
-  g.fillStyle = '#16120e'; g.fillRect(0, 0, W, H);
-  for (let i = 0; i < W * H / 40; i++) { g.fillStyle = Math.random() < .7 ? `rgba(0,0,0,${rnd(.2, .6)})` : `rgba(${Math.random() < .5 ? '120,104,86' : '70,60,52'},${rnd(.15, .5)})`; g.fillRect(rnd(0, W), rnd(0, H), rnd(1, 3), rnd(1, 3)); }
+  const gr = g.createLinearGradient(0, 0, W, H); gr.addColorStop(0, '#1a1f30'); gr.addColorStop(1, '#10131e'); g.fillStyle = gr; g.fillRect(0, 0, W, H);
+  for (let i = 0; i < W * H / 220; i++) { g.fillStyle = Math.random() < .7 ? `rgba(0,0,0,${rnd(.2, .6)})` : `rgba(${Math.random() < .5 ? '120,104,86' : '70,60,52'},${rnd(.15, .5)})`; g.fillRect(rnd(0, W), rnd(0, H), rnd(1, 3), rnd(1, 3)); }
   for (let i = 0; i < 6; i++) { g.strokeStyle = `rgba(90,78,64,${rnd(.08, .18)})`; g.lineWidth = rnd(.6, 1.6); let x = rnd(0, W), y = rnd(0, H); g.beginPath(); g.moveTo(x, y); for (let k = 0; k < 10; k++) { x += rnd(-30, 30); y += rnd(-30, 30); g.lineTo(x, y); } g.stroke(); }   // faint veins
 }
 function goldBands(g, y, h, W, n) { const cols = [GOLD_LEAF, LAPIS, GOLD_LEAF, '#9c3018', GOLD_LEAF, LAPIS, GOLD_LEAF]; stripes(g, y, h, W, cols.slice(0, n)); }
@@ -584,7 +584,7 @@ function flagstoneTextures() {
   const S = 1024, mk = () => { const c = document.createElement('canvas'); c.width = c.height = S; return c; };
   const cc = mk(), hc = mk(), g = cc.getContext('2d'), hgt = hc.getContext('2d');
   g.fillStyle = '#231a10'; g.fillRect(0, 0, S, S); hgt.fillStyle = '#101010'; hgt.fillRect(0, 0, S, S);
-  const tones = [[156, 128, 90], [140, 113, 78], [166, 140, 102], [128, 104, 74], [150, 120, 82]];
+  const tones = [[226, 186, 128], [214, 172, 114], [232, 196, 140], [206, 164, 108], [220, 180, 122]];
   const rows = [190, 240, 170, 220, 204]; let y = 0;
   for (const rh of rows) {
     const widths = []; let sum = 0;
@@ -600,12 +600,12 @@ function flagstoneTextures() {
         path(g); g.fillStyle = `rgb(${t[0] + v},${t[1] + v},${t[2] + v})`; g.fill();
         path(hgt); hgt.fillStyle = `rgb(${lvl},${lvl},${lvl})`; hgt.fill();
         g.save(); path(g); g.clip(); hgt.save(); path(hgt); hgt.clip();
-        for (let i = 0; i < 16; i++) { const bx = px + rnd(0, pw), by = py + rnd(0, ph), r = rnd(20, 90), gr = g.createRadialGradient(bx, by, 1, bx, by, r); gr.addColorStop(0, `rgba(${Math.random() < .5 ? '60,42,22' : '230,205,160'},${rnd(.08, .2)})`); gr.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = gr; g.fillRect(bx - r, by - r, r * 2, r * 2); }
-        for (let i = 0; i < 260; i++) { const bx = px + rnd(0, pw), by = py + rnd(0, ph), d = Math.random() < .5; g.fillStyle = d ? `rgba(30,20,8,${rnd(.1, .35)})` : `rgba(240,220,180,${rnd(.06, .2)})`; g.fillRect(bx, by, rnd(1, 4), rnd(1, 3)); if (d && Math.random() < .3) { hgt.fillStyle = 'rgba(0,0,0,.5)'; hgt.fillRect(bx, by, rnd(2, 5), rnd(2, 4)); } }
+        for (let i = 0; i < 5; i++) { const bx = px + rnd(0, pw), by = py + rnd(0, ph), r = rnd(20, 90), gr = g.createRadialGradient(bx, by, 1, bx, by, r); gr.addColorStop(0, `rgba(${Math.random() < .5 ? '60,42,22' : '230,205,160'},${rnd(.08, .2)})`); gr.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = gr; g.fillRect(bx - r, by - r, r * 2, r * 2); }
+        for (let i = 0; i < 50; i++) { const bx = px + rnd(0, pw), by = py + rnd(0, ph), d = Math.random() < .5; g.fillStyle = d ? `rgba(30,20,8,${rnd(.1, .35)})` : `rgba(240,220,180,${rnd(.06, .2)})`; g.fillRect(bx, by, rnd(1, 4), rnd(1, 3)); if (d && Math.random() < .3) { hgt.fillStyle = 'rgba(0,0,0,.5)'; hgt.fillRect(bx, by, rnd(2, 5), rnd(2, 4)); } }
         // worn, rounded edges
         g.lineWidth = 9; g.strokeStyle = 'rgba(40,26,10,.28)'; path(g); g.stroke(); g.lineWidth = 3; g.strokeStyle = 'rgba(255,235,190,.12)'; g.beginPath(); g.moveTo(px + rad, py + 3); g.lineTo(px + pw - rad, py + 3); g.stroke();
         hgt.lineWidth = 12; hgt.strokeStyle = 'rgba(0,0,0,.35)'; path(hgt); hgt.stroke();
-        if (Math.random() < .45) {                         // a crack
+        if (Math.random() < .12) {                         // a crack
           let qx = px + rnd(20, pw - 20), qy = py; g.beginPath(); hgt.beginPath(); g.moveTo(qx, qy); hgt.moveTo(qx, qy);
           while (qy < py + ph) { qx += rnd(-22, 22); qy += rnd(14, 34); g.lineTo(qx, qy); hgt.lineTo(qx, qy); }
           g.lineWidth = 1.8; g.strokeStyle = 'rgba(24,14,4,.75)'; g.stroke(); hgt.lineWidth = 3; hgt.strokeStyle = 'rgba(0,0,0,.8)'; hgt.stroke();
@@ -993,7 +993,7 @@ function makeBrazier(light = null) {
 // A full-size version of the explorer's torch, set in a wrought-iron holder: wall plate, two arms,
 // a ring that grips the shaft and a cup that takes its foot. Built facing +x; buildSegment turns it
 // to face into the corridor. The torch leans out from the wall and its fire still burns straight up.
-function makeSconce(intensity = 32) {
+function makeSconce(intensity = 20) {
   const grp = new THREE.Group(), LEAN = -.42, S = 2.5;
   box(grp, mats.bronze, .05, .95, .2, .025, -.25, 0);
   for (const y of [.14, -.64]) { const stud = put(grp, G.ball, mats.bronze, .06, y, 0); stud.scale.set(.03, .045, .045); }
@@ -1078,7 +1078,7 @@ function buildSegment() {
     // a little spilled gold in every room
     makeHeap(rnd(.28, .4), g, s * (HALF_W - rnd(.7, 1.2)), -ROOM + rnd(1.8, 2.6));
   }
-  const doorLight = new THREE.PointLight(0xffb870, 30, 11, 2); doorLight.position.set(0, 1.7, -ROOM + 2.1); g.add(doorLight);
+  const doorLight = new THREE.PointLight(0xffb870, 22, 11, 2); doorLight.position.set(0, 1.7, -ROOM + 2.1); g.add(doorLight);
   for (const s of [-1, 1]) { const b = makeBrazier(s < 0 ? doorLight : null); b.position.set(s * 1.75, 0, -ROOM + 1.95); g.add(b); }
   box(g, mats.lintel, HALF_W * 2, HEIGHT - 4.7, 1.2, 0, 4.7 + (HEIGHT - 4.7) / 2, -ROOM + .6);       // lintel
   box(g, mats.gold, HALF_W * 2 - 3, .2, 1.3, 0, 4.6, -ROOM + .6);
@@ -1210,7 +1210,7 @@ const API = {
     for (const c of coins) scene.remove(c); coins.length = 0;
     for (const c of clouds) { c.t = c.life; c.s.material.opacity = 0; }
     if (torchObj && torchHome) { torchHome.parent.add(torchObj); torchObj.position.copy(torchHome.p); torchObj.quaternion.copy(torchHome.q); torchObj.scale.copy(torchHome.s); torchObj.userData.rec.base = torchHome.base; torchObj.userData.fire.scale.setScalar(1); }
-    torchFall = null; fled = 0; if (heroRoot) heroRoot.position.y = 0; if (loot) loot.visible = false; if (renderer) renderer.toneMappingExposure = .82;
+    torchFall = null; fled = 0; if (heroRoot) heroRoot.position.y = 0; if (loot) loot.visible = false; if (renderer) renderer.toneMappingExposure = 1.0;
     Object.assign(camT, CAM_HOME); Object.assign(cam, CAM_HOME);
     room = 0; heroZ = -STAND; camZ = heroZ; facing = facingT = Math.PI; placeSegments(); play('Idle', { fade: .01 });
   },
@@ -1301,13 +1301,13 @@ function step(dt, real = dt) {
 
   // key light with the only real shadow: it follows him
   key.position.set(1.6, HEIGHT - .5, heroZ + 3.2); keyTarget.position.set(0, .6, heroZ - .6);
-  key.intensity = collapsed ? 40 : 15;
+  key.intensity = collapsed ? 34 : 10;
   winLight.position.set(0, 2.4, heroZ + 1.6);
   winLight.intensity += ((cheering ? 30 + 10 * Math.sin(now * .012) : 0) - winLight.intensity) * Math.min(1, dt * 5);
   farGlow.position.set(0, 2.6, camZ - 43); farGlow.material.opacity = collapsed ? Math.max(0, .32 - eventT) : .32 - heat * .14;
 
   // mood: cool and still at the entrance, hot and dusty the deeper he goes; choking dust when it falls
-  C1.setHex(0x120c09).lerp(C2.setHex(0x1d0c05), heat);
+  C1.setHex(0x163444).lerp(C2.setHex(0x4a1a0c), heat);          // teal depth haze, turning fiery as the danger grows
   if (collapsed) C1.lerp(C2.setHex(0x4a3a27), Math.min(1, eventT * 1.4));
   scene.fog.color.copy(C1); scene.background.copy(C1);
   const fogNear = collapsed ? Math.max(6, 12 - eventT * 6) : 12, fogFar = collapsed ? Math.max(30, 46 - eventT * 16) : 46 - heat * 6;
@@ -1384,16 +1384,17 @@ async function init() {
   await loadHieroglyphs();
   renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
   renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
-  renderer.outputColorSpace = THREE.SRGBColorSpace; renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = .82;
+  renderer.outputColorSpace = THREE.SRGBColorSpace; renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.0;
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-  scene = new THREE.Scene(); scene.background = new THREE.Color(0x120c09); scene.fog = new THREE.Fog(0x120c09, 12, 46);
+  scene = new THREE.Scene(); scene.background = new THREE.Color(0x163444); scene.fog = new THREE.Fog(0x163444, 14, 52);
   camera = new THREE.PerspectiveCamera(50, 16 / 9, .1, 90); clock = new THREE.Clock();
   try {
     composer = new EffectComposer(renderer); composer.addPass(new RenderPass(scene, camera));
-    bloom = new UnrealBloomPass(new THREE.Vector2(512, 512), .5, .42, 1.6); composer.addPass(bloom);
+    bloom = new UnrealBloomPass(new THREE.Vector2(512, 512), .45, .45, 1.7); composer.addPass(bloom);
     grade = new ShaderPass(GradeShader); composer.addPass(grade); composer.addPass(new OutputPass());
   } catch (e) { console.warn('post-processing unavailable', e); composer = null; }
-  scene.add(new THREE.HemisphereLight(0x5a4640, 0x160c06, .15));             // a low umber fill: what the torches do not reach stays in warm shadow
+  scene.add(new THREE.HemisphereLight(0x5fb4d8, 0x7a4220, .8));             // cool teal sky fill, warm bounce off the floor
+  rim = new THREE.DirectionalLight(0xa8dcff, 1.6); rim.position.set(-2, 5, -8); scene.add(rim, rim.target);   // cool rim light from ahead: outlines him and the props
 
   // key light: warm, from above and behind the camera, and the one light that casts shadows
   key = new THREE.SpotLight(0xffd6a0, 42, 22, .5, .8, 1.4); key.castShadow = true;
@@ -1419,7 +1420,7 @@ async function init() {
   const flag = flagstoneTextures(); flag.map.repeat.set(1.5, 3); flag.bump.repeat.set(1.5, 3);
   const std = (o) => new THREE.MeshStandardMaterial({ roughness: .92, metalness: 0, ...o });
   mats = {
-    wall: std({ map: wallTex, bumpMap: wallTex, bumpScale: 2.2 }), floor: std({ map: flag.map, bumpMap: flag.bump, bumpScale: 2.4, roughness: .5, color: 0xb0a28c }),
+    wall: std({ map: wallTex, bumpMap: wallTex, bumpScale: 2.2 }), floor: std({ map: flag.map, bumpMap: flag.bump, bumpScale: 2.0, roughness: .5, color: 0xd6c2a0 }),
     runner: std({ map: runTex, bumpMap: runTex, bumpScale: 1.5, color: 0xffe2b0, roughness: .7 }),
     ceil: (() => { const mr = goldLeaf(starTex.image, .85); mr.repeat.copy(starTex.repeat); return std({ map: starTex, roughnessMap: mr, metalnessMap: mr, roughness: 1, metalness: 1, emissive: 0xffffff, emissiveMap: starTex, emissiveIntensity: .1 }); })(), beam: std({ map: pilTex, color: 0x8a7a66 }),
     pillar: std({ map: pilTex, bumpMap: pilTex, bumpScale: 2, color: 0xe2d2b0 }), stone: std({ color: 0x9c8a68, roughness: .85 }),
