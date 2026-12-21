@@ -841,7 +841,7 @@ function prepareStatue(body, clip) {
 }
 function makeStatue() {
   const g = new THREE.Group(), K = 2.25, BASE = .5;
-  box(g, mats.throne, 1.55, BASE, 2.15, 0, BASE / 2, .32, true);                                  // plinth
+  box(g, mats.throne, 1.55, BASE - .07, 2.15, 0, (BASE - .07) / 2, .32, true);                     // plinth, under its gold cap
   box(g, mats.gold, 1.59, .07, 2.19, 0, BASE - .035, .32);
   if (!STATUE.parts.length) return g;
   const fig = new THREE.Group(); fig.scale.setScalar(K); fig.position.y = BASE; g.add(fig);
@@ -885,13 +885,16 @@ function makeStatue() {
 const ANUBIS = { src: null, H: 3.3, TURN: 0 };      // TURN: extra yaw if the model does not face +z
 function makeAnubis() {
   const g = new THREE.Group(), BASE = .55, src = ANUBIS.src;
-  box(g, mats.throne, 1.45, BASE, 1.45, 0, BASE / 2, 0, true);                                          // plinth
-  box(g, mats.gold, 1.49, .06, 1.49, 0, BASE - .03, 0); box(g, mats.gold, 1.49, .04, 1.49, 0, .02, 0);
-  box(g, mats.plinthText, 1.452, BASE - .14, 1.452, 0, BASE / 2, 0);                                     // inscribed band all round
+  // No two faces may share a plane, or they flicker as the camera moves: the gold cap is the top of the plinth
+  // (the stone stops under it), the inscribed band stands clear of the stone, and he stands a hair above the gold.
+  const CAP = .06;
+  box(g, mats.throne, 1.45, BASE - CAP, 1.45, 0, (BASE - CAP) / 2, 0, true);                            // plinth
+  box(g, mats.gold, 1.49, CAP, 1.49, 0, BASE - CAP / 2, 0); box(g, mats.gold, 1.49, .04, 1.49, 0, .025, 0);
+  box(g, mats.plinthText, 1.47, BASE - .16, 1.47, 0, (BASE - CAP) / 2, 0);                               // inscribed band all round
   const fig = src.clone(true); fig.rotation.y = ANUBIS.TURN; g.add(fig);
   const bb = new THREE.Box3().setFromObject(fig), size = bb.getSize(new THREE.Vector3()), k = ANUBIS.H / size.y;
   fig.scale.setScalar(k); bb.setFromObject(fig); const c = bb.getCenter(new THREE.Vector3());
-  fig.position.set(-c.x, BASE - bb.min.y, -c.z);
+  fig.position.set(-c.x, BASE + .004 - bb.min.y, -c.z);
   return g;
 }
 function plinthTexture() {                             // a band of text cut into the plinth, its signs picked out in blue
