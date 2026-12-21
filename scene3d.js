@@ -562,15 +562,15 @@ function wallReliefNormal() {
 // Top faces sit at y = 0, so everything still stands on the floor.
 const SLAB_TONES = [[1, .86, .66], [1, .8, .58], [.96, .7, .48], [.88, .6, .42], [1, .9, .74], [.76, .5, .36], [.92, .74, .56], [.68, .46, .34]];
 function slabFloorGeo() {
-  const geos = [], GAP = .035, BEV = .11, T = .1;
+  const geos = [], GAP = .012, BEV = .11, T = .1;
   const block = (x0, s0, w, l) => {
     // no two blocks the same: each corner pulled in by its own amount, corners worn round to their own radius,
     // so the joints run uneven the way hand-laid stone does
     const i = GAP / 2 + BEV, c = [[x0 + i, s0 + i], [x0 + w - i, s0 + i], [x0 + w - i, s0 + l - i], [x0 + i, s0 + l - i]].map(([x, y], k) =>
-      [x + (k === 0 || k === 3 ? 1 : -1) * rnd(0, .07), y + (k < 2 ? 1 : -1) * rnd(0, .07)]);
+      [x + (k === 0 || k === 3 ? 1 : -1) * rnd(0, .035), y + (k < 2 ? 1 : -1) * rnd(0, .035)]);
     const sh = new THREE.Shape(), mid = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
     for (let k = 0; k < 4; k++) {
-      const p = c[k], prev = c[(k + 3) % 4], next = c[(k + 1) % 4], r = rnd(.08, .2);
+      const p = c[k], prev = c[(k + 3) % 4], next = c[(k + 1) % 4], r = rnd(.06, .16);
       const t0 = Math.min(.45, r / Math.hypot(p[0] - prev[0], p[1] - prev[1])), t1 = Math.min(.45, r / Math.hypot(next[0] - p[0], next[1] - p[1]));
       const a = mid(p, prev, t0), b = mid(p, next, t1);
       if (k === 0) sh.moveTo(a[0], a[1]); else sh.lineTo(a[0], a[1]);
