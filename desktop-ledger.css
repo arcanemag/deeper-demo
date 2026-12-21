@@ -43,12 +43,9 @@
   .frame:not(.playing) #bets:has(#bet1:not(.off)) .bv .v {font-size:19px}
   .frame:not(.playing) #bets .bdel {top:9px;right:-34px;border:0;font-size:0;
     background:url(art/ui/designer/close-button.svg) center/contain no-repeat}
-  .frame:not(.playing) #bets:not(:has(#bet1:not(.off))) .bq {
-    position:absolute;bottom:calc(100% + 14px);left:0;width:100%;
-    display:grid;grid-template-columns:1fr 1fr 96px 1fr 1fr;gap:4px
-  }
+  /* Quick amounts sit in their own row under the stake, as on phones; BET 2 stays alone above the stake. */
+  .frame:not(.playing) #bets:not(:has(#bet1:not(.off))) .bq {display:grid;grid-template-columns:repeat(4,1fr);gap:4px}
   .frame:not(.playing) #bets:not(:has(#bet1:not(.off))) .bq button {padding:0;min-width:0}
-  .frame:not(.playing) #bets:not(:has(#bet1:not(.off))) .bq button:nth-child(3) {grid-column:4}
   .frame:not(.playing) #bets .betbox {position:relative}
   .frame.playing #bets .brow {display:none}
   .frame.playing .hz {bottom:260px;translate:none}
