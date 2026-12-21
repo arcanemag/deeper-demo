@@ -501,26 +501,49 @@ function wallReliefNormal() {
   }
   return normalFromHeight(h, W, H, 20);
 }
-// The floor: real slabs of stone, each a chamfered block of its own size, a hair higher or lower than its
-// neighbours, with dark joints between them. Top faces sit at y = 0, so everything still stands on the floor.
+// The floor: stylised stone blocks, the way a painter draws them: soft pillowy edges, irregular sizes with
+// the odd small block tucked in, each its own warm shade from cream to terracotta, laid in warm brown joints.
+// Top faces sit at y = 0, so everything still stands on the floor.
+const SLAB_TONES = [[1, .86, .66], [1, .8, .58], [.96, .7, .48], [.88, .6, .42], [1, .9, .74], [.76, .5, .36], [.92, .74, .56], [.68, .46, .34]];
 function slabFloorGeo() {
-  const geos = [], GAP = .045, BEV = .028, T = .14;
+  const geos = [], GAP = .035, BEV = .11, T = .1;
+  const block = (x0, s0, w, l) => {
+    const i = GAP / 2 + BEV, sh = new THREE.Shape();
+    sh.moveTo(x0 + i, s0 + i); sh.lineTo(x0 + w - i, s0 + i); sh.lineTo(x0 + w - i, s0 + l - i); sh.lineTo(x0 + i, s0 + l - i); sh.closePath();
+    const geo = new THREE.ExtrudeGeometry(sh, { depth: T, bevelEnabled: true, bevelThickness: .075, bevelSize: BEV, bevelSegments: 5, curveSegments: 1 });
+    geo.rotateX(-Math.PI / 2); geo.translate(0, -(T + .075) + rnd(-.012, .006), 0);
+    const [r, g, b] = SLAB_TONES[(Math.random() * SLAB_TONES.length) | 0], k = rnd(.94, 1.04), col = new Float32Array(geo.attributes.position.count * 3);
+    for (let q = 0; q < col.length; q += 3) { col[q] = r * k; col[q + 1] = g * k; col[q + 2] = b * k; }
+    geo.setAttribute('color', new THREE.BufferAttribute(col, 3)); geos.push(geo);
+  };
   for (let s0 = 0; s0 < ROOM - .01;) {
-    let rowL = rnd(.85, 1.45); if (ROOM - (s0 + rowL) < .6) rowL = ROOM - s0;
+    let rowL = rnd(.7, 1.1); if (ROOM - (s0 + rowL) < .5) rowL = ROOM - s0;
     for (let x0 = -HALF_W; x0 < HALF_W - .01;) {
-      let w = rnd(.8, 1.6); if (HALF_W - (x0 + w) < .5) w = HALF_W - x0;
-      const i = GAP / 2 + BEV, sh = new THREE.Shape();
-      sh.moveTo(x0 + i, s0 + i); sh.lineTo(x0 + w - i, s0 + i); sh.lineTo(x0 + w - i, s0 + rowL - i); sh.lineTo(x0 + i, s0 + rowL - i); sh.closePath();
-      const geo = new THREE.ExtrudeGeometry(sh, { depth: T, bevelEnabled: true, bevelThickness: BEV, bevelSize: BEV, bevelSegments: 2, curveSegments: 1 });
-      geo.rotateX(-Math.PI / 2); geo.translate(0, -(T + BEV) + rnd(-.014, .004), 0);
-      const tone = rnd(.82, 1.08), warm = rnd(-.04, .04), col = new Float32Array(geo.attributes.position.count * 3);
-      for (let k = 0; k < col.length; k += 3) { col[k] = tone + warm; col[k + 1] = tone; col[k + 2] = tone - warm; }
-      geo.setAttribute('color', new THREE.BufferAttribute(col, 3)); geos.push(geo);
+      let w = rnd(.75, 1.4); if (HALF_W - (x0 + w) < .45) w = HALF_W - x0;
+      if (Math.random() < .14 && w > .8) { const a = rnd(.4, .6); block(x0, s0, w, rowL * a); block(x0, s0 + rowL * a, w, rowL * (1 - a)); }   // two small blocks
+      else block(x0, s0, w, rowL);
       x0 += w;
     }
     s0 += rowL;
   }
   return mergeGeometries(geos);
+}
+// the blocks' painted surface: soft light and dark blotches and a few cartoon cracks (dark line, light lip),
+// over a gently undulating height so the light rolls across each block
+function paintedStone() {
+  const S = 512, c = document.createElement('canvas'); c.width = c.height = S; const g = c.getContext('2d');
+  const n = tileNoise(S, [[3, 1], [6, .5], [12, .2]]), h = new Float32Array(S * S);
+  const img = g.createImageData(S, S); for (let i = 0; i < S * S; i++) { const v = n[i]; h[i] = v; const k = .86 + .22 * v; img.data[i * 4] = 236 * k; img.data[i * 4 + 1] = 222 * k; img.data[i * 4 + 2] = 204 * k; img.data[i * 4 + 3] = 255; }
+  g.putImageData(img, 0, 0);
+  for (let i = 0; i < 26; i++) { const x = rnd(0, S), y = rnd(0, S), r = rnd(14, 46), lt = Math.random() < .5; g.fillStyle = lt ? 'rgba(255,240,215,.16)' : 'rgba(150,90,50,.13)'; g.beginPath(); g.ellipse(x, y, r, r * rnd(.5, .9), rnd(0, 3), 0, 7); g.fill(); }
+  const cracks = [];
+  for (let i = 0; i < 9; i++) { let x = rnd(0, S), y = rnd(0, S); const pts = [[x, y]], a0 = rnd(0, 6.28); for (let k = 0; k < rnd(3, 6); k++) { x += Math.cos(a0 + rnd(-.7, .7)) * rnd(10, 22); y += Math.sin(a0 + rnd(-.7, .7)) * rnd(10, 22); pts.push([x, y]); } cracks.push(pts); }
+  for (const [col, w, dx] of [['rgba(255,236,205,.55)', 2.4, 1.6], ['rgba(120,64,32,.7)', 2.2, 0]]) for (const pts of cracks) { g.strokeStyle = col; g.lineWidth = w; g.lineCap = 'round'; g.lineJoin = 'round'; g.beginPath(); pts.forEach(([x, y], k) => k ? g.lineTo(x + dx, y + dx) : g.moveTo(x + dx, y + dx)); g.stroke(); }
+  // cut the cracks into the height too
+  const hc = document.createElement('canvas'); hc.width = hc.height = S; const hg = hc.getContext('2d'); hg.strokeStyle = '#fff'; hg.lineWidth = 3; hg.lineCap = 'round';
+  for (const pts of cracks) { hg.beginPath(); pts.forEach(([x, y], k) => k ? hg.lineTo(x, y) : hg.moveTo(x, y)); hg.stroke(); }
+  const hd = hg.getImageData(0, 0, S, S).data; for (let i = 0; i < S * S; i++) h[i] -= hd[i * 4 + 3] / 255 * .12;
+  const map = finish(c, 8), nrm = normalFromHeight(h, S, S, 9); return { map, nrm };
 }
 
 // ---------- precious materials ----------
@@ -1534,11 +1557,9 @@ async function init() {
     gold: new THREE.MeshStandardMaterial({ color: 0xf5c25a, metalness: 1, roughness: .3 }),
     coin: new THREE.MeshStandardMaterial({ color: 0xf8cf62, metalness: 1, roughness: .36 }), coinPile: new THREE.MeshStandardMaterial({ color: 0xffffff, metalness: 1, roughness: .4 }),     // each coin brings its own shade
   };
-  { const S = 512, h = stoneHeight(S, S, 1.4), c = document.createElement('canvas'); c.width = c.height = S; const cg = c.getContext('2d'), img = cg.createImageData(S, S);
-    for (let i = 0; i < S * S; i++) { const v = h[i], k = .62 + .5 * v; img.data[i * 4] = 196 * k; img.data[i * 4 + 1] = 160 * k; img.data[i * 4 + 2] = 116 * k; img.data[i * 4 + 3] = 255; }   // darker in the hollows
-    cg.putImageData(img, 0, 0); const map = finish(c, 8), nrm = normalFromHeight(h, S, S, 26); map.repeat.set(.55, .55); nrm.repeat.set(.55, .55);
-    mats.slab = std({ map, normalMap: nrm, normalScale: new THREE.Vector2(1.3, 1.3), roughness: .92, vertexColors: true, color: 0x9c8466 });
-    mats.grout = std({ color: 0x1e140c, roughness: 1 }); }
+  { const { map, nrm } = paintedStone(); map.repeat.set(.6, .6); nrm.repeat.set(.6, .6);
+    mats.slab = std({ map, normalMap: nrm, normalScale: new THREE.Vector2(1, 1), roughness: .9, vertexColors: true, color: 0xe2b48a });
+    mats.grout = std({ color: 0x4a2814, roughness: 1 }); }
   tex.wallRelief = wallReliefNormal();
   mats.walls = [0, 1, 2, 3].map(() => { const map = muralTexture(), mr = goldLeaf(map.image, .92); return std({ map, roughnessMap: mr, metalnessMap: mr, roughness: 1, metalness: 1, normalMap: tex.wallRelief, normalScale: new THREE.Vector2(1.1, 1.1), bumpScale: 1.6, color: 0x8f8068 }); });
   { // the architecture in polished black granite inlaid with gold leaf, like the guardians
