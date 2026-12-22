@@ -934,7 +934,8 @@ function makeSarcophagus() {
   if (SARC.src) {
     const g = new THREE.Group();
     // stood on end, open side out, its head leaning back against the wall. Built facing +z, the wall behind at z < 0
-    const c = SARC.src.clone(true); c.rotation.x = Math.PI / 2 - SARC.LEAN; g.add(c);
+    // turned end for end first (head up), then stood up: Euler XYZ applies the y turn before the x stand-up
+    const c = SARC.src.clone(true); c.rotation.set(Math.PI / 2 - SARC.LEAN, Math.PI, 0); g.add(c);
     const b = new THREE.Box3().setFromObject(c); c.position.set(-(b.min.x + b.max.x) / 2, .06 - b.min.y, -.28 - b.min.z);
     const foot = box(g, mats.pillar, .9, .06, .9, 0, .03, (-.28 + (-.28 + b.max.z - b.min.z)) / 2 + .1, true);
     return g;
