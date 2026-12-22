@@ -1348,17 +1348,43 @@ function makeSconce(intensity = 12) {
 function noShadow(o) { o.traverse(m => { if (m.isMesh) m.castShadow = m.receiveShadow = false; }); }   // nor take his shadow: at that grazing angle it only crawls
 function makePedestal() {
   const g = new THREE.Group(), H = 1.05;
-  box(g, mats.pillar, .78, .12, .78, 0, .06, 0, true);
-  box(g, mats.column, .6, H, .6, 0, .12 + H / 2, 0, true);
-  for (const y of [.14, .12 + H - .04]) box(g, mats.gold, .64, .05, .64, 0, y, 0);
-  box(g, mats.pillar, .74, .1, .74, 0, .12 + H + .05, 0, true);
-  const top = .12 + H + .1;
+  put(g, bevelSlab(.8, .14, .8), mats.pedCap, 0, 0, 0, true);                         // base slab
+  box(g, mats.pedStone, .6, H, .6, 0, .14 + H / 2, 0, true);                          // the shaft, carved on all four faces
+  put(g, bevelSlab(.76, .13, .76), mats.pedCap, 0, .14 + H, 0, true);                 // capping slab
+  const top = .14 + H + .13;
   if (BRAZ.snake) { const b = BRAZ.snake.g.clone(true); b.scale.setScalar(.8); b.position.y = top; g.add(b);
     const coals = put(g, G.ball, mats.coal, 0, top + BRAZ.snake.top * .8 - .1, 0); coals.scale.set(.2, .04, .2);
     const fire = new THREE.Group(); fire.position.y = top + BRAZ.snake.top * .8 - .08; g.add(fire); addFlame(fire, 0, .32, null, 0); }
   else { const bowl = put(g, G.firebowl, mats.bronze, 0, top, 0, true); bowl.scale.setScalar(.6); addFlame(g, top + .18, .32, null, 0); }
   const glow = sprite(tex.halo, { opacity: .22 }); glow.position.y = top + .3; glow.scale.setScalar(1.1); g.add(glow);
   return g;
+}
+// a square stone slab w x h x d (base at y = 0) with chamfered, worn edges, cached by size
+function bevelSlab(w, h, d) {
+  const key = 'slab' + w + h + d; if (G[key]) return G[key];
+  const c = .035, sh = new THREE.Shape(); sh.moveTo(-w / 2 + c, -d / 2 + c); sh.lineTo(w / 2 - c, -d / 2 + c); sh.lineTo(w / 2 - c, d / 2 - c); sh.lineTo(-w / 2 + c, d / 2 - c); sh.closePath();
+  const geo = new THREE.ExtrudeGeometry(sh, { depth: h - 2 * c, bevelEnabled: true, bevelThickness: c, bevelSize: c, bevelSegments: 2, curveSegments: 1 });
+  geo.rotateX(-Math.PI / 2); geo.translate(0, c, 0);
+  const p = geo.attributes.position, uv = geo.attributes.uv;                           // planar UVs in metres so the stone grain tiles evenly
+  for (let i = 0; i < p.count; i++) uv.setXY(i, (p.getX(i) + p.getZ(i)) * 1.2, p.getY(i) * 1.2 + p.getZ(i) * .6);
+  return (G[key] = geo);
+}
+// weathered sandstone for the pedestals: grain, pits and chips in colour and relief, corners worn darker, and
+// (for the shaft) a sunk panel of signs in a frame on each face
+function pedestalStone(carve) {
+  const S = 512, h = stoneHeight(S, S, 2.2), c = document.createElement('canvas'); c.width = c.height = S; const g = c.getContext('2d'), img = g.createImageData(S, S);
+  const m = document.createElement('canvas'); m.width = m.height = S; const mg = m.getContext('2d');
+  if (carve) { mg.strokeStyle = mg.fillStyle = '#fff'; mg.lineWidth = 9; mg.strokeRect(96, 70, S - 192, S - 140);
+    for (let k = 0; k < 4; k++) sign(mg, SIGNS[(Math.random() * SIGNS.length) | 0], S / 2, 125 + k * 88, 70, '#fff'); }
+  mg.filter = 'blur(2px)'; mg.drawImage(m, 0, 0); const md = mg.getImageData(0, 0, S, S).data;
+  for (let i = 0; i < S * S; i++) {
+    const x = i % S, y = (i / S) | 0, cut = md[i * 4] / 255, e = Math.min(x, y, S - 1 - x, S - 1 - y) / S, wear = Math.max(0, 1 - e / .06);
+    h[i] -= cut * .5 + wear * .25;
+    const k = (.66 + .5 * h[i]) * (1 - wear * .25) * (1 - cut * .22);
+    img.data[i * 4] = Math.min(255, 196 * k); img.data[i * 4 + 1] = Math.min(255, 156 * k); img.data[i * 4 + 2] = Math.min(255, 110 * k); img.data[i * 4 + 3] = 255;
+  }
+  g.putImageData(img, 0, 0);
+  return { map: finish(c, 8), nrm: normalFromHeight(h, S, S, 18) };
 }
 function buildKit(i, g) {
   const k = new THREE.Group(); g.add(k);
@@ -1885,6 +1911,9 @@ async function init() {
     gems: [0xb3361c, 0x2fb3a5, 0x23439c].map(c => new THREE.MeshStandardMaterial({ color: c, emissive: c, emissiveIntensity: .35, roughness: .15, metalness: .2, flatShading: true })) });
   mats.rubble = std({ map: carved, bumpMap: carved, bumpScale: 1.2, roughness: .95, color: 0xa48a66 });
   mats.rock = mats.rubble;
+  { const shaft = pedestalStone(true), cap = pedestalStone(false); cap.map.wrapS = cap.map.wrapT = cap.nrm.wrapS = cap.nrm.wrapT = THREE.RepeatWrapping;
+    mats.pedStone = std({ map: shaft.map, normalMap: shaft.nrm, normalScale: new THREE.Vector2(1.6, 1.6), roughness: .9, color: 0xd8c4a8 });
+    mats.pedCap = std({ map: cap.map, normalMap: cap.nrm, normalScale: new THREE.Vector2(1.6, 1.6), roughness: .9, color: 0xb8a488 }); }
   mats.pillarGold = new THREE.MeshStandardMaterial({ color: 0xe8b450, metalness: 1, roughness: .48 });   // satin gold: thin polished rings sparkle in motion
   mats.platform = std({ map: carved, bumpMap: carved, bumpScale: .5, roughness: .7, color: 0xa88c68 });
   { const gl = (o) => new THREE.MeshPhysicalMaterial({ roughness: .3, metalness: 0, clearcoat: 1, clearcoatRoughness: .1, ...o });   // glossy lacquer
