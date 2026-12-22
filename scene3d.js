@@ -1202,15 +1202,15 @@ function makeStatue() {
 // "Anubis-like humanoid statue" by haidermughal12 (Sketchfab, CC BY 4.0 — see art/3d/anubis/CREDITS.txt).
 // If art/3d/anubis/anubis.glb is present, the entrance room is guarded by two of him on carved plinths;
 // otherwise the seated kings above stand in.
-const ANUBIS = { src: null, H: 3.3, TURN: 0 };      // TURN: extra yaw if the model does not face +z
+const ANUBIS = { src: null, H: 3.3, TURN: 0, PLINTH: 1.3 };      // TURN: extra yaw if the model does not face +z
 function makeAnubis() {
   const g = new THREE.Group(), BASE = .55, src = ANUBIS.src;
   // No two faces may share a plane, or they flicker as the camera moves: the gold cap is the top of the plinth
   // (the stone stops under it), the inscribed band stands clear of the stone, and he stands a hair above the gold.
-  const CAP = .06;
-  box(g, mats.throne, 1.45, BASE - CAP, 1.45, 0, (BASE - CAP) / 2, 0, true);                            // plinth
-  box(g, mats.gold, 1.49, CAP, 1.49, 0, BASE - CAP / 2, 0); box(g, mats.gold, 1.49, .04, 1.49, 0, .025, 0);
-  box(g, mats.plinthText, 1.47, BASE - .16, 1.47, 0, (BASE - CAP) / 2, 0);                               // inscribed band all round
+  const CAP = .06, P = ANUBIS.PLINTH;
+  box(g, mats.throne, P, BASE - CAP, P, 0, (BASE - CAP) / 2, 0, true);                                  // plinth
+  box(g, mats.gold, P + .04, CAP, P + .04, 0, BASE - CAP / 2, 0); box(g, mats.gold, P + .04, .04, P + .04, 0, .025, 0);
+  box(g, mats.plinthText, P + .02, BASE - .16, P + .02, 0, (BASE - CAP) / 2, 0);                         // inscribed band all round
   const fig = src.clone(true); fig.rotation.y = ANUBIS.TURN; g.add(fig);
   const bb = new THREE.Box3().setFromObject(fig), size = bb.getSize(new THREE.Vector3()), k = ANUBIS.H / size.y;
   fig.scale.setScalar(k); bb.setFromObject(fig); const c = bb.getCenter(new THREE.Vector3());
@@ -1279,8 +1279,10 @@ function buildKit(i, g) {
   const X = HALF_W;
   if (i === 0) {            // guardians: two seated statues watching the path
     for (const s of [-1, 1]) {
-      const st = ANUBIS.src ? makeAnubis() : makeStatue(); st.position.set(s * (X - 1.0), 0, -9.7); k.add(st);   // facing straight down the corridor, square to the walls
-      if (ANUBIS.src) { const glow = sprite(tex.goldGlow, { opacity: .18 }); glow.position.set(s * (X - 1.0), .7, -9.7 + .8); glow.scale.set(2.4, 1, 1); k.add(glow); }
+      // facing straight down the corridor, the back of the plinth flush against the door pillar, clear of the skirting
+      const half = (ANUBIS.src ? ANUBIS.PLINTH : 1.59) / 2 + .02, sx = HALF_W - .3 - half;
+      const st = ANUBIS.src ? makeAnubis() : makeStatue(); st.position.set(s * sx, 0, -ROOM + 1.2 + half + (ANUBIS.src ? 0 : .5)); k.add(st);
+      if (ANUBIS.src) { const glow = sprite(tex.goldGlow, { opacity: .18 }); glow.position.set(st.position.x, .7, st.position.z + .8); glow.scale.set(2.4, 1, 1); k.add(glow); }
     }
     makeHeap(.5, k, -(X - 1.0), -3.0); const u0 = makeUrn(1.1); u0.position.set(X - .8, 0, -3.2); k.add(u0);
   } else if (i === 1) {     // treasure room
@@ -1344,7 +1346,7 @@ function buildSegment() {
     makeHeap(rnd(.28, .4), g, s * (HALF_W - rnd(.7, 1.2)), -ROOM + rnd(1.8, 2.6));
   }
   const doorLight = new THREE.PointLight(0xffb870, 22, 11, 2); doorLight.position.set(0, 1.7, -ROOM + 2.1); g.add(doorLight);
-  for (const s of [-1, 1]) { const b = makeBrazier(s < 0 ? doorLight : null); b.position.set(s * 1.75, 0, -ROOM + 1.95); g.add(b); }
+  for (const s of [-1, 1]) { const b = makeBrazier(s < 0 ? doorLight : null); b.position.set(s * 1.55, 0, -ROOM + 1.95); g.add(b); }
   box(g, mats.lintel, HALF_W * 2, HEIGHT - 4.7, 1.2, 0, 4.7 + (HEIGHT - 4.7) / 2, -ROOM + .6);       // lintel
   { const th = put(g, G.torusRod, mats.binding, 0, 4.75, -ROOM + 1.22, true); th.scale.y = 4.4; th.rotation.z = Math.PI / 2; }   // and across the top
   box(g, mats.gold, HALF_W * 2 - 3, .2, 1.3, 0, 4.6, -ROOM + .6);
@@ -1702,7 +1704,7 @@ async function init() {
     coin: new THREE.MeshStandardMaterial({ color: 0xf8cf62, metalness: 1, roughness: .36 }), coinPile: new THREE.MeshStandardMaterial({ color: 0xffffff, metalness: 1, roughness: .4 }),     // each coin brings its own shade
   };
   { const { map, nrm } = paintedStone(); map.repeat.set(.6, .6); nrm.repeat.set(.6, .6);
-    mats.slab = std({ map, normalMap: nrm, normalScale: new THREE.Vector2(.55, .55), roughness: .28, vertexColors: true, color: 0xe2b48a });   // polished, glossy stone
+    mats.slab = std({ map, normalMap: nrm, normalScale: new THREE.Vector2(.55, .55), roughness: .4, vertexColors: true, color: 0xe2b48a });   // polished stone, a little short of glossy
     mats.grout = std({ color: 0x8a5630, roughness: 1 }); }        // warm, light mortar: soft joints, not black lines
   mats.walls = [0, 1, 2, 3].map(() => { const { map, nrm } = carvedWall(); return std({ map, normalMap: nrm, normalScale: new THREE.Vector2(1.2, 1.2), roughness: .88 }); });
   { // the architecture in polished black granite inlaid with gold leaf, like the guardians
@@ -1771,7 +1773,7 @@ async function init() {
 
   { const envTex = tex.env = torchlitEnvironment();
     for (const [m, k] of [[mats.gold, .8], [mats.goldSmooth, .9], [mats.coin, 1.2], [mats.coinPile, 1.1], [mats.heap, 1], [mats.heapCore, .5], [mats.brass, .9], [mats.bronze, .8],
-      [mats.column, .3], [mats.lintel, .3], [mats.columnRound, .06], [mats.papyrus, .3], [mats.marble, .7], [mats.chest, .6], [mats.capital, .35], [mats.binding, .35], [mats.pillar, .3], [mats.cornice, .35], [mats.ceil, .35], [mats.slab, .6], ...mats.walls.map(w => [w, .3])]) { m.envMap = envTex; m.envMapIntensity = k; m.needsUpdate = true; } }
+      [mats.column, .3], [mats.lintel, .3], [mats.columnRound, .06], [mats.papyrus, .3], [mats.marble, .7], [mats.chest, .6], [mats.capital, .35], [mats.binding, .35], [mats.pillar, .3], [mats.cornice, .35], [mats.ceil, .35], [mats.slab, .42], ...mats.walls.map(w => [w, .3])]) { m.envMap = envTex; m.envMapIntensity = k; m.needsUpdate = true; } }
   const loader = new GLTFLoader();
   // download progress for the loading screen: each file counts by its share of the total size (MB)
   const SHARE = { 'Moves.glb': .85, 'StatueBody.web.glb': .6, 'Explorer.web.glb': 1.65, 'anubis.glb': 4.5, 'vases.glb': .7, 'chest.glb': 1.1 }, got = {};
