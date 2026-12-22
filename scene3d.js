@@ -1535,7 +1535,7 @@ function buildSegment() {
     // the jambs stop under the lintel: running them to the ceiling put their faces in exactly the same plane as the
     // lintel's, and the two flickered through each other in the top corners whenever the camera moved a hair
     const jw = HALF_W - DOOR, jx = s * (DOOR + HALF_W) / 2;
-    box(g, mats.column, jw, 4.7, 1.2, jx, 4.7 / 2, -ROOM + .6, true);
+    box(g, mats.jamb, jw, 4.7, 1.2, jx, 4.7 / 2, -ROOM + .6, true);
     box(g, mats.pillar, jw + .3, .4, 1.5, jx, 4.5, -ROOM + .6);
     box(g, mats.pillar, jw + .3, .5, 1.5, jx, .25, -ROOM + .6);
     const tv = put(g, G.torusRod, mats.binding, s * DOOR, 2.4, -ROOM + 1.2, true); tv.scale.y = 3.8;     // the round torus moulding up the jamb
@@ -2026,7 +2026,11 @@ async function init() {
     const grain = normalFromHeight(stoneHeight(256, 256, .5), 256, 256, 14); grain.repeat.set(2, 3);
     const lux = (c, rough, rx = 1, ry = 1) => { const map = finish(c), mr = goldLeaf(c, rough); map.repeat.set(rx, ry); mr.repeat.set(rx, ry);
       return new THREE.MeshStandardMaterial({ map, roughnessMap: mr, metalnessMap: mr, roughness: 1, metalness: 1, normalMap: grain, normalScale: new THREE.Vector2(.9, .9) }); };
-    mats.column = lux(col, .72); mats.lintel = lux(lin, .72);              // honed, not polished
+    mats.column = lux(col, .72); mats.lintel = lux(lin, .72);
+    // the doorway jambs are far wider than a pilaster and the lintel spans the whole hall: repeat their panels at the
+    // texture's own proportions instead of stretching them (column panel 1:4, lintel 4:1)
+    const jw = HALF_W - DOOR, cols = Math.max(1, Math.round(jw / (4.7 / 4))), spans = Math.max(1, Math.round((HALF_W * 2) / ((HEIGHT - 4.7) * 4)));
+    mats.jamb = lux(col, .72, cols, 1); mats.lintel = lux(lin, .72, spans, 1);              // honed, not polished
     mats.papyrus = lux(col, .72, 2, 1); mats.marble = lux(marbleCanvas(), .5, 2, 1); mats.marble.normalMap = null;   // polished: a fine bump under a gloss only sparkles as the camera moves       // polished black marble, veined with gold                        // the glyph column twice round the shaft: one faces the corridor
     mats.capital = lux(capitalCanvas(), .68); mats.capital.normalMap = null; mats.binding = lux(bindingCanvas(), .68, 1, 6);
     const gr = document.createElement('canvas'); gr.width = gr.height = 256; granite(gr.getContext('2d'), 256, 256);
@@ -2111,7 +2115,7 @@ async function init() {
 
   { const envTex = tex.env = torchlitEnvironment();
     for (const [m, k] of [[mats.gold, .8], [mats.goldSmooth, .9], [mats.pillarGold, .55], [mats.coin, 1.2], [mats.coinPile, 1.1], [mats.heap, 1], [mats.heapCore, .5], [mats.brass, .9], [mats.bronze, .8],
-      [mats.column, .3], [mats.lintel, .3], [mats.columnRound, .06], [mats.papyrus, .3], [mats.coffin, .8], [mats.nemes, .6], [mats.lapis, .6], [mats.turq, .6], [mats.carnelian, .6], [mats.lapisGold, .6], [mats.eyeWhite, .4], [mats.marble, .4], [mats.chest, .6], [mats.capital, .35], [mats.binding, .35], [mats.pillar, .3], [mats.cornice, .35], [mats.ceil, .35], [mats.slab, .42], ...mats.walls.map(w => [w, .5])]) { m.envMap = envTex; m.envMapIntensity = k; m.needsUpdate = true; } }
+      [mats.column, .3], [mats.jamb, .3], [mats.lintel, .3], [mats.columnRound, .06], [mats.papyrus, .3], [mats.coffin, .8], [mats.nemes, .6], [mats.lapis, .6], [mats.turq, .6], [mats.carnelian, .6], [mats.lapisGold, .6], [mats.eyeWhite, .4], [mats.marble, .4], [mats.chest, .6], [mats.capital, .35], [mats.binding, .35], [mats.pillar, .3], [mats.cornice, .35], [mats.ceil, .35], [mats.slab, .42], ...mats.walls.map(w => [w, .5])]) { m.envMap = envTex; m.envMapIntensity = k; m.needsUpdate = true; } }
   const loader = new GLTFLoader();
   // download progress for the loading screen: each file counts by its share of the total size (MB)
   const SHARE = { 'Moves.glb': .85, 'StatueBody.web.glb': .6, 'Explorer.web.glb': 1.65, 'anubis.glb': 4.5, 'vases.glb': .7, 'chest.glb': 1.1, 'sarcophagus.glb': 2.8, 'torch.glb': 1.9, 'brazier-snake.glb': 2.3, 'pillar.glb': 2.5, 'scorpion.glb': 3, 'snakes.glb': 4.4 }, got = {};
