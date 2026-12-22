@@ -2257,20 +2257,8 @@ async function init() {
 // across his body, and a coiled bullwhip hangs at his right hip. Everything is placed in his idle pose and then
 // handed to a bone (pelvis or chest), so it moves with him.
 function dressHero() {
-  const HIDE = /^Explorer_(Bedroll|Canteen|Rope)$/;          // his backpack stays; its bedroll, canteen and rope go
+  const HIDE = /^Explorer_(Pack|PackBrass|PackFlap|PackLeather|Bedroll|Canteen|Rope)$/;   // the old box pack: a new one is built below, fitted to his back
   hero.traverse(o => { if (o.isMesh && HIDE.test(o.name)) o.visible = false; });
-  // the pack rode up by his hat: drop it down his back, with the back straps stretching to follow it while the
-  // parts over his shoulders and down his chest stay put
-  const DROP = .14;
-  hero.traverse(o => { if (!o.isMesh || !/^Explorer_Pack/.test(o.name)) return; const a = o.geometry.attributes.position, strap = o.name === 'Explorer_PackLeather';
-    for (let i = 0; i < a.count; i++) { const y = a.getY(i), z = a.getZ(i);
-      const k = !strap || z < -.19 ? 1 : z < -.02 ? THREE.MathUtils.smoothstep(y, 1.56, 1.36) : 0;
-      a.setY(i, y - DROP * k); }
-    a.needsUpdate = true; o.geometry.computeBoundingSphere(); });
-  // the pack's shoulder straps were fitted to his shirt: lift them out over the jacket's thickness
-  hero.traverse(o => { if (!o.isMesh || o.name !== 'Explorer_PackLeather') return; const a = o.geometry.attributes.position;
-    for (let i = 0; i < a.count; i++) { const x = a.getX(i), y = a.getY(i), z = a.getZ(i), d = Math.hypot(x, z + .03) || 1;   // moved out from his spine as a whole, so they keep their thickness
-      a.setXYZ(i, x + x / d * .02, y + (y > 1.5 ? .006 : 0), z + (z + .03) / d * .02); } a.needsUpdate = true; });
   // the hat sat high and wide: shrink it round the base of its crown and seat it lower on his head (bind-pose units, metres)
   hero.traverse(o => { if (!o.isMesh || !/^Explorer_Hat/.test(o.name)) return; const a = o.geometry.attributes.position;
     for (let i = 0; i < a.count; i++) a.setXYZ(i, a.getX(i) * .84, 1.725 + (a.getY(i) - 1.76) * .84, -.03 + (a.getZ(i) + .03) * .84);
@@ -2362,18 +2350,75 @@ function dressHero() {
   // its strap: from the right shoulder, diagonally down across his back and his chest to the bag, laid on the
   // surface of his jacket (found by casting rays at him in this pose) so it never sinks into him
   const top = satchel.position.clone().addScaledVector(up, .12), sh = cr.clone().addScaledVector(up, .12).addScaledVector(side, .03);
-  const body = []; hero.traverse(o => { if (o.isSkinnedMesh && /_Jacket$/.test(o.name)) body.push(o); });
+  const body = []; hero.traverse(o => { if (o.isSkinnedMesh && o.visible && /Male_Peasant_(Body|Legs)|_Jacket$/.test(o.name)) body.push(o); });   // jacket, and the shirt and trousers below its hem
   const R = new THREE.Raycaster(), strap = new THREE.Group();
   for (const k of [-1, 1]) { const d = fwd.clone().multiplyScalar(k), pts = [];
     for (let i = 0; i <= 10; i++) { const t = i / 10, p = sh.clone().lerp(top, t); p.y = THREE.MathUtils.lerp(sh.y, top.y, t);
       R.set(p.clone().addScaledVector(d, 1), d.clone().negate()); const h = R.intersectObjects(body, false)[0];
-      pts.push(h ? h.point.addScaledVector(d, .018) : p.clone().addScaledVector(d, .2)); }
+      pts.push(h ? h.point.addScaledVector(d, .018) : p.clone()); }        // past his side (by the bag) it runs straight to the bag
     pts.unshift(sh.clone().addScaledVector(up, .02)); pts.push(top.clone().addScaledVector(d, .02));
     strap.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 40, .016, 6), leather)); }
   // the jacket's collar, turned up round the back of his neck
   const neck = W('neck_01'), collar = new THREE.Mesh(new THREE.CylinderGeometry(.115, .13, .09, 20, 1, true, Math.PI * .2, Math.PI * 1.6), new THREE.MeshStandardMaterial({ map: hide, roughness: .66, side: THREE.DoubleSide }));
   basis(collar, side, up, fwd); collar.rotateY(Math.PI); collar.position.copy(neck).addScaledVector(up, -.03).addScaledVector(fwd, -.015); collar.rotateX(-.12);
   scene.add(collar); hero.getObjectByName('spine_03').attach(collar);
+  // his rucksack, built to fit: its inner face is shaped from where rays find the jacket across his back, so it hugs
+  // the curve of his shoulder blades and waist; the outside is a padded canvas pillow with a flap, two buckled
+  // straps and brass buckles. The shoulder straps are laid on the jacket the same way, over his shoulders and down
+  // his chest, and back under his arms to the bottom of the pack.
+  {
+    const ahead = W('ball_l').sub(W('foot_l')).setY(0).normalize(), back = ahead.clone().negate();   // the way he faces, from his toes
+    const lat = new THREE.Vector3().crossVectors(up, back).normalize();
+    const torso = hero.getObjectByName('Male_Peasant_Body_Jacket'), R = new THREE.Raycaster(), shirt = hero.getObjectByName('Male_Peasant_Body');
+    const shoulderY = W('upperarm_l').y, TOP = shoulderY - .1, BOT = TOP - .5, HALF = .2, DEPTH = .17;
+    const onBack = (x, y) => { const base = chest.clone().addScaledVector(lat, x).setY(y);
+      R.set(base.clone().addScaledVector(back, 1), ahead); const h = torso && R.intersectObject(torso, false)[0];
+      return h ? h.point : base.addScaledVector(back, .16); };
+    const canvasTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d');
+      g.fillStyle = '#7a6840'; g.fillRect(0, 0, 128, 128);
+      for (let i = 0; i < 128; i += 2) { g.fillStyle = `rgba(40,30,14,${.06 + Math.random() * .06})`; g.fillRect(0, i, 128, 1); g.fillRect(i, 0, 1, 128); }
+      for (let i = 0; i < 40; i++) { g.fillStyle = `rgba(30,20,8,${Math.random() * .12})`; g.beginPath(); g.arc(Math.random() * 128, Math.random() * 128, 4 + Math.random() * 14, 0, 7); g.fill(); }
+      const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(3, 3); return t; })();
+    const canvasM = new THREE.MeshStandardMaterial({ map: canvasTex, roughness: .9, metalness: 0 });
+    const flapM = new THREE.MeshStandardMaterial({ map: canvasTex, color: 0xcfc0a0, roughness: .9, metalness: 0, side: THREE.DoubleSide });
+    // a shell over a grid of points on his back: thickness(u, v) puffs out from the edges (u across, v up, both -1..1)
+    const shell = (nu, nv, rect, thick, mat, closed) => {
+      const pos = [], uv = [], idx = [], row = nu + 1;
+      for (const layer of closed ? [0, 1] : [1]) for (let j = 0; j <= nv; j++) for (let i = 0; i <= nu; i++) {
+        const u = -1 + 2 * i / nu, v = -1 + 2 * j / nv, x = THREE.MathUtils.lerp(rect[0], rect[1], (u + 1) / 2), y = THREE.MathUtils.lerp(rect[2], rect[3], (v + 1) / 2);
+        const p = onBack(x, y).addScaledVector(back, .008 + (layer ? thick(u, v) : 0)); pos.push(p.x, p.y, p.z); uv.push((u + 1) / 2, (v + 1) / 2); }
+      const off = closed ? (nu + 1) * (nv + 1) : 0;
+      for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) { const a = j * row + i, b = a + 1, c = a + row, d = c + 1;
+        idx.push(off + a, off + b, off + d, off + a, off + d, off + c); if (closed) idx.push(a, d, b, a, c, d); }
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+      g.setIndex(idx); g.computeVertexNormals(); return new THREE.Mesh(g, mat); };
+    const pillow = (u, v) => DEPTH * Math.pow(Math.max(0, 1 - Math.pow(Math.abs(u), 4)), .45) * Math.pow(Math.max(0, 1 - Math.pow(Math.abs(v), 4)), .45) * (.85 + .15 * (1 - v) / 2);
+    const pack = new THREE.Group();
+    pack.add(shell(18, 20, [-HALF, HALF, BOT, TOP], pillow, canvasM, true));
+    // the flap over the top half, a little proud of the pack and hanging over its top edge
+    const fv = v => (v + 1) / 2, flapY0 = THREE.MathUtils.lerp(BOT, TOP, .42);
+    pack.add(shell(18, 10, [-HALF * .97, HALF * .97, flapY0, TOP + .01], (u, v) => pillow(u, THREE.MathUtils.lerp(-.16, .93, fv(v))) + .012 + .02 * Math.pow(fv(v), 6), flapM, false));
+    // two leather straps down the flap with brass buckles, and a carry loop on top
+    for (const k of [-.45, .45]) { const pts = [];
+      for (let t = 0; t <= 8; t++) { const v = THREE.MathUtils.lerp(.98, -.35, t / 8), u = k; const y = THREE.MathUtils.lerp(BOT, TOP, (v + 1) / 2), x = u * HALF;
+        pts.push(onBack(x, y).addScaledVector(back, .008 + pillow(u, v) + (v > -.16 ? .022 : .006))); }
+      pack.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 24, .014, 6), leather));
+      const b = new THREE.Mesh(new THREE.BoxGeometry(.045, .035, .012), brass); b.position.copy(pts[6]).addScaledVector(back, .01); basis(b, lat, up, back); pack.add(b); }
+    pack.traverse(m => { if (m.isMesh) { m.castShadow = true; m.receiveShadow = true; } });
+    // shoulder straps: each point found on the jacket by a ray from outside toward the middle of his chest
+    const core = chest.clone(), straps = new THREE.Group();
+    const onJacket = (hint, lift = .02) => { const n = hint.clone().sub(core).normalize(); R.set(hint.clone().addScaledVector(n, .8), n.clone().negate());
+      const h = R.intersectObjects([torso, shirt].filter(Boolean), false)[0]; return h ? h.point.addScaledVector(n, lift) : hint; };
+    const at = (x, y, dir, out) => chest.clone().addScaledVector(lat, x).setY(y).addScaledVector(dir, out);
+    for (const sd of [-1, 1]) {
+      const pts = [onBack(sd * .1, TOP - .02).addScaledVector(back, .022),
+        onJacket(at(sd * .1, shoulderY - .02, back, .15)), onJacket(at(sd * .12, shoulderY + .06, up, 0).addScaledVector(up, .05)),
+        onJacket(at(sd * .12, shoulderY - .06, ahead, .15)), onJacket(at(sd * .14, chest.y - .14, ahead, .15)),
+        onJacket(at(sd * .18, chest.y - .22, lat.clone().multiplyScalar(sd).add(ahead).normalize(), .1)), onBack(sd * .18, BOT + .14).addScaledVector(back, .05)];
+      straps.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, false, 'centripetal'), 60, .02, 6), leather)); }
+    straps.traverse(m => { if (m.isMesh) m.castShadow = true; });
+    scene.add(pack, straps); hero.getObjectByName('spine_03').attach(pack); hero.getObjectByName('spine_03').attach(straps);
+  }
   for (const o of [whip, satchel, strap]) o.traverse(m => { if (m.isMesh) m.castShadow = true; });
   scene.add(whip, satchel, strap);
   hero.getObjectByName('pelvis').attach(whip); hero.getObjectByName('pelvis').attach(satchel); hero.getObjectByName('spine_03').attach(strap);
