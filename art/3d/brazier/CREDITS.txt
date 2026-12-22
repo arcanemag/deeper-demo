@@ -1,0 +1,20 @@
+Model Information:
+* title:	Brazier
+* source:	https://sketchfab.com/3d-models/brazier-653f30c424874a5a8ba4d71cef51d94e
+* author:	mSameja (https://sketchfab.com/mSameja)
+
+Model License:
+* license type:	CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
+* requirements:	Author must be credited. Commercial use is allowed.
+
+Model Information:
+* title:	Brazier Snake
+* source:	https://sketchfab.com/3d-models/brazier-snake-36d871d3fac3498980e17b0bf6f950c8
+* author:	fly4xy (https://sketchfab.com/4xy)
+
+Model License:
+* license type:	CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
+* requirements:	Author must be credited. Commercial use is allowed.
+
+Changes made for DEEPER: converted to GLB with 1024 px textures; scaled and placed with the game's own fire.
+The tall brazier stands at the doorways, the snake brazier burns on the offering-room plinths. Credited in How to Play.

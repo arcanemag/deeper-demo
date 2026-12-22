@@ -929,12 +929,14 @@ function torchlitEnvironment() {
 // collar, and the arms crossed over the chest holding the crook and flail. Built facing +z on a low plinth.
 // "Sarcophagus, 21st Dyn. Chest E.05884" by the Royal Museums of Art and History (Sketchfab, CC BY 4.0 —
 // art/3d/sarcophagus/CREDITS.txt): an open, empty coffin trough painted all round with scenes and text. Normalised on load to lie along z, SARC.L long, base at 0.
-const SARC = { src: null, L: 2.6 };
+const SARC = { src: null, L: 2.4, LEAN: .1 };
 function makeSarcophagus() {
   if (SARC.src) {
     const g = new THREE.Group();
-    box(g, mats.pillar, 1.0, .2, SARC.L + .2, 0, .1, 0, true); box(g, mats.gold, 1.04, .03, SARC.L + .24, 0, .2, 0);
-    const c = SARC.src.clone(true); c.position.y = .215; g.add(c);
+    // stood on end, open side out, its head leaning back against the wall. Built facing +z, the wall behind at z < 0
+    const c = SARC.src.clone(true); c.rotation.x = Math.PI / 2 - SARC.LEAN; g.add(c);
+    const b = new THREE.Box3().setFromObject(c); c.position.set(-(b.min.x + b.max.x) / 2, .06 - b.min.y, -.28 - b.min.z);
+    const foot = box(g, mats.pillar, .9, .06, .9, 0, .03, (-.28 + (-.28 + b.max.z - b.min.z)) / 2 + .1, true);
     return g;
   }
   const g = new THREE.Group();
@@ -1277,7 +1279,24 @@ function carvedStoneTexture() {                       // fine-grained stone with
 // ---------- braziers ----------
 // A bronze fire-bowl on a fluted stand, heaped with glowing coals. A pair flanks every doorway; they share
 // one light between them, so the doorway is the brightest thing in each room and draws the eye on.
+// Downloaded braziers (Sketchfab, CC BY 4.0 — art/3d/brazier/CREDITS.txt), normalised on load: base at y = 0, centred,
+// `top` = where the fire sits. "Brazier" by mSameja stands at the doorways; "Brazier Snake" by fly4xy burns in the
+// offering rooms.
+const BRAZ = { tall: null, snake: null };
+function fitModel(scene, height) {
+  const w = new THREE.Group(); w.add(scene); let b = new THREE.Box3().setFromObject(w);
+  w.scale.setScalar(height / b.getSize(new THREE.Vector3()).y); b.setFromObject(w);
+  const c = b.getCenter(new THREE.Vector3()); w.position.set(-c.x, -b.min.y, -c.z);
+  w.traverse(m => { if (m.isMesh) { m.castShadow = m.receiveShadow = true; } });
+  const g = new THREE.Group(); g.add(w); return { g, top: height };
+}
 function makeBrazier(light = null) {
+  if (BRAZ.tall) {
+    const g = BRAZ.tall.g.clone(true), y = BRAZ.tall.top - .2;
+    const glow = sprite(tex.halo, { opacity: .2 }); glow.position.y = y + .1; glow.scale.setScalar(.9); g.add(glow);
+    addFlame(g, y, .42, light, light ? light.intensity : 0);
+    return g;
+  }
   const g = new THREE.Group();
   put(g, G.brazierStand, mats.bronze, 0, 0, 0, true);
   const bowl = put(g, G.firebowl, mats.bronze, 0, .86, 0, true); bowl.scale.setScalar(.78);
@@ -1335,8 +1354,9 @@ function buildKit(i, g) {
     const ch2 = makeChest(false); ch2.position.set(-(X - .9), 0, -11.2); ch2.rotation.y = 1.3; k.add(ch2);
   } else if (i === 2) {     // sarcophagi standing against the walls
     for (const s of [-1, 1]) {
-      const sc = makeSarcophagus(); if (SARC.src) { sc.position.set(s * (X - .65), 0, -9.4); sc.rotation.y = s > 0 ? Math.PI : 0; } else { sc.position.set(s * (X - .75), 0, -9.4); sc.rotation.y = -s * (Math.PI / 2 - .5); } k.add(sc);
-      for (const dz of SARC.src ? [-2.2, 2.2] : [-1.3, 1.5]) { const u = makeUrn(rnd(.8, 1.15)); u.position.set(s * (X - .65), 0, -9.4 + dz); k.add(u); }
+      // the downloaded coffin stands against the wall, open side to the corridor
+      const sc = makeSarcophagus(); if (SARC.src) { sc.position.set(s * (HALF_W - .32), 0, -9.4); sc.rotation.y = -s * Math.PI / 2; } else { sc.position.set(s * (X - .75), 0, -9.4); sc.rotation.y = -s * (Math.PI / 2 - .5); } k.add(sc);
+      for (const dz of SARC.src ? [-1.2, 1.2] : [-1.3, 1.5]) { const u = makeUrn(rnd(.8, 1.15)); u.position.set(s * (X - .65), 0, -9.4 + dz); k.add(u); }
     }
     makeHeap(.5, k, X - .9, -3.1);
   } else if (i === 3) {     // ruin: broken columns, rubble, a shaft of cool light from a crack above
@@ -1352,8 +1372,13 @@ function buildKit(i, g) {
   } else {                  // offering room: rows of urns and gold bowls
     for (const s of [-1, 1]) {
       for (let n = 0; n < 4; n++) { const u = makeUrn(rnd(.85, 1.35), n % 2 ? mats.clay : mats.clay2); u.position.set(s * (X - .7 - (n % 2) * .25), 0, -8.2 - n * .95); k.add(u); }
-      const bowl = put(k, G.bowl, mats.gold, s * (X - .9), .62, -3.2, true); box(k, mats.pillar, .9, .5, .9, s * (X - .9), .25, -3.2, true);
-      addGlint(k, s * (X - .9), .9, -3.2, .6); bowl.rotation.y = 1;
+      // a fire bowl on a plinth: the snake brazier when downloaded, else the gold bowl
+      box(k, mats.pillar, .9, .5, .9, s * (X - .9), .25, -3.2, true);
+      if (BRAZ.snake) { const b = BRAZ.snake.g.clone(true); b.position.set(s * (X - .9), .5, -3.2); b.rotation.y = s > 0 ? Math.PI : 0; k.add(b);
+        const coals = put(k, G.ball, mats.coal, s * (X - .9), .5 + BRAZ.snake.top - .12, -3.2); coals.scale.set(.25, .05, .25);
+        const fire = new THREE.Group(); fire.position.set(s * (X - .9), .5 + BRAZ.snake.top - .1, -3.2); k.add(fire); addFlame(fire, 0, .36, null, 0); }
+      else { const bowl = put(k, G.bowl, mats.gold, s * (X - .9), .62, -3.2, true); bowl.rotation.y = 1; }
+      if (!BRAZ.snake) addGlint(k, s * (X - .9), .9, -3.2, .6);
     }
     makeHeap(.55, k, -(X - 1.5), -10.4);
   }
@@ -1868,12 +1893,15 @@ async function init() {
       [mats.column, .3], [mats.lintel, .3], [mats.columnRound, .06], [mats.papyrus, .3], [mats.coffin, .8], [mats.nemes, .6], [mats.lapis, .6], [mats.turq, .6], [mats.carnelian, .6], [mats.lapisGold, .6], [mats.eyeWhite, .4], [mats.marble, .7], [mats.chest, .6], [mats.capital, .35], [mats.binding, .35], [mats.pillar, .3], [mats.cornice, .35], [mats.ceil, .35], [mats.slab, .42], ...mats.walls.map(w => [w, .3])]) { m.envMap = envTex; m.envMapIntensity = k; m.needsUpdate = true; } }
   const loader = new GLTFLoader();
   // download progress for the loading screen: each file counts by its share of the total size (MB)
-  const SHARE = { 'Moves.glb': .85, 'StatueBody.web.glb': .6, 'Explorer.web.glb': 1.65, 'anubis.glb': 4.5, 'vases.glb': .7, 'chest.glb': 1.1, 'sarcophagus.glb': 2.8, 'torch.glb': 1.9 }, got = {};
+  const SHARE = { 'Moves.glb': .85, 'StatueBody.web.glb': .6, 'Explorer.web.glb': 1.65, 'anubis.glb': 4.5, 'vases.glb': .7, 'chest.glb': 1.1, 'sarcophagus.glb': 2.8, 'torch.glb': 1.9, 'brazier-tall.glb': 1.9, 'brazier-snake.glb': 2.3 }, got = {};
   const load = url => { const k = url.split('/').pop();
     const tell = f => { got[k] = f; let s = 0, t = 0; for (const n in SHARE) { s += (got[n] || 0) * SHARE[n]; t += SHARE[n]; } document.dispatchEvent(new CustomEvent('scene3d-progress', { detail: s / t })); };
     return loader.loadAsync(url, e => { if (e.total) tell(e.loaded / e.total); }).then(g => { tell(1); return g; }); };
-  const [lib, statueBody, anubis, vases, chests, sarcGltf, torchGltf] = await Promise.all([load('art/3d/explorer/Moves.glb'), load('art/3d/explorer/StatueBody.web.glb').catch(() => null),
-    load('art/3d/anubis/anubis.glb').catch(() => null), load('art/3d/pottery/vases.glb').catch(() => null), load('art/3d/chest/chest.glb').catch(() => null), load('art/3d/sarcophagus/sarcophagus.glb').catch(() => null), load('art/3d/torch/torch.glb').catch(() => null)]);
+  const [lib, statueBody, anubis, vases, chests, sarcGltf, torchGltf, bTall, bSnake] = await Promise.all([load('art/3d/explorer/Moves.glb'), load('art/3d/explorer/StatueBody.web.glb').catch(() => null),
+    load('art/3d/anubis/anubis.glb').catch(() => null), load('art/3d/pottery/vases.glb').catch(() => null), load('art/3d/chest/chest.glb').catch(() => null), load('art/3d/sarcophagus/sarcophagus.glb').catch(() => null), load('art/3d/torch/torch.glb').catch(() => null),
+    load('art/3d/brazier/brazier-tall.glb').catch(() => null), load('art/3d/brazier/brazier-snake.glb').catch(() => null)]);
+  if (bTall) BRAZ.tall = fitModel(bTall.scene, 1.7);
+  if (bSnake) BRAZ.snake = fitModel(bSnake.scene, .55);
   if (sarcGltf) {      // lie it along z, SARC.L long, base on the ground, centred
     const o = sarcGltf.scene, b = new THREE.Box3().setFromObject(o), sz = b.getSize(new THREE.Vector3());
     if (sz.x > sz.z) o.rotation.y = Math.PI / 2;
