@@ -1347,6 +1347,18 @@ function makeSconce(intensity = 12) {
 // "Egyptian pillar V2" by Kristiyan Marinov (Sketchfab, CC BY 4.0 — art/3d/column/CREDITS.txt), its carved signs and
 // bands gilded. Fitted on load to stand from the platform to the ceiling, a little slimmer than modelled.
 const COLUMN = { src: null };
+// the pillar's wide flared foot in solid satin gold, so it stands out against the platform: picked in the shader by
+// the model's own coordinates (wider than the shaft, in its lower part), with a soft edge where it meets the shaft
+function goldFoot(mat) {
+  mat.onBeforeCompile = sh => {
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vFoot;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvFoot = position;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vFoot;\nfloat footK(){ return smoothstep(1.12, 1.22, length(vFoot.xz)) * (1. - step(1.2, vFoot.y)); }')
+      .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb = mix(diffuseColor.rgb, vec3(.86, .66, .3), footK());')
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, .38, footK());')
+      .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = mix(metalnessFactor, 1., footK());');
+  };
+  mat.customProgramCacheKey = () => 'goldFoot'; mat.needsUpdate = true;
+}
 // the colonnade stands outside the explorer's pool of light: it need not draw itself into the shadow map
 function noShadow(o) { o.traverse(m => { if (m.isMesh) m.castShadow = m.receiveShadow = false; }); }   // nor take his shadow: at that grazing angle it only crawls
 function makePedestal() {
@@ -1975,7 +1987,7 @@ async function init() {
   if (bTall) BRAZ.tall = fitModel(bTall.scene, 1.7);
   if (bSnake) BRAZ.snake = fitModel(bSnake.scene, .55);
   if (pillarGltf) { const f = fitModel(pillarGltf.scene, HEIGHT - PLAT_H - .01); f.g.scale.set(.78, 1, .78); COLUMN.src = f.g;
-    f.g.traverse(m => { if (m.isMesh) { m.material.envMap = tex.env; m.material.envMapIntensity = .3; } }); }
+    f.g.traverse(m => { if (m.isMesh) { m.material.envMap = tex.env; m.material.envMapIntensity = .3; goldFoot(m.material); } }); }
   if (sarcGltf) {      // lie it along z, SARC.L long, base on the ground, centred
     const o = sarcGltf.scene, b = new THREE.Box3().setFromObject(o), sz = b.getSize(new THREE.Vector3());
     if (sz.x > sz.z) o.rotation.y = Math.PI / 2;
