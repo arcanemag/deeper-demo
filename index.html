@@ -1379,6 +1379,16 @@
   .mcard p b {color:#f4e2b8}
   .mcard .keys {color:#8adfff}
   .mcard .note {color:rgba(244,226,184,.62)}
+  .mcard .credits {margin-top:10px;border-top:1px solid rgba(202,166,74,.25);padding-top:8px;color:rgba(244,226,184,.62);font-size:.8rem}
+  .mcard .credits summary {cursor:pointer;list-style:none;display:flex;align-items:center;gap:8px;color:var(--gold-dim);letter-spacing:1px;text-transform:uppercase;font-size:.75rem;padding:6px 0}
+  .mcard .credits summary::-webkit-details-marker {display:none}
+  .mcard .credits summary::before {content:'';width:7px;height:7px;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(-45deg);transition:transform .2s}
+  .mcard .credits[open] summary::before {transform:rotate(45deg)}
+  .mcard .credits summary:hover, .mcard .credits summary:focus-visible {color:var(--gold)}
+  .mcard .credits summary:focus-visible {outline:2px solid var(--gold);outline-offset:3px;border-radius:3px}
+  .mcard .credits ul {margin:4px 0 6px;padding-left:18px;display:grid;gap:3px}
+  .mcard .credits p {margin:4px 0 0}
+  .mcard .credits a {color:var(--gold-dim)}
   @media (pointer:coarse) { .mcard .keys {display:none} }
   /* ---------- UI/UX pass · plaque: the money is the headline, the multiplier the line under it ----------
      The rows keep their own colours (money green, multiplier gold) and trade places and sizes.
@@ -2144,14 +2154,21 @@ function openHelp(){
     <p><b>Fair odds:</b> the chance of a fall is the same in every room of a level. The game returns 98% of all bets over time (RTP 98%), on every level, wherever you cash out.</p>
     <p class="keys">Keyboard: Space = bet / go deeper · Enter = cash out everything · T = turbo</p>
     <p class="note">Demo with fun credits only. They top up automatically. 18+.</p>
-    <p class="note">Anubis statue: <a href="https://sketchfab.com/3d-models/anubis-like-humanoid-statue-d130e6442f1343b3b413dfb831bf6415" target="_blank" rel="noopener">"Anubis-like humanoid statue"</a> by haidermughal12, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>.</p>
-    <p class="note">Vases: <a href="https://sketchfab.com/3d-models/egyptian-pottery-f53afbe2077a4c12bc7e13dffeac11f1" target="_blank" rel="noopener">"Egyptian pottery"</a> by Kristiyan Marinov, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>.</p>
-    <p class="note">Chests: <a href="https://sketchfab.com/3d-models/chest-11mb-c02f78ad216f47859d3438d158de80d8" target="_blank" rel="noopener">"Chest_11MB"</a> by Mehdi Shahsavan, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>.</p>
-    <p class="note">Wall torches: <a href="https://sketchfab.com/3d-models/torch-238cd6056e2940debb4f67fc24c6df35" target="_blank" rel="noopener">"Torch"</a> by DJMaesen, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>.</p>
-    <p class="note">Sarcophagi: <a href="https://sketchfab.com/3d-models/sarcophagus-21st-dyn-chest-e05884-35b4da6330224fb1a255a48d04497ffe" target="_blank" rel="noopener">"Sarcophagus, 21st Dyn. Chest E.05884"</a> by the Royal Museums of Art and History, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>.</p>
-    <p class="note">Fire bowls: <a href="https://sketchfab.com/3d-models/brazier-snake-36d871d3fac3498980e17b0bf6f950c8" target="_blank" rel="noopener">"Brazier Snake"</a> by fly4xy, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>.</p>
-    <p class="note">Pillars: <a href="https://sketchfab.com/3d-models/egyptian-pillar-v2-419bd94cc1f8424ea5978dde97bb3b4d" target="_blank" rel="noopener">"Egyptian pillar V2"</a> by Kristiyan Marinov, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>.</p>
-    <p class="note">Scorpions: <a href="https://sketchfab.com/3d-models/scorpion-4c0fd62d33ab4d2592ee0a1d985a480d" target="_blank" rel="noopener">"Scorpion"</a> by anthonyvanoo; snakes: <a href="https://sketchfab.com/3d-models/snake-attack-animations-multiple-83c4290cd4b648fd942d4bbc2280a3f6" target="_blank" rel="noopener">"Snake attack Animations"</a> by Imagigoo, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>.</p>
+    <details class="credits">
+      <summary>3D model credits</summary>
+      <ul>
+        <li>Anubis statue: <a href="https://sketchfab.com/3d-models/anubis-like-humanoid-statue-d130e6442f1343b3b413dfb831bf6415" target="_blank" rel="noopener">"Anubis-like humanoid statue"</a> by haidermughal12</li>
+        <li>Vases: <a href="https://sketchfab.com/3d-models/egyptian-pottery-f53afbe2077a4c12bc7e13dffeac11f1" target="_blank" rel="noopener">"Egyptian pottery"</a> by Kristiyan Marinov</li>
+        <li>Chests: <a href="https://sketchfab.com/3d-models/chest-11mb-c02f78ad216f47859d3438d158de80d8" target="_blank" rel="noopener">"Chest_11MB"</a> by Mehdi Shahsavan</li>
+        <li>Wall torches: <a href="https://sketchfab.com/3d-models/torch-238cd6056e2940debb4f67fc24c6df35" target="_blank" rel="noopener">"Torch"</a> by DJMaesen</li>
+        <li>Sarcophagi: <a href="https://sketchfab.com/3d-models/sarcophagus-21st-dyn-chest-e05884-35b4da6330224fb1a255a48d04497ffe" target="_blank" rel="noopener">"Sarcophagus, 21st Dyn. Chest E.05884"</a> by the Royal Museums of Art and History</li>
+        <li>Fire bowls: <a href="https://sketchfab.com/3d-models/brazier-snake-36d871d3fac3498980e17b0bf6f950c8" target="_blank" rel="noopener">"Brazier Snake"</a> by fly4xy</li>
+        <li>Pillars: <a href="https://sketchfab.com/3d-models/egyptian-pillar-v2-419bd94cc1f8424ea5978dde97bb3b4d" target="_blank" rel="noopener">"Egyptian pillar V2"</a> by Kristiyan Marinov</li>
+        <li>Scorpions: <a href="https://sketchfab.com/3d-models/scorpion-4c0fd62d33ab4d2592ee0a1d985a480d" target="_blank" rel="noopener">"Scorpion"</a> by anthonyvanoo</li>
+        <li>Snakes: <a href="https://sketchfab.com/3d-models/snake-attack-animations-multiple-83c4290cd4b648fd942d4bbc2280a3f6" target="_blank" rel="noopener">"Snake attack Animations"</a> by Imagigoo</li>
+      </ul>
+      <p>All models licensed under <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>.</p>
+    </details>
     <button class="mclose" onclick="closeModal()">GOT IT</button>`;
 }
 
