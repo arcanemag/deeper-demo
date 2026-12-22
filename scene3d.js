@@ -38,7 +38,7 @@ const HERO_SCALE = 1.28;    // the explorer model is 1.8 tall; the tomb is built
 // the frame falling away into a deep vignette. The grade runs on the linear HDR image before tone mapping:
 // saturation up, shadows pulled toward umber, highlights toward gold.
 const GradeShader = {
-  uniforms: { tDiffuse: { value: null }, vig: { value: .46 }, aspect: { value: 1.6 } },
+  uniforms: { tDiffuse: { value: null }, vig: { value: .62 }, aspect: { value: 1.6 } },
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
   fragmentShader: `uniform sampler2D tDiffuse; uniform float vig, aspect; varying vec2 vUv;
     void main(){
@@ -1522,6 +1522,11 @@ function buildSegment() {
   put(g, G.cornice, mats.cornice, 0, HEIGHT - .52, -ROOM + 1.2, true);                          // gorge cornice over the doorway
   put(g, G.wingedSun, mats.wingedSun, 0, 5.2, -ROOM + 1.215);                                     // and the winged sun under it
   addGlint(g, 0, 5.16, -ROOM + 1.4, .9);
+  { // a cool beam from a gap in the roof: a real light making a pool on the floor, and its shaft in the haze
+    const z = -ROOM * .58, x = rnd(-1.2, 1.2), sp = new THREE.SpotLight(0x7fe0e0, 60, 9, .32, .7, 1.2);
+    sp.position.set(x, HEIGHT - .1, z); sp.target.position.set(x, 0, z); g.add(sp, sp.target);
+    const beam = new THREE.Mesh(G.shaft, mats.beam); beam.position.set(x, HEIGHT / 2, z); beam.scale.set(.9, 1, .9); g.add(beam);
+  }
   if (Math.random() < .65) {                                   // a shaft of light falling through the haze from a crack above
     const s = Math.random() < .5 ? -1 : 1, sh = new THREE.Mesh(G.shaft, mats.ray); sh.position.set(s * (HALF_W - 1.4), HEIGHT / 2, -ROOM * rnd(.3, .7)); sh.rotation.z = s * .3; g.add(sh);
   }
@@ -1833,7 +1838,7 @@ function step(dt, real = dt) {
 
   // key light with the only real shadow: it follows him
   key.position.set(1.6, HEIGHT - .5, heroZ + 3.2); keyTarget.position.set(0, .6, heroZ - .6);
-  key.intensity = collapsed ? 34 : 17;                 // he stands in his own pool of light
+  key.intensity = collapsed ? 34 : 26;                 // he stands in his own pool of light
   winLight.position.set(0, 2.4, heroZ + 1.6);
   winLight.intensity += ((cheering ? 30 + 10 * Math.sin(now * .012) : 0) - winLight.intensity) * Math.min(1, dt * 5);
   farGlow.position.set(0, 2.6, camZ - 33); farGlow.material.opacity = collapsed ? Math.max(0, .75 - eventT) : .75 - heat * .3;
@@ -1928,11 +1933,11 @@ async function init() {
     bloom = new UnrealBloomPass(new THREE.Vector2(512, 512), .45, .55, 1.7); composer.addPass(bloom);
     grade = new ShaderPass(GradeShader); composer.addPass(grade); composer.addPass(new OutputPass());
   } catch (e) { console.warn('post-processing unavailable', e); composer = null; }
-  scene.add(new THREE.HemisphereLight(0xece4dc, 0x5a3c2c, .34));             // warm fill: shadows stay readable, the edges sink into gloom
-  rim = new THREE.DirectionalLight(0xffc880, 1.1); rim.position.set(-2, 5, -8); scene.add(rim, rim.target);   // warm golden rim light from ahead: backlights him, the statues and the props
+  scene.add(new THREE.HemisphereLight(0xece4dc, 0x5a3c2c, .17));             // warm fill: shadows stay readable, the edges sink into gloom
+  rim = new THREE.DirectionalLight(0xffc880, 2.0); rim.position.set(-2, 5, -8); scene.add(rim, rim.target);   // warm golden rim light from ahead: backlights him, the statues and the props
 
   // key light: warm, from above and behind the camera, and the one light that casts shadows
-  key = new THREE.SpotLight(0xffe4c8, 42, 22, .5, .8, 1.4); key.castShadow = true;
+  key = new THREE.SpotLight(0xffe4c8, 42, 22, .42, .6, 1.4);   // a tighter pool on the explorer key.castShadow = true;
   key.shadow.mapSize.set(1024, 1024); key.shadow.camera.near = 1; key.shadow.camera.far = 20; key.shadow.bias = -.0015; key.shadow.normalBias = .03; key.shadow.radius = 9;
   keyTarget = new THREE.Object3D(); key.target = keyTarget; scene.add(key, keyTarget);
   winLight = new THREE.PointLight(0xffd870, 0, 14, 1.6); scene.add(winLight);
@@ -2008,6 +2013,7 @@ async function init() {
     gems: [0xb3361c, 0x2fb3a5, 0x23439c].map(c => new THREE.MeshStandardMaterial({ color: c, emissive: c, emissiveIntensity: .35, roughness: .15, metalness: .2, flatShading: true })) });
   mats.rubble = std({ map: carved, bumpMap: carved, bumpScale: 1.2, roughness: .95, color: 0xa48a66 });
   mats.rock = mats.rubble;
+  mats.beam = softBeam(0x8fe6e6, .16);
   mats.tealPaint = std({ color: 0x16aaa6, roughness: .8 });
   { // the turquoise frieze: gold rules, a row of lotus flowers and buds in cream and gold on turquoise
     const W = 1024, H = 64, c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d');
