@@ -1421,7 +1421,7 @@ function buildKit(i, g) {
     makeHeap(1.05, k, -(X - 1.2), -9.2); makeHeap(.8, k, X - 1.1, -10.0); makeHeap(.6, k, X - .9, -3.0); makeHeap(.45, k, -(X - .8), -3.6);
     const ch = makeChest(); ch.position.set(X - 1.0, 0, -8.2); ch.rotation.y = CHEST.open ? Math.PI - .55 : -1.1; k.add(ch);   // the open side toward the corridor and the camera
     const ch2 = makeChest(false); ch2.position.set(-(X - .9), 0, -11.2); ch2.rotation.y = 1.3; k.add(ch2);
-    if (CRIT.snakes) snakesAt(k, -(X - .9), -7.0, Math.PI / 2 + .3);                // a cobra rearing up by the hoard
+    if (CRIT.snakes) snakesAt(k, -(X - .9), -7.0, Math.PI / 2 + .3, 0);                // a cobra rearing up by the hoard
   } else if (i === 2) {     // sarcophagi standing against the walls
     for (const s of [-1, 1]) {
       // the downloaded coffin stands leaning back against a pillar of the colonnade, open side to the walkway
@@ -1429,7 +1429,7 @@ function buildKit(i, g) {
       for (const dz of SARC.src ? [-1.2, 1.2] : [-1.3, 1.5]) { const u = makeUrn(rnd(.8, 1.15)); u.position.set(s * (X - .65), 0, -9.2 + dz); k.add(u); }
     }
     makeHeap(.5, k, X - .9, -3.1);
-    if (CRIT.snakes) snakesAt(k, X - .9, -6.6, -Math.PI / 2 - .3);                 // and one by the coffins
+    if (CRIT.snakes) snakesAt(k, X - .9, -6.6, -Math.PI / 2 - .3, 1);                 // and one by the coffins
   } else if (i === 3) {     // ruin: broken columns, rubble, a shaft of cool light from a crack above
     // no standing columns here any more (next to the colonnade they read as a second, inner row): only what has fallen
     const d0 = put(k, G.column, mats.columnRound, X - 1.3, .46, -9.4, true); d0.scale.y = .45; d0.rotation.set(0, -.4, Math.PI / 2);
@@ -1535,8 +1535,10 @@ function scorpionAt(parent, x, z, roomIdx) {
   const c = { o, mixer, walk, idle, home: new THREE.Vector3(x, 0, z), roomIdx, state: 'idle', t: rnd(1, 4), speed: 0, dir: o.rotation.y, minDepth: 0 };
   CRIT.list.push(c); return c;
 }
-function snakesAt(parent, x, z, ry) {
+// the model holds two snakes side by side; `which` picks one of them (0 or 1) and hides the other
+function snakesAt(parent, x, z, ry, which = 0) {
   const o = cloneSkinned(CRIT.snakes); o.position.set(x, 0, z); o.rotation.y = ry; parent.add(o);
+  const bodies = []; o.traverse(m => { if (m.isSkinnedMesh) bodies.push(m); }); bodies.forEach((m, i) => m.visible = i === which);
   const mixer = new THREE.AnimationMixer(o); if (CRIT.snakeClip) { const a = mixer.clipAction(CRIT.snakeClip); a.time = rnd(0, CRIT.snakeClip.duration); a.timeScale = .7; a.play(); }
   CRIT.list.push({ o, mixer, snake: true });
 }
