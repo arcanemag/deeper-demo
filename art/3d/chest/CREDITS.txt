@@ -1,0 +1,7 @@
+"Chest_11MB" by Mehdi Shahsavan (ahmagh2e)
+https://sketchfab.com/3d-models/chest-11mb-c02f78ad216f47859d3438d158de80d8
+Licensed under Creative Commons Attribution 4.0 (CC BY 4.0): http://creativecommons.org/licenses/by/4.0/
+
+Changes made for DEEPER: converted from glTF to GLB with textures scaled from 2048 to 1024 px (JPEG);
+the open and closed chests are used separately, scaled, and the open one is filled with the game's coins.
+Credited in the game's How to Play panel.

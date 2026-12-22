@@ -933,7 +933,27 @@ function chestTexture() {                            // black marble veined in g
   for (const [x, y] of [[26, 26], [W - 26, 26], [26, H - 26], [W - 26, H - 26], [W / 2, 26], [W / 2, H - 26]]) disc(g, x, y, 7, GOLD_LEAF);
   return c;
 }
-function makeChest() {
+// "Chest_11MB" by Mehdi Shahsavan (Sketchfab, CC BY 4.0 — art/3d/chest/CREDITS.txt): one open chest with its lid
+// thrown back and one closed, both laid flat, centred and scaled to CHEST.W wide when loaded.
+const CHEST = { open: null, closed: null, W: 1.05, top: .5 };
+function chestFrom(node) {                                   // bake the model's nested transforms into one standing, centred group
+  node.updateWorldMatrix(true, true);
+  const c = node.clone(true); c.matrixAutoUpdate = true; node.matrixWorld.decompose(c.position, c.quaternion, c.scale);
+  const g = new THREE.Group(); g.add(c); let b = new THREE.Box3().setFromObject(g);
+  const size = b.getSize(new THREE.Vector3()), k = CHEST.W / Math.max(size.x, size.z); c.scale.multiplyScalar(k); c.position.multiplyScalar(k);
+  b = new THREE.Box3().setFromObject(g); const ctr = b.getCenter(new THREE.Vector3()); c.position.x -= ctr.x; c.position.z -= ctr.z; c.position.y -= b.min.y;
+  g.traverse(o => { if (o.isMesh) { o.castShadow = o.receiveShadow = true; } });
+  return g;
+}
+function makeChest(open = true) {
+  if (CHEST.open) {
+    const g = (open ? CHEST.open : CHEST.closed).clone(true);
+    if (open) for (const hx of [-.2, .2]) makeHeap(.22, g, hx, 0, { spill: false }).position.y = CHEST.top - .1;   // brimming with gold
+    return g;
+  }
+  return makeLegacyChest();
+}
+function makeLegacyChest() {
   const g = new THREE.Group(), LEG = .12;
   for (const x of [-1, 1]) for (const z of [-1, 1]) box(g, mats.ebony, .07, LEG, .07, x * .43, LEG / 2, z * .27, true);
   box(g, mats.chest, .95, .46, .62, 0, LEG + .23, 0, true);
@@ -1223,8 +1243,8 @@ function buildKit(i, g) {
     makeHeap(.5, k, -(X - 1.0), -3.0); const u0 = makeUrn(1.1); u0.position.set(X - .8, 0, -3.2); k.add(u0);
   } else if (i === 1) {     // treasure room
     makeHeap(1.05, k, -(X - 1.2), -9.2); makeHeap(.8, k, X - 1.1, -10.0); makeHeap(.6, k, X - .9, -3.0); makeHeap(.45, k, -(X - .8), -3.6);
-    const ch = makeChest(); ch.position.set(X - 1.0, 0, -8.2); ch.rotation.y = -1.1; k.add(ch);
-    const ch2 = makeChest(); ch2.position.set(-(X - .9), 0, -11.2); ch2.rotation.y = 1.3; k.add(ch2);
+    const ch = makeChest(); ch.position.set(X - 1.0, 0, -8.2); ch.rotation.y = CHEST.open ? Math.PI - .55 : -1.1; k.add(ch);   // the open side toward the corridor and the camera
+    const ch2 = makeChest(false); ch2.position.set(-(X - .9), 0, -11.2); ch2.rotation.y = 1.3; k.add(ch2);
   } else if (i === 2) {     // sarcophagi standing against the walls
     for (const s of [-1, 1]) {
       const sc = makeSarcophagus(); sc.position.set(s * (X - .75), 0, -9.4); sc.rotation.y = -s * Math.PI / 2; k.add(sc);
@@ -1710,12 +1730,16 @@ async function init() {
       [mats.column, .3], [mats.lintel, .3], [mats.columnRound, .3], [mats.papyrus, .3], [mats.marble, .7], [mats.chest, .6], [mats.capital, .35], [mats.binding, .35], [mats.pillar, .3], [mats.cornice, .35], [mats.ceil, .35], [mats.slab, 0], ...mats.walls.map(w => [w, .3])]) { m.envMap = envTex; m.envMapIntensity = k; m.needsUpdate = true; } }
   const loader = new GLTFLoader();
   // download progress for the loading screen: each file counts by its share of the total size (MB)
-  const SHARE = { 'Moves.glb': .85, 'StatueBody.web.glb': .6, 'Explorer.web.glb': 1.65, 'anubis.glb': 4.5, 'vases.glb': .7 }, got = {};
+  const SHARE = { 'Moves.glb': .85, 'StatueBody.web.glb': .6, 'Explorer.web.glb': 1.65, 'anubis.glb': 4.5, 'vases.glb': .7, 'chest.glb': 1.1 }, got = {};
   const load = url => { const k = url.split('/').pop();
     const tell = f => { got[k] = f; let s = 0, t = 0; for (const n in SHARE) { s += (got[n] || 0) * SHARE[n]; t += SHARE[n]; } document.dispatchEvent(new CustomEvent('scene3d-progress', { detail: s / t })); };
     return loader.loadAsync(url, e => { if (e.total) tell(e.loaded / e.total); }).then(g => { tell(1); return g; }); };
-  const [lib, statueBody, anubis, vases] = await Promise.all([load('art/3d/explorer/Moves.glb'), load('art/3d/explorer/StatueBody.web.glb').catch(() => null),
-    load('art/3d/anubis/anubis.glb').catch(() => null), load('art/3d/pottery/vases.glb').catch(() => null)]);
+  const [lib, statueBody, anubis, vases, chests] = await Promise.all([load('art/3d/explorer/Moves.glb'), load('art/3d/explorer/StatueBody.web.glb').catch(() => null),
+    load('art/3d/anubis/anubis.glb').catch(() => null), load('art/3d/pottery/vases.glb').catch(() => null), load('art/3d/chest/chest.glb').catch(() => null)]);
+  if (chests) {
+    const closed = chests.scene.getObjectByName('Null_1'), open = chests.scene.getObjectByName('Null_2');
+    if (open && closed) { CHEST.closed = chestFrom(closed); CHEST.open = chestFrom(open); CHEST.top = new THREE.Box3().setFromObject(CHEST.closed).max.y * .78; }
+  }
   if (vases) {
     vases.scene.traverse(o => { if (o.isMesh) { o.castShadow = o.receiveShadow = true; POTS.list.push(o); } });
     const tallest = Math.max(...POTS.list.map(m => new THREE.Box3().setFromObject(m).getSize(V).y));
