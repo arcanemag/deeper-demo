@@ -1764,7 +1764,7 @@ function step(dt, real = dt) {
   farGlow.position.set(0, 2.6, camZ - 33); farGlow.material.opacity = collapsed ? Math.max(0, .75 - eventT) : .75 - heat * .3;
 
   // mood: cool and still at the entrance, hot and dusty the deeper he goes; choking dust when it falls
-  C1.setHex(0x2e1c12).lerp(C2.setHex(0x4a140a), heat);          // warm amber haze, turning blood-red as the danger grows
+  C1.setHex(0x34204e).lerp(C2.setHex(0x4a140a), heat);   // the depths ahead dissolve into violet haze; danger still turns it red          // warm amber haze, turning blood-red as the danger grows
   if (collapsed) C1.lerp(C2.setHex(0x4a3a27), Math.min(1, eventT * 1.4));
   scene.fog.color.copy(C1); scene.background.copy(C1);
   const fogNear = collapsed ? Math.max(4, 5 - eventT * 3) : 5, fogFar = collapsed ? Math.max(20, 29 - eventT * 10) : 29 - heat * 4;   // the way ahead half seen in the haze
@@ -1844,7 +1844,7 @@ async function init() {
   renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
   renderer.outputColorSpace = THREE.SRGBColorSpace; renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = .9;
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-  scene = new THREE.Scene(); scene.background = new THREE.Color(0x2e1c12); scene.fog = new THREE.Fog(0x2e1c12, 5, 29);
+  scene = new THREE.Scene(); scene.background = new THREE.Color(0x34204e); scene.fog = new THREE.Fog(0x34204e, 5, 29);
   camera = new THREE.PerspectiveCamera(50, 16 / 9, .1, 36); clock = new THREE.Clock();
   try {
     composer = new EffectComposer(renderer); composer.addPass(new RenderPass(scene, camera));
@@ -1865,7 +1865,7 @@ async function init() {
   tex.goldGlow = radialTexture([[0, 'rgba(255,205,110,.9)'], [.5, 'rgba(255,170,60,.25)'], [1, 'rgba(255,150,40,0)']]);
   tex.dot = radialTexture([[0, 'rgba(255,255,255,1)'], [.4, 'rgba(255,255,255,.5)'], [1, 'rgba(255,255,255,0)']], 32);
   tex.puff = radialTexture([[0, 'rgba(255,255,255,.95)'], [.45, 'rgba(255,255,255,.5)'], [1, 'rgba(255,255,255,0)']]);
-  tex.far = radialTexture([[0, 'rgba(255,176,96,.8)'], [.35, 'rgba(170,90,40,.3)'], [1, 'rgba(80,36,12,0)']]);     // firelight from the rooms ahead
+  tex.far = radialTexture([[0, 'rgba(196,150,255,.85)'], [.35, 'rgba(120,70,200,.35)'], [1, 'rgba(50,20,90,0)']]);     // firelight from the rooms ahead
   tex.glint = glintTexture(); tex.shaft = shaftTexture(); tex.tongue = tongueTexture();
 
   const wallTex = stoneTexture('wall'); wallTex.repeat.set(3, 1.5);
