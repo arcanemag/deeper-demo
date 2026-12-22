@@ -2256,24 +2256,62 @@ function dressHero() {
   hero.traverse(o => { if (!o.isMesh || !/^Explorer_Hat/.test(o.name)) return; const a = o.geometry.attributes.position;
     for (let i = 0; i < a.count; i++) a.setXYZ(i, a.getX(i) * .84, 1.725 + (a.getY(i) - 1.76) * .84, -.03 + (a.getZ(i) + .03) * .84);
     a.needsUpdate = true; o.geometry.computeBoundingSphere(); });
+  // cowboy boots instead of floppy cavalier ones: the flared, turned-down tops are drawn in to a straight shaft
+  // round the leg, and the toes narrow to a point
+  hero.traverse(o => { if (!o.isSkinnedMesh || !/Male_Peasant_Feet/.test(o.name + ' ' + o.parent.name)) return;
+    const a = o.geometry.attributes.position, mid = {};
+    for (let i = 0; i < a.count; i++) { const sd = a.getX(i) > 0 ? 1 : -1, b = sd * 100 + Math.round(a.getY(i) / .03); (mid[b] = mid[b] || [0, 0, 0])[0] += a.getX(i); mid[b][1] += a.getZ(i); mid[b][2]++; }
+    const shin = { 1: mid[100 + 6], '-1': mid[-100 + 6] };                   // the leg's centre just above the ankle
+    for (let i = 0; i < a.count; i++) { let x = a.getX(i), z = a.getZ(i); const y = a.getY(i), sd = x > 0 ? 1 : -1, c = shin[sd];
+      const cx = c[0] / c[2], cz = c[1] / c[2];
+      const k = THREE.MathUtils.lerp(1, .68, THREE.MathUtils.smoothstep(y, .24, .4)) * THREE.MathUtils.lerp(1, .86, THREE.MathUtils.smoothstep(y, .34, .4));   // the shaft, its folded top band drawn in flush
+      x = cx + (x - cx) * k; z = cz + (z - cz) * k;
+      if (y < .12) x = cx + (x - cx) * THREE.MathUtils.lerp(1, .5, THREE.MathUtils.smoothstep(z, cz + .04, cz + .17));   // the pointed toe
+      a.setXYZ(i, x, y, z); }
+    a.needsUpdate = true; o.geometry.computeVertexNormals(); });
+  // and the baggy trouser bottoms that ballooned over them are slimmed, tucked into the boot tops
+  hero.traverse(o => { if (!o.isSkinnedMesh || !/Male_Peasant_Legs/.test(o.name + ' ' + o.parent.name)) return;
+    const a = o.geometry.attributes.position, mid = {};
+    for (let i = 0; i < a.count; i++) { const b = (a.getX(i) > 0 ? 100 : -100) + Math.round(a.getY(i) / .04); (mid[b] = mid[b] || [0, 0, 0])[0] += a.getX(i); mid[b][1] += a.getZ(i); mid[b][2]++; }
+    for (let i = 0; i < a.count; i++) { const y = a.getY(i); if (y > .7) continue; const c = mid[(a.getX(i) > 0 ? 100 : -100) + Math.round(y / .04)];
+      const cx = c[0] / c[2], cz = c[1] / c[2], k = THREE.MathUtils.lerp(.72, 1, THREE.MathUtils.smoothstep(y, .45, .7));
+      a.setX(i, cx + (a.getX(i) - cx) * k); a.setZ(i, cz + (a.getZ(i) - cz) * k); }
+    a.needsUpdate = true; o.geometry.computeVertexNormals(); });
   // a leather jacket: the shirt (body and sleeves) copied, puffed out a little along its normals and dressed in brown
   // leather, open down the front so the khaki shirt shows. It shares his skeleton, so it moves with him.
-  const jacketM = new THREE.MeshStandardMaterial({ color: 0x7a4a2c, roughness: .5, metalness: 0 }), jackets = [];
-  hero.traverse(o => { if (!o.isSkinnedMesh || !/^Male_Peasant_(Body|Arms)$/.test(o.name)) return; jackets.push(o); });
+  const hide = (() => { const c = document.createElement('canvas'); c.width = c.height = 256; const g = c.getContext('2d');   // worn brown leather: mottled, scuffed lighter, creased
+    g.fillStyle = '#4a2a16'; g.fillRect(0, 0, 256, 256);
+    for (let i = 0; i < 900; i++) { const l = Math.random(); g.fillStyle = `rgba(${l > .5 ? '120,74,40' : '30,16,8'},${.05 + Math.random() * .1})`; g.beginPath(); g.arc(Math.random() * 256, Math.random() * 256, 2 + Math.random() * 14, 0, 7); g.fill(); }
+    g.strokeStyle = 'rgba(20,10,4,.35)'; g.lineWidth = 1;
+    for (let i = 0; i < 60; i++) { const x = Math.random() * 256, y = Math.random() * 256; g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo(x + rnd(-20, 20), y + rnd(-6, 6), x + rnd(-30, 30), y + rnd(-10, 10)); g.stroke(); }
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; return t; })();
+  const jacketM = new THREE.MeshStandardMaterial({ map: hide, color: 0xffffff, roughness: .42, metalness: 0 }), jackets = [];
+  hero.traverse(o => { if (o.isSkinnedMesh && /Male_Peasant_(Body|Arms)/.test(o.name + ' ' + o.parent.name)) jackets.push(o); });
+  // his arm bones in the bind pose (arms straight out along x), measured from the model: shoulder, elbow, wrist
+  const ARM_X = [.192, .443, .683], ARM_Y = 1.456, ARM_Z = -.068;
+  // a point's place along the arm (0 shoulder, 1 elbow, 2 wrist) and the sleeve's radius there
+  const along = ax => ax < ARM_X[1] ? (ax - ARM_X[0]) / (ARM_X[1] - ARM_X[0]) : 1 + (ax - ARM_X[1]) / (ARM_X[2] - ARM_X[1]);
+  const sleeveR = t => t < 1 ? THREE.MathUtils.lerp(.076, .062, Math.max(0, t)) : THREE.MathUtils.lerp(.062, .048, Math.min(1, t - 1));
+  const onTube = (v, r) => { const ax = Math.abs(v.x), k = THREE.MathUtils.smoothstep(ax, .15, .23); if (!k) return;
+    const d = new THREE.Vector2(v.y - ARM_Y, v.z - ARM_Z); if (d.lengthSq() < 1e-8) return; d.setLength(r(along(ax)));
+    v.y = THREE.MathUtils.lerp(v.y, ARM_Y + d.x, k); v.z = THREE.MathUtils.lerp(v.z, ARM_Z + d.y, k); };
   for (const o of jackets) {
-    const mats0 = Array.isArray(o.material) ? o.material : [o.material], src = o.geometry;
-    const groups = src.groups.length ? src.groups : [{ start: 0, count: src.index ? src.index.count : src.attributes.position.count, materialIndex: 0 }];
+    const cloth = o.material.name === 'MI_Peasant', src = o.geometry, v = new THREE.Vector3(), nv = new THREE.Vector3();
+    if (cloth) {   // the shirt's own puffed sleeves are drawn in to just inside the jacket's, so they never show through
+      const a = src.attributes.position; for (let i = 0; i < a.count; i++) { v.fromBufferAttribute(a, i); onTube(v, t => sleeveR(t) - .014); a.setXYZ(i, v.x, v.y, v.z); }
+      a.needsUpdate = true; src.computeVertexNormals(); }
     const g = src.clone(), pos = g.attributes.position, nor = g.attributes.normal, idx = [];
-    for (let i = 0; i < pos.count; i++) pos.setXYZ(i, pos.getX(i) + nor.getX(i) * .011, pos.getY(i) + nor.getY(i) * .011, pos.getZ(i) + nor.getZ(i) * .011);
-    for (const gr of groups) { if (mats0[gr.materialIndex].name !== 'MI_Peasant') continue;       // cloth only, not the bare forearms
-      for (let k = gr.start; k < gr.start + gr.count; k += 3) { const t = [0, 1, 2].map(j => src.index ? src.index.getX(k + j) : k + j);
-        const cx = t.reduce((s, v) => s + pos.getX(v), 0) / 3, cz = t.reduce((s, v) => s + pos.getZ(v), 0) / 3, cy = t.reduce((s, v) => s + pos.getY(v), 0) / 3;
-        if (cz > .02 && Math.abs(cx) < .075 && cy < 1.5) continue;                                 // the open front
-        idx.push(...t); } }
-    g.setIndex(idx); g.clearGroups();
-    const j = new THREE.SkinnedMesh(g, jacketM); j.name = o.name + '_Jacket'; j.castShadow = true; j.frustumCulled = false;
-    j.bind(o.skeleton, o.bindMatrix); o.parent.add(j);
-    const shirt = mats0.find(m => m.name === 'MI_Peasant'); if (shirt && shirt.map) { jacketM.map = shirt.map; jacketM.needsUpdate = true; }   // keep the shirt's folds and seams, in leather
+    for (let i = 0; i < pos.count; i++) { v.fromBufferAttribute(pos, i).addScaledVector(nv.fromBufferAttribute(nor, i), .016); onTube(v, sleeveR); pos.setXYZ(i, v.x, v.y, v.z); }
+    const n = g.index ? g.index.count : pos.count;
+    for (let k = 0; k < n; k += 3) { const t = [0, 1, 2].map(j => g.index ? g.index.getX(k + j) : k + j);
+      const cx = t.reduce((s, q) => s + pos.getX(q), 0) / 3, cz = t.reduce((s, q) => s + pos.getZ(q), 0) / 3, cy = t.reduce((s, q) => s + pos.getY(q), 0) / 3;
+      if (!cloth && Math.abs(cx) > ARM_X[2] - .012) continue;                                     // sleeves run to the wrist; the hands stay bare
+      if (cz > .02 && Math.abs(cx) < .075 && cy < 1.5) continue;                                 // the open front
+      if (cy < 1.09 && Math.abs(cx) < .3) continue;                                              // it ends at the waist: the khaki shirt shows below
+      idx.push(...t); }
+    g.setIndex(idx); g.computeVertexNormals();
+    const jk = new THREE.SkinnedMesh(g, jacketM); jk.name = o.name + '_Jacket'; jk.castShadow = true; jk.frustumCulled = false;
+    jk.bind(o.skeleton, o.bindMatrix); o.parent.add(jk);
   }
   actions.Idle.play(); mixer.update(0); heroRoot.updateMatrixWorld(true);
   const W = n => hero.getObjectByName(n).getWorldPosition(new THREE.Vector3());
@@ -2313,6 +2351,10 @@ function dressHero() {
       pts.push(h ? h.point.addScaledVector(d, .018) : p.clone().addScaledVector(d, .2)); }
     pts.unshift(sh.clone().addScaledVector(up, .02)); pts.push(top.clone().addScaledVector(d, .02));
     strap.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 40, .016, 6), leather)); }
+  // the jacket's collar, turned up round the back of his neck
+  const neck = W('neck_01'), collar = new THREE.Mesh(new THREE.CylinderGeometry(.115, .13, .09, 20, 1, true, Math.PI * .2, Math.PI * 1.6), new THREE.MeshStandardMaterial({ map: hide, roughness: .45, side: THREE.DoubleSide }));
+  basis(collar, side, up, fwd); collar.rotateY(Math.PI); collar.position.copy(neck).addScaledVector(up, -.03).addScaledVector(fwd, -.015); collar.rotateX(-.12);
+  scene.add(collar); hero.getObjectByName('spine_03').attach(collar);
   for (const o of [whip, satchel, strap]) o.traverse(m => { if (m.isMesh) m.castShadow = true; });
   scene.add(whip, satchel, strap);
   hero.getObjectByName('pelvis').attach(whip); hero.getObjectByName('pelvis').attach(satchel); hero.getObjectByName('spine_03').attach(strap);
