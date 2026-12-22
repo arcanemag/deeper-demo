@@ -1187,8 +1187,8 @@ function makeBrazier(light = null) {
   put(g, G.brazierStand, mats.bronze, 0, 0, 0, true);
   const bowl = put(g, G.firebowl, mats.bronze, 0, .86, 0, true); bowl.scale.setScalar(.78);
   const coals = put(g, G.ball, mats.coal, 0, 1.06, 0); coals.scale.set(.24, .07, .24);
-  const glow = sprite(tex.halo, { opacity: .5 }); glow.position.y = 1.1; glow.scale.setScalar(1.1); g.add(glow);
-  addFlame(g, 1.04, .62, light, light ? light.intensity : 0);
+  const glow = sprite(tex.halo, { opacity: .22 }); glow.position.y = 1.1; glow.scale.setScalar(.9); g.add(glow);
+  addFlame(g, 1.04, .4, light, light ? light.intensity : 0);
   return g;
 }
 
@@ -1208,7 +1208,7 @@ function makeSconce(intensity = 12) {
   const coals = put(grp, G.ball, mats.coal, .5, .08, 0); coals.scale.set(.17, .04, .17);
   const fire = new THREE.Group(); fire.position.set(.5, .09, 0); grp.add(fire);
   const light = new THREE.PointLight(0xffc080, intensity, 16, 2); light.position.y = .35; fire.add(light);
-  addFlame(fire, 0, .62, light, intensity);
+  addFlame(fire, 0, .38, light, intensity);
   return grp;
 }
 
@@ -1526,12 +1526,12 @@ function step(dt, real = dt) {
     // torch flicker: smooth waves that get livelier with depth. No frame-by-frame random jump, which strobed the light
     // on the walls beside each torch; that is kept for the collapse alone.
     const n = .82 + .18 * Math.sin(now * .013 + f.seed) + .10 * Math.sin(now * .031 + f.seed * 3) + Math.sin(now * .043 + f.seed * 5) * Math.sin(now * .0171 + f.seed * 2) * (.06 + heat * .08) + (collapsed ? (Math.random() - .5) * .5 : 0);
-    f.flame.scale.set(f.sx * (.9 + n * .15), f.sy * n, 1); f.halo.material.opacity = .3 * n * dim;
+    f.flame.scale.set(f.sx * (.9 + n * .15), f.sy * n, 1); f.halo.material.opacity = .17 * n * dim;
     if (f.upright) { f.upright.parent.getWorldQuaternion(Q); f.upright.quaternion.copy(Q.invert()); }
     for (const t of f.tongues) {
       t.ph += dt * t.rate * (1 + heat * .4); const k = t.ph % 1, sway = k * f.size * (running && f.upright ? .5 : .2);
       t.s.position.set(Math.sin(t.ph * 5 + t.seed) * sway, f.y + k * f.size * .55, Math.cos(t.ph * 4.3 + t.seed) * sway + (running && f.upright ? k * f.size * .5 : 0));
-      const sc = f.size * (1.05 - k * .6); t.s.scale.set(.42 * sc, 1.0 * sc, 1); t.s.material.opacity = Math.pow(Math.sin(k * Math.PI), .8) * .8 * dim;
+      const sc = f.size * (1.05 - k * .6); t.s.scale.set(.42 * sc, 1.0 * sc, 1); t.s.material.opacity = Math.pow(Math.sin(k * Math.PI), .8) * .55 * dim;
     }
     if (f.light) { f.light.intensity = f.base * n * dim; if (f.wall) f.light.color.copy(C1); }
   }
@@ -1640,7 +1640,7 @@ async function init() {
     coin: new THREE.MeshStandardMaterial({ color: 0xf8cf62, metalness: 1, roughness: .36 }), coinPile: new THREE.MeshStandardMaterial({ color: 0xffffff, metalness: 1, roughness: .4 }),     // each coin brings its own shade
   };
   { const { map, nrm } = paintedStone(); map.repeat.set(.6, .6); nrm.repeat.set(.6, .6);
-    mats.slab = std({ map, normalMap: nrm, normalScale: new THREE.Vector2(1, 1), roughness: .9, vertexColors: true, color: 0xe2b48a });
+    mats.slab = std({ map, normalMap: nrm, normalScale: new THREE.Vector2(.55, .55), roughness: 1, vertexColors: true, color: 0xe2b48a });   // matte: no glints
     mats.grout = std({ color: 0x8a5630, roughness: 1 }); }        // warm, light mortar: soft joints, not black lines
   mats.walls = [0, 1, 2, 3].map(() => { const { map, nrm } = carvedWall(); return std({ map, normalMap: nrm, normalScale: new THREE.Vector2(1.2, 1.2), roughness: .88 }); });
   { // the architecture in polished black granite inlaid with gold leaf, like the guardians
@@ -1707,7 +1707,7 @@ async function init() {
 
   { const envTex = torchlitEnvironment();
     for (const [m, k] of [[mats.gold, .8], [mats.goldSmooth, .9], [mats.coin, 1.2], [mats.coinPile, 1.1], [mats.heap, 1], [mats.heapCore, .5], [mats.brass, .9], [mats.bronze, .8],
-      [mats.column, .3], [mats.lintel, .3], [mats.columnRound, .3], [mats.papyrus, .3], [mats.marble, .7], [mats.chest, .6], [mats.capital, .35], [mats.binding, .35], [mats.pillar, .3], [mats.cornice, .35], [mats.ceil, .35], [mats.slab, .08], ...mats.walls.map(w => [w, .3])]) { m.envMap = envTex; m.envMapIntensity = k; m.needsUpdate = true; } }
+      [mats.column, .3], [mats.lintel, .3], [mats.columnRound, .3], [mats.papyrus, .3], [mats.marble, .7], [mats.chest, .6], [mats.capital, .35], [mats.binding, .35], [mats.pillar, .3], [mats.cornice, .35], [mats.ceil, .35], [mats.slab, 0], ...mats.walls.map(w => [w, .3])]) { m.envMap = envTex; m.envMapIntensity = k; m.needsUpdate = true; } }
   const loader = new GLTFLoader();
   // download progress for the loading screen: each file counts by its share of the total size (MB)
   const SHARE = { 'Moves.glb': .85, 'StatueBody.web.glb': .6, 'Explorer.web.glb': 1.65, 'anubis.glb': 4.5, 'vases.glb': .7 }, got = {};
