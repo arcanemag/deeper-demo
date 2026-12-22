@@ -2252,6 +2252,29 @@ async function init() {
 function dressHero() {
   const HIDE = /^Explorer_(Pack|PackBrass|PackFlap|PackLeather|Bedroll|Canteen|Rope)$/;
   hero.traverse(o => { if (o.isMesh && HIDE.test(o.name)) o.visible = false; });
+  // the hat sat high and wide: shrink it round the base of its crown and seat it lower on his head (bind-pose units, metres)
+  hero.traverse(o => { if (!o.isMesh || !/^Explorer_Hat/.test(o.name)) return; const a = o.geometry.attributes.position;
+    for (let i = 0; i < a.count; i++) a.setXYZ(i, a.getX(i) * .84, 1.725 + (a.getY(i) - 1.76) * .84, -.03 + (a.getZ(i) + .03) * .84);
+    a.needsUpdate = true; o.geometry.computeBoundingSphere(); });
+  // a leather jacket: the shirt (body and sleeves) copied, puffed out a little along its normals and dressed in brown
+  // leather, open down the front so the khaki shirt shows. It shares his skeleton, so it moves with him.
+  const jacketM = new THREE.MeshStandardMaterial({ color: 0x7a4a2c, roughness: .5, metalness: 0 }), jackets = [];
+  hero.traverse(o => { if (!o.isSkinnedMesh || !/^Male_Peasant_(Body|Arms)$/.test(o.name)) return; jackets.push(o); });
+  for (const o of jackets) {
+    const mats0 = Array.isArray(o.material) ? o.material : [o.material], src = o.geometry;
+    const groups = src.groups.length ? src.groups : [{ start: 0, count: src.index ? src.index.count : src.attributes.position.count, materialIndex: 0 }];
+    const g = src.clone(), pos = g.attributes.position, nor = g.attributes.normal, idx = [];
+    for (let i = 0; i < pos.count; i++) pos.setXYZ(i, pos.getX(i) + nor.getX(i) * .011, pos.getY(i) + nor.getY(i) * .011, pos.getZ(i) + nor.getZ(i) * .011);
+    for (const gr of groups) { if (mats0[gr.materialIndex].name !== 'MI_Peasant') continue;       // cloth only, not the bare forearms
+      for (let k = gr.start; k < gr.start + gr.count; k += 3) { const t = [0, 1, 2].map(j => src.index ? src.index.getX(k + j) : k + j);
+        const cx = t.reduce((s, v) => s + pos.getX(v), 0) / 3, cz = t.reduce((s, v) => s + pos.getZ(v), 0) / 3, cy = t.reduce((s, v) => s + pos.getY(v), 0) / 3;
+        if (cz > .02 && Math.abs(cx) < .075 && cy < 1.5) continue;                                 // the open front
+        idx.push(...t); } }
+    g.setIndex(idx); g.clearGroups();
+    const j = new THREE.SkinnedMesh(g, jacketM); j.name = o.name + '_Jacket'; j.castShadow = true; j.frustumCulled = false;
+    j.bind(o.skeleton, o.bindMatrix); o.parent.add(j);
+    const shirt = mats0.find(m => m.name === 'MI_Peasant'); if (shirt && shirt.map) { jacketM.map = shirt.map; jacketM.needsUpdate = true; }   // keep the shirt's folds and seams, in leather
+  }
   actions.Idle.play(); mixer.update(0); heroRoot.updateMatrixWorld(true);
   const W = n => hero.getObjectByName(n).getWorldPosition(new THREE.Vector3());
   const tr = W('thigh_r'), tl = W('thigh_l'), cr = W('clavicle_r'), chest = W('spine_03');
@@ -2279,12 +2302,17 @@ function dressHero() {
   const flap = new THREE.Mesh(new THREE.BoxGeometry(.27, .14, .012), new THREE.MeshStandardMaterial({ color: 0x3a2010, roughness: .6 })); flap.position.set(0, .045, .063); satchel.add(flap);
   const buckle = new THREE.Mesh(new THREE.BoxGeometry(.05, .04, .01), brass); buckle.position.set(0, -.02, .071); satchel.add(buckle);
   basis(satchel, fwd.clone().negate(), up, out); satchel.position.copy(tl).addScaledVector(out, .16).addScaledVector(up, -.1).addScaledVector(fwd, -.02);
-  // its strap: from the right shoulder, down across his back and his chest to the bag
-  const top = satchel.position.clone().addScaledVector(up, .12), sh = cr.clone().addScaledVector(up, .1).addScaledVector(side, .02);
-  const strap = new THREE.Group();
-  for (const k of [-1, 1]) { const d = fwd.clone().multiplyScalar(k);
-    const curve = new THREE.CatmullRomCurve3([sh.clone().addScaledVector(d, .02), sh.clone().addScaledVector(d, .1).addScaledVector(up, -.06), chest.clone().addScaledVector(d, .17), top.clone().addScaledVector(d, .03)]);
-    strap.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 24, .014, 6), leather)); }
+  // its strap: from the right shoulder, diagonally down across his back and his chest to the bag, laid on the
+  // surface of his jacket (found by casting rays at him in this pose) so it never sinks into him
+  const top = satchel.position.clone().addScaledVector(up, .12), sh = cr.clone().addScaledVector(up, .12).addScaledVector(side, .03);
+  const body = []; hero.traverse(o => { if (o.isSkinnedMesh && /_Jacket$/.test(o.name)) body.push(o); });
+  const R = new THREE.Raycaster(), strap = new THREE.Group();
+  for (const k of [-1, 1]) { const d = fwd.clone().multiplyScalar(k), pts = [];
+    for (let i = 0; i <= 10; i++) { const t = i / 10, p = sh.clone().lerp(top, t); p.y = THREE.MathUtils.lerp(sh.y, top.y, t);
+      R.set(p.clone().addScaledVector(d, 1), d.clone().negate()); const h = R.intersectObjects(body, false)[0];
+      pts.push(h ? h.point.addScaledVector(d, .018) : p.clone().addScaledVector(d, .2)); }
+    pts.unshift(sh.clone().addScaledVector(up, .02)); pts.push(top.clone().addScaledVector(d, .02));
+    strap.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 40, .016, 6), leather)); }
   for (const o of [whip, satchel, strap]) o.traverse(m => { if (m.isMesh) m.castShadow = true; });
   scene.add(whip, satchel, strap);
   hero.getObjectByName('pelvis').attach(whip); hero.getObjectByName('pelvis').attach(satchel); hero.getObjectByName('spine_03').attach(strap);
