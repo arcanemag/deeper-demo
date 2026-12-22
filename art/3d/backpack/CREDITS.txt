@@ -1,13 +1,4 @@
 Model Information:
-* title:	Mochila/backpack
-* source:	https://sketchfab.com/3d-models/mochilabackpack-7661ec0d555947af8f7b5279f5df8bd5
-* author:	alan.gonzalez.leon (https://sketchfab.com/alan.gonzalez.leon)
-
-Model License:
-* license type:	CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
-* requirements:	Author must be credited. Commercial use is allowed.
-
-Model Information:
 * title:	Traveler's backpack Dnd
 * source:	https://sketchfab.com/3d-models/travelers-backpack-dnd-eff643eabe034f5c92e7cf2f175ff782
 * author:	efforya (https://sketchfab.com/efforya)
@@ -16,15 +7,5 @@ Model License:
 * license type:	CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
 * requirements:	Author must be credited. Commercial use is allowed.
 
-Model Information:
-* title:	BackPack CC0
-* source:	https://sketchfab.com/3d-models/backpack-cc0-b828c67e4c6f4ee4b7cf692f7567a3db
-* author:	XOIAL (https://sketchfab.com/XOIAL)
-
-Model License:
-* license type:	SKETCHFAB Standard (https://sketchfab.com/licenses)
-* requirements:	Under basic restrictions, use worldwide, on all types of media, commercially or not, and in all types of derivative works
-
-Files: mochila.glb ("Mochila/backpack"), traveler.glb ("Traveler's backpack Dnd"), messenger.glb ("BackPack CC0").
-Changes made for DEEPER: converted to GLB with 512 px textures; scaled and fitted to the explorer's back. Being tried
-out (scene3d.js ?pack=); credit the chosen one in How to Play before it ships.
+Changes made for DEEPER: converted to GLB with 512 px textures; its loose shoulder straps cut off and replaced with
+straps fitted over the explorer's shoulders; scaled and set on his back. Credited in How to Play.
