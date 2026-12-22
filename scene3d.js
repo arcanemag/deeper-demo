@@ -1380,6 +1380,50 @@ function makeSconce(intensity = 12) {
 // "Egyptian pillar V2" by Kristiyan Marinov (Sketchfab, CC BY 4.0 — art/3d/column/CREDITS.txt), its carved signs and
 // bands gilded. Fitted on load to stand from the platform to the ceiling, a little slimmer than modelled.
 const COLUMN = { src: null };
+// "Eastern Arch - Avon Dam" by Will Andrews (Sketchfab, CC BY 4.0 — art/3d/arch/CREDITS.txt): an Egyptian-Revival gateway
+// of two pylon towers and lotus columns, fitted from the floor to the ceiling at every doorway, its passage along z.
+const ARCH = { src: null, halfW: 0, lintelY: 0, frontZ: 0 };
+// emblems over the doorways, one per room in turn (art/3d/emblems/CREDITS.txt): Eye of Horus, Udjat Eye of Ra, ankh, cobra
+const EMBLEMS = { list: [] };
+function fitArch(scene) {
+  const o = scene, R = new THREE.Raycaster(), w = new THREE.Group(); w.add(o);
+  const cast = (from, dir) => { w.updateMatrixWorld(true); R.set(from, dir); return R.intersectObject(w, true)[0] || null; };
+  const box = () => { w.updateMatrixWorld(true); return new THREE.Box3().setFromObject(w); };
+  let b = box(), sz = b.getSize(new THREE.Vector3());
+  if (sz.z > sz.x * 1.05) { o.rotation.y = Math.PI / 2; b = box(); }
+  let c = b.getCenter(new THREE.Vector3()); o.position.x -= c.x; o.position.z -= c.z; b = box();
+  // the passage floor: look straight down the middle from a third of the way up
+  const down = new THREE.Vector3(0, -1, 0), up = new THREE.Vector3(0, 1, 0);
+  const floor = cast(new THREE.Vector3(0, b.min.y + (b.max.y - b.min.y) * .3, 0), down), floorY = floor ? floor.point.y : b.min.y;
+  const k = (HEIGHT - .02) / (b.max.y - floorY);                             // passage floor to the tower tops fills the room
+  o.scale.multiplyScalar(k); o.position.multiplyScalar(k); b = box();
+  const f2 = cast(new THREE.Vector3(0, b.min.y + (b.max.y - b.min.y) * .3, 0), down);
+  o.position.y -= f2 ? f2.point.y : b.min.y; b = box();
+  ARCH.halfW = (b.max.x - b.min.x) / 2;
+  // the lintel: its underside seen from the passage, its top seen from above the centre, and its front face
+  const under = cast(new THREE.Vector3(0, .8, 0), up), over = cast(new THREE.Vector3(0, HEIGHT + 5, 0), down);
+  // the emblem sits on the lintel's front face: scan up the middle of the opening from the front to find where it starts and ends
+  const back = new THREE.Vector3(0, 0, -1); let yb = null, yt = null, zf = b.max.z;
+  for (let y = 1.5; y < HEIGHT; y += .04) {
+    const h = cast(new THREE.Vector3(0, y, 20), back), z = h ? h.point.z : -99;
+    if (yb === null) { if (z > b.max.z - 1.2) { yb = y; zf = z; } }
+    else if (z < zf - .3) { yt = y; break; }
+  }
+  if (yb === null) yb = HEIGHT * .7; if (yt === null) yt = Math.min(HEIGHT, yb + .9);
+  ARCH.lintelY = (yb + yt) / 2; ARCH.lintelH = yt - yb;
+  const front = cast(new THREE.Vector3(0, ARCH.lintelY, 20), back); ARCH.frontZ = front ? front.point.z : zf;
+  // the scan is grey concrete with a wet sheen: warm it to the tomb's sandstone and make it matte
+  w.traverse(m => { if (m.isMesh) { m.castShadow = true; m.receiveShadow = true;
+    m.material = new THREE.MeshStandardMaterial({ map: m.material.map, normalMap: m.material.normalMap, color: 0xd9b083, roughness: 1, metalness: 0 }); } });
+  return w;
+}
+function fitEmblem(scene, h) {                         // stand an emblem flat on the wall, facing +z, h tall, centred
+  const w = new THREE.Group(); w.add(scene); w.updateMatrixWorld(true); let b = new THREE.Box3().setFromObject(w), sz = b.getSize(new THREE.Vector3());
+  if (sz.z > sz.x) { scene.rotation.y = Math.PI / 2; w.updateMatrixWorld(true); b.setFromObject(w); sz = b.getSize(new THREE.Vector3()); }
+  const k = Math.min(h / sz.y, h * 1.6 / sz.x); scene.scale.multiplyScalar(k); w.updateMatrixWorld(true); b.setFromObject(w);
+  const c = b.getCenter(new THREE.Vector3()); scene.position.x -= c.x; scene.position.y -= c.y; scene.position.z -= b.min.z;
+  w.traverse(m => { if (m.isMesh) { m.castShadow = false; m.receiveShadow = true; } }); return w;
+}
 // painted turquoise bands on the pillar, edged in gold: one under the capital, one above the base ring
 function tealBands(mat) {
   mat.onBeforeCompile = sh => {
@@ -1534,11 +1578,15 @@ function buildSegment() {
     // doorway at the far end of the room
     // the jambs stop under the lintel: running them to the ceiling put their faces in exactly the same plane as the
     // lintel's, and the two flickered through each other in the top corners whenever the camera moved a hair
-    const jw = HALF_W - DOOR, jx = s * (DOOR + HALF_W) / 2;
-    box(g, mats.jamb, jw, 4.7, 1.2, jx, 4.7 / 2, -ROOM + .6, true);
-    box(g, mats.pillar, jw + .3, .4, 1.5, jx, 4.5, -ROOM + .6);
-    box(g, mats.pillar, jw + .3, .5, 1.5, jx, .25, -ROOM + .6);
-    const tv = put(g, G.torusRod, mats.binding, s * DOOR, 2.4, -ROOM + 1.2, true); tv.scale.y = 3.8;     // the round torus moulding up the jamb
+    if (ARCH.src) {                                                // the gateway fills the middle; plain carved wall either side of it
+      const w = HALF_W - ARCH.halfW + .05; box(g, mats.jamb, w, HEIGHT, 1.2, s * (HALF_W - w / 2), HEIGHT / 2, -ROOM + .6, true);
+    } else {
+      const jw = HALF_W - DOOR, jx = s * (DOOR + HALF_W) / 2;
+      box(g, mats.jamb, jw, 4.7, 1.2, jx, 4.7 / 2, -ROOM + .6, true);
+      box(g, mats.pillar, jw + .3, .4, 1.5, jx, 4.5, -ROOM + .6);
+      box(g, mats.pillar, jw + .3, .5, 1.5, jx, .25, -ROOM + .6);
+      const tv = put(g, G.torusRod, mats.binding, s * DOOR, 2.4, -ROOM + 1.2, true); tv.scale.y = 3.8;     // the round torus moulding up the jamb
+    }
     // torch in an iron holder on the wall, mid-room
     const t = makeSconce(); t.scale.setScalar(1.15); t.position.set(s * (HALF_W - .02), 2.5 + PLAT_H, -6.35); t.rotation.y = s > 0 ? Math.PI : 0; g.add(t);
     // hanging roots
@@ -1548,12 +1596,17 @@ function buildSegment() {
   }
   const doorLight = new THREE.PointLight(0xffa060, 22, 11, 2); doorLight.position.set(0, 1.7, -ROOM + 2.1); g.add(doorLight);
   // (no standing braziers at the doorway any more: the snake fire bowls on the pedestals light the hall)
-  box(g, mats.lintel, HALF_W * 2, HEIGHT - 4.7, 1.2, 0, 4.7 + (HEIGHT - 4.7) / 2, -ROOM + .6);       // lintel
-  { const th = put(g, G.torusRod, mats.binding, 0, 4.75, -ROOM + 1.22, true); th.scale.y = 4.4; th.rotation.z = Math.PI / 2; }   // and across the top
-  box(g, mats.gold, DOOR * 2, .2, 1.3, 0, 4.6, -ROOM + .6);
-  put(g, G.cornice, mats.cornice, 0, HEIGHT - .52, -ROOM + 1.2, true);                          // gorge cornice over the doorway
-  put(g, G.wingedSun, mats.wingedSun, 0, 5.2, -ROOM + 1.215);                                     // and the winged sun under it
-  addGlint(g, 0, 5.16, -ROOM + 1.4, .9);
+  if (ARCH.src) {                                                  // the gateway, and on its lintel this room's emblem
+    const arch = ARCH.src.clone(true); arch.position.set(0, 0, -ROOM + .6); g.add(arch);
+    g.userData.emblems = EMBLEMS.list.map(e => { const o = e.clone(true); o.position.set(0, ARCH.lintelY, -ROOM + .6 + ARCH.frontZ + .03); o.visible = false; g.add(o); return o; });
+  } else {
+    box(g, mats.lintel, HALF_W * 2, HEIGHT - 4.7, 1.2, 0, 4.7 + (HEIGHT - 4.7) / 2, -ROOM + .6);       // lintel
+    { const th = put(g, G.torusRod, mats.binding, 0, 4.75, -ROOM + 1.22, true); th.scale.y = 4.4; th.rotation.z = Math.PI / 2; }   // and across the top
+    box(g, mats.gold, DOOR * 2, .2, 1.3, 0, 4.6, -ROOM + .6);
+    put(g, G.cornice, mats.cornice, 0, HEIGHT - .52, -ROOM + 1.2, true);                          // gorge cornice over the doorway
+    put(g, G.wingedSun, mats.wingedSun, 0, 5.2, -ROOM + 1.215);                                     // and the winged sun under it
+    addGlint(g, 0, 5.16, -ROOM + 1.4, .9);
+  }
   { // a cool beam from a gap in the roof: a real light making a pool on the floor, and its shaft in the haze
     const z = -ROOM * .58, x = 0, sp = new THREE.SpotLight(0x7fe0e0, 22, 9, .38, .9, 1.2);   // centred over the walkway
     sp.position.set(x, HEIGHT - .1, z); sp.target.position.set(x, 0, z); g.add(sp, sp.target);
@@ -1583,6 +1636,7 @@ function placeSegments() {
   for (let r = room - 1; r < room - 1 + SEGMENTS; r++) {
     const s = segs[((r % SEGMENTS) + SEGMENTS) % SEGMENTS]; s.position.z = -r * ROOM;
     const kit = kitOf(r); s.userData.kits.forEach((k, i) => k.visible = i === kit); showCreatures(s, r);
+    (s.userData.emblems || []).forEach((e, i, a) => e.visible = i === ((r % a.length) + a.length) % a.length);   // a different emblem over every doorway
   }
 }
 
@@ -2118,14 +2172,15 @@ async function init() {
       [mats.column, .3], [mats.jamb, .3], [mats.lintel, .3], [mats.columnRound, .06], [mats.papyrus, .3], [mats.coffin, .8], [mats.nemes, .6], [mats.lapis, .6], [mats.turq, .6], [mats.carnelian, .6], [mats.lapisGold, .6], [mats.eyeWhite, .4], [mats.marble, .4], [mats.chest, .6], [mats.capital, .35], [mats.binding, .35], [mats.pillar, .3], [mats.cornice, .35], [mats.ceil, .35], [mats.slab, .42], ...mats.walls.map(w => [w, .5])]) { m.envMap = envTex; m.envMapIntensity = k; m.needsUpdate = true; } }
   const loader = new GLTFLoader();
   // download progress for the loading screen: each file counts by its share of the total size (MB)
-  const SHARE = { 'Moves.glb': .85, 'StatueBody.web.glb': .6, 'Explorer.web.glb': 1.65, 'anubis.glb': 4.5, 'vases.glb': .7, 'chest.glb': 1.1, 'sarcophagus.glb': 2.8, 'torch.glb': 1.9, 'brazier-snake.glb': 2.3, 'pillar.glb': 2.5, 'scorpion.glb': 3, 'snakes.glb': 4.4 }, got = {};
+  const SHARE = { 'Moves.glb': .85, 'StatueBody.web.glb': .6, 'Explorer.web.glb': 1.65, 'anubis.glb': 4.5, 'vases.glb': .7, 'chest.glb': 1.1, 'sarcophagus.glb': 2.8, 'torch.glb': 1.9, 'brazier-snake.glb': 2.3, 'pillar.glb': 2.5, 'scorpion.glb': 3, 'snakes.glb': 4.4, 'arch.glb': 6.4, 'udjat.glb': 2.3, 'horus.glb': .5, 'ankh.glb': .3, 'uraeus.glb': .2 }, got = {};
   const load = url => { const k = url.split('/').pop();
     const tell = f => { got[k] = f; let s = 0, t = 0; for (const n in SHARE) { s += (got[n] || 0) * SHARE[n]; t += SHARE[n]; } document.dispatchEvent(new CustomEvent('scene3d-progress', { detail: s / t })); };
     return loader.loadAsync(url, e => { if (e.total) tell(e.loaded / e.total); }).then(g => { tell(1); return g; }); };
-  const [lib, statueBody, anubis, vases, chests, sarcGltf, torchGltf, bTall, bSnake, pillarGltf, scorpGltf, snakeGltf] = await Promise.all([load('art/3d/explorer/Moves.glb'), load('art/3d/explorer/StatueBody.web.glb').catch(() => null),
+  const [lib, statueBody, anubis, vases, chests, sarcGltf, torchGltf, bTall, bSnake, pillarGltf, scorpGltf, snakeGltf, archGltf, ...emblemGltfs] = await Promise.all([load('art/3d/explorer/Moves.glb'), load('art/3d/explorer/StatueBody.web.glb').catch(() => null),
     load('art/3d/anubis/anubis.glb').catch(() => null), load('art/3d/pottery/vases.glb').catch(() => null), load('art/3d/chest/chest.glb').catch(() => null), load('art/3d/sarcophagus/sarcophagus.glb').catch(() => null), load('art/3d/torch/torch.glb').catch(() => null),
     null, load('art/3d/brazier/brazier-snake.glb').catch(() => null), load('art/3d/column/pillar.glb').catch(() => null),
-    load('art/3d/creatures/scorpion.glb').catch(() => null), load('art/3d/creatures/snakes.glb').catch(() => null)]);
+    load('art/3d/creatures/scorpion.glb').catch(() => null), load('art/3d/creatures/snakes.glb').catch(() => null),
+    load('art/3d/arch/arch.glb').catch(() => null), ...['horus', 'udjat', 'ankh', 'uraeus'].map(n => load('art/3d/emblems/' + n + '.glb').catch(() => null))]);
   if (bTall) BRAZ.tall = fitModel(bTall.scene, 1.7);
   if (bSnake) BRAZ.snake = fitModel(bSnake.scene, .55);
   if (pillarGltf) { const f = fitModel(pillarGltf.scene, HEIGHT - PLAT_H - .01); f.g.scale.set(.78, 1, .78); COLUMN.src = f.g;
@@ -2135,6 +2190,11 @@ async function init() {
     const k = size / (byLength ? Math.max(sz.x, sz.z) : sz.y), w = new THREE.Group(); w.add(o); o.scale.multiplyScalar(k); w.updateMatrixWorld(true);
     const b2 = new THREE.Box3().setFromObject(w), c = b2.getCenter(new THREE.Vector3()); o.position.x -= c.x; o.position.z -= c.z; o.position.y -= b2.min.y;
     w.traverse(m => { if (m.isMesh) { m.castShadow = true; m.receiveShadow = true; m.frustumCulled = false; } }); return w; };
+  if (archGltf) {
+    ARCH.src = fitArch(archGltf.scene);
+    const h = Math.max(.35, Math.min(.8, ARCH.lintelH * .78));
+    for (const e of emblemGltfs) if (e) { const f = fitEmblem(e.scene, h); f.traverse(m => { if (m.isMesh && m.material) { m.material.envMap = tex.env; m.material.envMapIntensity = .7; } }); EMBLEMS.list.push(f); }
+  }
   if (scorpGltf) { CRIT.scorp = fitSkinned(scorpGltf, CRIT.SCORP_L, true); CRIT.scorpClips = scorpGltf.animations; }
   if (snakeGltf) { CRIT.snakes = fitSkinned(snakeGltf, CRIT.SNAKE_L, true); CRIT.snakeClip = snakeGltf.animations[0] || null; }
   if (sarcGltf) {      // lie it along z, SARC.L long, base on the ground, centred

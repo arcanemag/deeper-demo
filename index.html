@@ -1515,7 +1515,7 @@
 <script src="desktop-ledger.js"></script>
 <script src="audio.js?v=12011400"></script>
 <script type="importmap">{"imports":{"three":"./vendor/three/three.module.min.js"}}</script>
-<script type="module" src="scene3d.js?v=12241000"></script>
+<script type="module" src="scene3d.js?v=12241330"></script>
 <script>
 // true once the 3D scene (scene3d.js) has loaded and taken over from the 2D picture scene
 const S3D = () => !!(window.SCENE3D && window.SCENE3D.ready);
@@ -2091,7 +2091,7 @@ function showEscape(win,perfect,auto){
   const arts=['Scarab of Dawn','Eye of Horus shard','Canopic seal','Ankh fragment','Bastet idol'];
   $('scrim').className='scrim show';
   $('scrim').innerHTML=`
-    <div class="banner">${auto?'🏆 MAX WIN!':(perfect?'⚡ PERFECT ESCAPE!':'🎉 YOU ESCAPED!')}</div>
+    <div class="banner">${auto?'🏆 MAX WIN!':(perfect?'⚡ PERFECT ESCAPE!':'YOU ESCAPED!')}</div>
     <div class="hugex">${mul(pos).toFixed(2)}x</div>
     <div class="wonbox"><div class="k">YOU WON</div><div class="v">${fmt(win)}</div><div class="pf">+${fmt(win-roundStake())} profit on your ${fmt(roundStake())} bet${bets[1].on?'s':''}</div></div>
     ${earlierTakes()}
@@ -2167,8 +2167,13 @@ function openHelp(){
         <li>Pillars: <a href="https://sketchfab.com/3d-models/egyptian-pillar-v2-419bd94cc1f8424ea5978dde97bb3b4d" target="_blank" rel="noopener">"Egyptian pillar V2"</a> by Kristiyan Marinov</li>
         <li>Scorpions: <a href="https://sketchfab.com/3d-models/scorpion-4c0fd62d33ab4d2592ee0a1d985a480d" target="_blank" rel="noopener">"Scorpion"</a> by anthonyvanoo</li>
         <li>Snakes: <a href="https://sketchfab.com/3d-models/snake-attack-animations-multiple-83c4290cd4b648fd942d4bbc2280a3f6" target="_blank" rel="noopener">"Snake attack Animations"</a> by Imagigoo</li>
+        <li>Doorway arches: <a href="https://sketchfab.com/3d-models/eastern-arch-avon-dam-avon-new-south-wales-5030d8ce07c94496a887c3bafed9f32a" target="_blank" rel="noopener">"Eastern Arch - Avon Dam"</a> by Will Andrews</li>
+        <li>Eye of Horus: <a href="https://sketchfab.com/3d-models/olho-de-horus-096e1889564d4e9c8836c7805c1ecebf" target="_blank" rel="noopener">"Olho de Hórus"</a> by Cayo Aguiar (3D Inclusivo)</li>
+        <li>Ankh: <a href="https://sketchfab.com/3d-models/ankh-asset-fbeb7776320b47ff81060097d17d2669" target="_blank" rel="noopener">"Ankh Asset"</a> by scrampunk</li>
+        <li>Uraeus: <a href="https://sketchfab.com/3d-models/uraeus-jrt-da7eee88b55d4347982cb7dffa50da38" target="_blank" rel="noopener">"Uraeus (jrt)"</a> by shimtimultimedia</li>
+        <li>Eye of Ra: <a href="https://sketchfab.com/3d-models/udjat-eye-of-ra-1297-1185-bce-7300d219ed944585ace4b2509bef4f6e" target="_blank" rel="noopener">"Udjat Eye of Ra"</a> by the Minneapolis Institute of Art (CC0)</li>
       </ul>
-      <p>All models licensed under <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>.</p>
+      <p>All models licensed under <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a> unless noted.</p>
     </details>
     <button class="mclose" onclick="closeModal()">GOT IT</button>`;
 }

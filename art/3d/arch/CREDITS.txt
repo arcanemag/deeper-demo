@@ -1,0 +1,11 @@
+Model Information:
+* title:	Eastern Arch - Avon Dam, Avon, New South Wales
+* source:	https://sketchfab.com/3d-models/eastern-arch-avon-dam-avon-new-south-wales-5030d8ce07c94496a887c3bafed9f32a
+* author:	Will Andrews (https://sketchfab.com/wandrews)
+
+Model License:
+* license type:	CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
+* requirements:	Author must be credited. Commercial use is allowed.
+
+Changes made for DEEPER: converted to GLB, simplified to ~75k triangles with 1024 px textures, rescaled and
+re-coloured as warm matte sandstone; one copy frames every doorway. Credited in How to Play.
