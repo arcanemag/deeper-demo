@@ -1380,6 +1380,15 @@ function makeSconce(intensity = 12) {
 // "Egyptian pillar V2" by Kristiyan Marinov (Sketchfab, CC BY 4.0 — art/3d/column/CREDITS.txt), its carved signs and
 // bands gilded. Fitted on load to stand from the platform to the ceiling, a little slimmer than modelled.
 const COLUMN = { src: null };
+// emblems over the doorways, one per room in turn (art/3d/emblems/CREDITS.txt): Eye of Horus, Udjat Eye of Ra, ankh, cobra
+const EMBLEMS = { list: [] };
+function fitEmblem(scene, h) {                         // stand an emblem flat on the wall, facing +z, h tall, centred
+  const w = new THREE.Group(); w.add(scene); w.updateMatrixWorld(true); let b = new THREE.Box3().setFromObject(w), sz = b.getSize(new THREE.Vector3());
+  if (sz.z > sz.x) { scene.rotation.y = Math.PI / 2; w.updateMatrixWorld(true); b.setFromObject(w); sz = b.getSize(new THREE.Vector3()); }
+  const k = Math.min(h / sz.y, h * 1.6 / sz.x); scene.scale.multiplyScalar(k); w.updateMatrixWorld(true); b.setFromObject(w);
+  const c = b.getCenter(new THREE.Vector3()); scene.position.x -= c.x; scene.position.y -= c.y; scene.position.z -= b.min.z;
+  w.traverse(m => { if (m.isMesh) { m.castShadow = false; m.receiveShadow = true; } }); return w;
+}
 // painted turquoise bands on the pillar, edged in gold: one under the capital, one above the base ring
 function tealBands(mat) {
   mat.onBeforeCompile = sh => {
@@ -1552,7 +1561,8 @@ function buildSegment() {
   { const th = put(g, G.torusRod, mats.binding, 0, 4.75, -ROOM + 1.22, true); th.scale.y = 4.4; th.rotation.z = Math.PI / 2; }   // and across the top
   box(g, mats.gold, DOOR * 2, .2, 1.3, 0, 4.6, -ROOM + .6);
   put(g, G.cornice, mats.cornice, 0, HEIGHT - .52, -ROOM + 1.2, true);                          // gorge cornice over the doorway
-  put(g, G.wingedSun, mats.wingedSun, 0, 5.2, -ROOM + 1.215);                                     // and the winged sun under it
+  // on the lintel this room's emblem, one of them shown per room
+  g.userData.emblems = EMBLEMS.list.map(e => { const o = e.clone(true); o.position.set(0, 5.2, -ROOM + 1.22); o.visible = false; g.add(o); return o; });
   addGlint(g, 0, 5.16, -ROOM + 1.4, .9);
   { // a cool beam from a gap in the roof: a real light making a pool on the floor, and its shaft in the haze
     const z = -ROOM * .58, x = 0, sp = new THREE.SpotLight(0x7fe0e0, 22, 9, .38, .9, 1.2);   // centred over the walkway
@@ -1583,6 +1593,7 @@ function placeSegments() {
   for (let r = room - 1; r < room - 1 + SEGMENTS; r++) {
     const s = segs[((r % SEGMENTS) + SEGMENTS) % SEGMENTS]; s.position.z = -r * ROOM;
     const kit = kitOf(r); s.userData.kits.forEach((k, i) => k.visible = i === kit); showCreatures(s, r);
+    (s.userData.emblems || []).forEach((e, i, a) => e.visible = i === ((r % a.length) + a.length) % a.length);   // a different emblem over every doorway
   }
 }
 
@@ -2118,14 +2129,15 @@ async function init() {
       [mats.column, .3], [mats.jamb, .3], [mats.lintel, .3], [mats.columnRound, .06], [mats.papyrus, .3], [mats.coffin, .8], [mats.nemes, .6], [mats.lapis, .6], [mats.turq, .6], [mats.carnelian, .6], [mats.lapisGold, .6], [mats.eyeWhite, .4], [mats.marble, .4], [mats.chest, .6], [mats.capital, .35], [mats.binding, .35], [mats.pillar, .3], [mats.cornice, .35], [mats.ceil, .35], [mats.slab, .42], ...mats.walls.map(w => [w, .5])]) { m.envMap = envTex; m.envMapIntensity = k; m.needsUpdate = true; } }
   const loader = new GLTFLoader();
   // download progress for the loading screen: each file counts by its share of the total size (MB)
-  const SHARE = { 'Moves.glb': .85, 'StatueBody.web.glb': .6, 'Explorer.web.glb': 1.65, 'anubis.glb': 4.5, 'vases.glb': .7, 'chest.glb': 1.1, 'sarcophagus.glb': 2.8, 'torch.glb': 1.9, 'brazier-snake.glb': 2.3, 'pillar.glb': 2.5, 'scorpion.glb': 3, 'snakes.glb': 4.4 }, got = {};
+  const SHARE = { 'Moves.glb': .85, 'StatueBody.web.glb': .6, 'Explorer.web.glb': 1.65, 'anubis.glb': 4.5, 'vases.glb': .7, 'chest.glb': 1.1, 'sarcophagus.glb': 2.8, 'torch.glb': 1.9, 'brazier-snake.glb': 2.3, 'pillar.glb': 2.5, 'scorpion.glb': 3, 'snakes.glb': 4.4, 'udjat.glb': 2.3, 'horus.glb': .5, 'ankh.glb': .3, 'uraeus.glb': .2 }, got = {};
   const load = url => { const k = url.split('/').pop();
     const tell = f => { got[k] = f; let s = 0, t = 0; for (const n in SHARE) { s += (got[n] || 0) * SHARE[n]; t += SHARE[n]; } document.dispatchEvent(new CustomEvent('scene3d-progress', { detail: s / t })); };
     return loader.loadAsync(url, e => { if (e.total) tell(e.loaded / e.total); }).then(g => { tell(1); return g; }); };
-  const [lib, statueBody, anubis, vases, chests, sarcGltf, torchGltf, bTall, bSnake, pillarGltf, scorpGltf, snakeGltf] = await Promise.all([load('art/3d/explorer/Moves.glb'), load('art/3d/explorer/StatueBody.web.glb').catch(() => null),
+  const [lib, statueBody, anubis, vases, chests, sarcGltf, torchGltf, bTall, bSnake, pillarGltf, scorpGltf, snakeGltf, ...emblemGltfs] = await Promise.all([load('art/3d/explorer/Moves.glb'), load('art/3d/explorer/StatueBody.web.glb').catch(() => null),
     load('art/3d/anubis/anubis.glb').catch(() => null), load('art/3d/pottery/vases.glb').catch(() => null), load('art/3d/chest/chest.glb').catch(() => null), load('art/3d/sarcophagus/sarcophagus.glb').catch(() => null), load('art/3d/torch/torch.glb').catch(() => null),
     null, load('art/3d/brazier/brazier-snake.glb').catch(() => null), load('art/3d/column/pillar.glb').catch(() => null),
-    load('art/3d/creatures/scorpion.glb').catch(() => null), load('art/3d/creatures/snakes.glb').catch(() => null)]);
+    load('art/3d/creatures/scorpion.glb').catch(() => null), load('art/3d/creatures/snakes.glb').catch(() => null),
+    ...['horus', 'udjat', 'ankh', 'uraeus'].map(n => load('art/3d/emblems/' + n + '.glb').catch(() => null))]);
   if (bTall) BRAZ.tall = fitModel(bTall.scene, 1.7);
   if (bSnake) BRAZ.snake = fitModel(bSnake.scene, .55);
   if (pillarGltf) { const f = fitModel(pillarGltf.scene, HEIGHT - PLAT_H - .01); f.g.scale.set(.78, 1, .78); COLUMN.src = f.g;
@@ -2135,6 +2147,7 @@ async function init() {
     const k = size / (byLength ? Math.max(sz.x, sz.z) : sz.y), w = new THREE.Group(); w.add(o); o.scale.multiplyScalar(k); w.updateMatrixWorld(true);
     const b2 = new THREE.Box3().setFromObject(w), c = b2.getCenter(new THREE.Vector3()); o.position.x -= c.x; o.position.z -= c.z; o.position.y -= b2.min.y;
     w.traverse(m => { if (m.isMesh) { m.castShadow = true; m.receiveShadow = true; m.frustumCulled = false; } }); return w; };
+  for (const e of emblemGltfs) if (e) { const f = fitEmblem(e.scene, .78); f.traverse(m => { if (m.isMesh && m.material) { m.material.envMap = tex.env; m.material.envMapIntensity = .7; } }); EMBLEMS.list.push(f); }
   if (scorpGltf) { CRIT.scorp = fitSkinned(scorpGltf, CRIT.SCORP_L, true); CRIT.scorpClips = scorpGltf.animations; }
   if (snakeGltf) { CRIT.snakes = fitSkinned(snakeGltf, CRIT.SNAKE_L, true); CRIT.snakeClip = snakeGltf.animations[0] || null; }
   if (sarcGltf) {      // lie it along z, SARC.L long, base on the ground, centred
@@ -2181,17 +2194,18 @@ async function init() {
 
   // The explorer: a realistic-proportioned body, outfit, head, hat and pack assembled by
   // tools/build_explorer.py; his movements come from the animation library, which shares the skeleton.
-  const [gltf, ally] = await Promise.all([load('art/3d/explorer/Explorer.web.glb'), load('art/3d/allyce/allyce.glb').catch(() => null)]);
-  if (ally) return setupAllyce(gltf, ally, lib);
+  // (Allyce, setupAllyce below, stood in for him for a while; he is back as the hero)
+  const gltf = await load('art/3d/explorer/Explorer.web.glb');
   hero = gltf.scene; hero.scale.setScalar(HERO_SCALE);
   hero.traverse(o => {
     if (!o.isMesh) return;
     o.frustumCulled = false; o.castShadow = true;
     const m = o.material;
     if (/Hair/i.test(m.name)) { m.color.setHex(0x4a2e18); m.transparent = false; m.alphaTest = .35; m.side = THREE.DoubleSide; m.depthWrite = true; }   // the pack's hair is grey, made to be tinted
+    if (m.name === 'MI_Peasant') m.color.setHex(0xd8b88c);       // the cream shirt goes khaki, the trousers a warmer brown
     if (m.normalScale) m.normalScale.multiplyScalar(.8);
     if (DETAIL_OF[m.name]) surfaceDetail(m, DETAIL_OF[m.name]);
-    const tint = { Canvas: 0x6b5a34, CanvasDark: 0x4f4226, Bedroll: 0x7a3526, Leather: 0x4a2a13, Brass: 0xb58d3c, Rope: 0xa58c58, Canteen: 0x3f4d3c, Felt: 0x553a1c, Band: 0x1c1108 }[m.name]; if (tint) m.color.setHex(tint);
+    const tint = { Canvas: 0x6b5a34, CanvasDark: 0x4f4226, Bedroll: 0x7a3526, Leather: 0x4a2a13, Brass: 0xb58d3c, Rope: 0xa58c58, Canteen: 0x3f4d3c, Felt: 0x3a2614, Band: 0x120904 }[m.name]; if (tint) m.color.setHex(tint);
   });
   heroRoot = new THREE.Group(); heroRoot.add(hero); scene.add(heroRoot);
   const blob = new THREE.Mesh(new THREE.CircleGeometry(.55, 20), new THREE.MeshBasicMaterial({ color: 0, transparent: true, opacity: .16, depthWrite: false }));
@@ -2229,7 +2243,122 @@ async function init() {
     hand.add(torch);
   } else { torch.position.set(.3, 1.1, 0); hero.add(torch); }
   API._torch = torch; torchObj = torch; torchHome = { parent: torch.parent, p: torch.position.clone(), q: torch.quaternion.clone(), s: torch.scale.clone(), base: torch.userData.rec.base };
+  dressHero();
   finishHero('hand_r');
+}
+// his kit, restyled as a pulp adventurer: the big hiking pack and bedroll give way to a leather satchel on a strap
+// across his body, and a coiled bullwhip hangs at his right hip. Everything is placed in his idle pose and then
+// handed to a bone (pelvis or chest), so it moves with him.
+function dressHero() {
+  const HIDE = /^Explorer_(Pack|PackBrass|PackFlap|PackLeather|Bedroll|Canteen|Rope)$/;
+  hero.traverse(o => { if (o.isMesh && HIDE.test(o.name)) o.visible = false; });
+  // the hat sat high and wide: shrink it round the base of its crown and seat it lower on his head (bind-pose units, metres)
+  hero.traverse(o => { if (!o.isMesh || !/^Explorer_Hat/.test(o.name)) return; const a = o.geometry.attributes.position;
+    for (let i = 0; i < a.count; i++) a.setXYZ(i, a.getX(i) * .84, 1.725 + (a.getY(i) - 1.76) * .84, -.03 + (a.getZ(i) + .03) * .84);
+    a.needsUpdate = true; o.geometry.computeBoundingSphere(); });
+  // cowboy boots instead of floppy cavalier ones: the flared, turned-down tops are drawn in to a straight shaft
+  // round the leg, and the toes narrow to a point
+  hero.traverse(o => { if (!o.isSkinnedMesh || !/Male_Peasant_Feet/.test(o.name + ' ' + o.parent.name)) return;
+    const a = o.geometry.attributes.position, mid = {};
+    for (let i = 0; i < a.count; i++) { const sd = a.getX(i) > 0 ? 1 : -1, b = sd * 100 + Math.round(a.getY(i) / .03); (mid[b] = mid[b] || [0, 0, 0])[0] += a.getX(i); mid[b][1] += a.getZ(i); mid[b][2]++; }
+    const shin = { 1: mid[100 + 6], '-1': mid[-100 + 6] };                   // the leg's centre just above the ankle
+    for (let i = 0; i < a.count; i++) { let x = a.getX(i), z = a.getZ(i); const y = a.getY(i), sd = x > 0 ? 1 : -1, c = shin[sd];
+      const cx = c[0] / c[2], cz = c[1] / c[2];
+      const k = THREE.MathUtils.lerp(1, .68, THREE.MathUtils.smoothstep(y, .24, .4)) * THREE.MathUtils.lerp(1, .86, THREE.MathUtils.smoothstep(y, .34, .4));   // the shaft, its folded top band drawn in flush
+      x = cx + (x - cx) * k; z = cz + (z - cz) * k;
+      if (y < .12) x = cx + (x - cx) * THREE.MathUtils.lerp(1, .5, THREE.MathUtils.smoothstep(z, cz + .04, cz + .17));   // the pointed toe
+      a.setXYZ(i, x, y, z); }
+    a.needsUpdate = true; o.geometry.computeVertexNormals(); });
+  // and the baggy trouser bottoms that ballooned over them are slimmed, tucked into the boot tops
+  hero.traverse(o => { if (!o.isSkinnedMesh || !/Male_Peasant_Legs/.test(o.name + ' ' + o.parent.name)) return;
+    const a = o.geometry.attributes.position, mid = {};
+    for (let i = 0; i < a.count; i++) { const b = (a.getX(i) > 0 ? 100 : -100) + Math.round(a.getY(i) / .04); (mid[b] = mid[b] || [0, 0, 0])[0] += a.getX(i); mid[b][1] += a.getZ(i); mid[b][2]++; }
+    for (let i = 0; i < a.count; i++) { const y = a.getY(i); if (y > .7) continue; const c = mid[(a.getX(i) > 0 ? 100 : -100) + Math.round(y / .04)];
+      const cx = c[0] / c[2], cz = c[1] / c[2], k = THREE.MathUtils.lerp(.72, 1, THREE.MathUtils.smoothstep(y, .45, .7));
+      a.setX(i, cx + (a.getX(i) - cx) * k); a.setZ(i, cz + (a.getZ(i) - cz) * k); }
+    a.needsUpdate = true; o.geometry.computeVertexNormals(); });
+  // a leather jacket: the shirt (body and sleeves) copied, puffed out a little along its normals and dressed in brown
+  // leather, open down the front so the khaki shirt shows. It shares his skeleton, so it moves with him.
+  const hide = (() => { const c = document.createElement('canvas'); c.width = c.height = 256; const g = c.getContext('2d');   // worn brown leather: mottled, scuffed lighter, creased
+    g.fillStyle = '#4a2a16'; g.fillRect(0, 0, 256, 256);
+    for (let i = 0; i < 900; i++) { const l = Math.random(); g.fillStyle = `rgba(${l > .5 ? '120,74,40' : '30,16,8'},${.05 + Math.random() * .1})`; g.beginPath(); g.arc(Math.random() * 256, Math.random() * 256, 2 + Math.random() * 14, 0, 7); g.fill(); }
+    g.strokeStyle = 'rgba(20,10,4,.35)'; g.lineWidth = 1;
+    for (let i = 0; i < 60; i++) { const x = Math.random() * 256, y = Math.random() * 256; g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo(x + rnd(-20, 20), y + rnd(-6, 6), x + rnd(-30, 30), y + rnd(-10, 10)); g.stroke(); }
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; return t; })();
+  const jacketM = new THREE.MeshStandardMaterial({ map: hide, color: 0xffffff, roughness: .42, metalness: 0 }), jackets = [];
+  hero.traverse(o => { if (o.isSkinnedMesh && /Male_Peasant_(Body|Arms)/.test(o.name + ' ' + o.parent.name)) jackets.push(o); });
+  // his arm bones in the bind pose (arms straight out along x), measured from the model: shoulder, elbow, wrist
+  const ARM_X = [.192, .443, .683], ARM_Y = 1.456, ARM_Z = -.068;
+  // a point's place along the arm (0 shoulder, 1 elbow, 2 wrist) and the sleeve's radius there
+  const along = ax => ax < ARM_X[1] ? (ax - ARM_X[0]) / (ARM_X[1] - ARM_X[0]) : 1 + (ax - ARM_X[1]) / (ARM_X[2] - ARM_X[1]);
+  const sleeveR = t => t < 1 ? THREE.MathUtils.lerp(.076, .062, Math.max(0, t)) : THREE.MathUtils.lerp(.062, .048, Math.min(1, t - 1));
+  const onTube = (v, r) => { const ax = Math.abs(v.x), k = THREE.MathUtils.smoothstep(ax, .15, .23); if (!k) return;
+    const d = new THREE.Vector2(v.y - ARM_Y, v.z - ARM_Z); if (d.lengthSq() < 1e-8) return; d.setLength(r(along(ax)));
+    v.y = THREE.MathUtils.lerp(v.y, ARM_Y + d.x, k); v.z = THREE.MathUtils.lerp(v.z, ARM_Z + d.y, k); };
+  for (const o of jackets) {
+    const cloth = o.material.name === 'MI_Peasant', src = o.geometry, v = new THREE.Vector3(), nv = new THREE.Vector3();
+    if (cloth) {   // the shirt's own puffed sleeves are drawn in to just inside the jacket's, so they never show through
+      const a = src.attributes.position; for (let i = 0; i < a.count; i++) { v.fromBufferAttribute(a, i); onTube(v, t => sleeveR(t) - .014); a.setXYZ(i, v.x, v.y, v.z); }
+      a.needsUpdate = true; src.computeVertexNormals(); }
+    const g = src.clone(), pos = g.attributes.position, nor = g.attributes.normal, idx = [];
+    for (let i = 0; i < pos.count; i++) { v.fromBufferAttribute(pos, i).addScaledVector(nv.fromBufferAttribute(nor, i), .016); onTube(v, sleeveR); pos.setXYZ(i, v.x, v.y, v.z); }
+    const n = g.index ? g.index.count : pos.count;
+    for (let k = 0; k < n; k += 3) { const t = [0, 1, 2].map(j => g.index ? g.index.getX(k + j) : k + j);
+      const cx = t.reduce((s, q) => s + pos.getX(q), 0) / 3, cz = t.reduce((s, q) => s + pos.getZ(q), 0) / 3, cy = t.reduce((s, q) => s + pos.getY(q), 0) / 3;
+      if (!cloth && Math.abs(cx) > ARM_X[2] - .012) continue;                                     // sleeves run to the wrist; the hands stay bare
+      if (cz > .02 && Math.abs(cx) < .075 && cy < 1.5) continue;                                 // the open front
+      if (cy < 1.09 && Math.abs(cx) < .3) continue;                                              // it ends at the waist: the khaki shirt shows below
+      idx.push(...t); }
+    g.setIndex(idx); g.computeVertexNormals();
+    const jk = new THREE.SkinnedMesh(g, jacketM); jk.name = o.name + '_Jacket'; jk.castShadow = true; jk.frustumCulled = false;
+    jk.bind(o.skeleton, o.bindMatrix); o.parent.add(jk);
+  }
+  actions.Idle.play(); mixer.update(0); heroRoot.updateMatrixWorld(true);
+  const W = n => hero.getObjectByName(n).getWorldPosition(new THREE.Vector3());
+  const tr = W('thigh_r'), tl = W('thigh_l'), cr = W('clavicle_r'), chest = W('spine_03');
+  const up = new THREE.Vector3(0, 1, 0), side = tr.clone().sub(tl).setY(0).normalize(), fwd = new THREE.Vector3().crossVectors(up, side);
+  const basis = (o, x, y, z) => o.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, y, z));
+  const leather = new THREE.MeshStandardMaterial({ color: 0x4a2a16, roughness: .55, metalness: 0 });
+  const brass = new THREE.MeshStandardMaterial({ color: 0xc89a48, roughness: .35, metalness: .9 });
+  // the whip: braided leather, so stripes run diagonally round the coil
+  const braid = (() => { const c = document.createElement('canvas'); c.width = 64; c.height = 16; const g = c.getContext('2d');
+    g.fillStyle = '#5a3419'; g.fillRect(0, 0, 64, 16); g.strokeStyle = '#2a160a'; g.lineWidth = 2.2;
+    for (let x = -16; x < 80; x += 8) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x + 16, 16); g.stroke(); }
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(36, 1); return t; })();
+  const whipM = new THREE.MeshStandardMaterial({ map: braid, color: 0xffffff, roughness: .5, metalness: 0 });
+  const whip = new THREE.Group();
+  [[.125, 0, 0, 0], [.118, .018, .01, .12], [.122, .034, -.008, -.08], [.112, .05, .006, .2]].forEach(([r, dz, dy, tilt]) => {
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(r, .014, 8, 40), whipM); ring.position.set(dy * .5, dy, dz); ring.rotation.set(tilt * .4, tilt, 0); whip.add(ring); });
+  const grip = new THREE.Mesh(new THREE.CylinderGeometry(.02, .024, .3, 10), leather); grip.position.set(.07, .15, .03); grip.rotation.z = -.5; whip.add(grip);
+  const knob = new THREE.Mesh(new THREE.SphereGeometry(.026, 10, 8), brass); knob.position.set(.145, .28, .03); whip.add(knob);
+  basis(whip, fwd, up, side); whip.position.copy(tr).addScaledVector(side, .15).addScaledVector(up, -.06).addScaledVector(fwd, -.02);
+  // the satchel on his left hip, its flap and buckle facing out
+  const out = side.clone().negate(), satchel = new THREE.Group();
+  const bagGeo = new THREE.BoxGeometry(.28, .22, .08, 6, 6, 2), bp = bagGeo.attributes.position;   // stuffed: the faces bulge and the edges round off
+  for (let i = 0; i < bp.count; i++) { const x = bp.getX(i) / .14, y = bp.getY(i) / .11, z = bp.getZ(i); bp.setZ(i, z * (1 + .5 * (1 - x * x) * (1 - y * y)) * (1 - .25 * x * x * y * y)); bp.setX(i, bp.getX(i) * (1 - .06 * y * y)); }
+  bagGeo.computeVertexNormals(); const bag = new THREE.Mesh(bagGeo, leather); satchel.add(bag);
+  const flap = new THREE.Mesh(new THREE.BoxGeometry(.27, .14, .012), new THREE.MeshStandardMaterial({ color: 0x3a2010, roughness: .6 })); flap.position.set(0, .045, .063); satchel.add(flap);
+  const buckle = new THREE.Mesh(new THREE.BoxGeometry(.05, .04, .01), brass); buckle.position.set(0, -.02, .071); satchel.add(buckle);
+  basis(satchel, fwd.clone().negate(), up, out); satchel.position.copy(tl).addScaledVector(out, .16).addScaledVector(up, -.1).addScaledVector(fwd, -.02);
+  // its strap: from the right shoulder, diagonally down across his back and his chest to the bag, laid on the
+  // surface of his jacket (found by casting rays at him in this pose) so it never sinks into him
+  const top = satchel.position.clone().addScaledVector(up, .12), sh = cr.clone().addScaledVector(up, .12).addScaledVector(side, .03);
+  const body = []; hero.traverse(o => { if (o.isSkinnedMesh && /_Jacket$/.test(o.name)) body.push(o); });
+  const R = new THREE.Raycaster(), strap = new THREE.Group();
+  for (const k of [-1, 1]) { const d = fwd.clone().multiplyScalar(k), pts = [];
+    for (let i = 0; i <= 10; i++) { const t = i / 10, p = sh.clone().lerp(top, t); p.y = THREE.MathUtils.lerp(sh.y, top.y, t);
+      R.set(p.clone().addScaledVector(d, 1), d.clone().negate()); const h = R.intersectObjects(body, false)[0];
+      pts.push(h ? h.point.addScaledVector(d, .018) : p.clone().addScaledVector(d, .2)); }
+    pts.unshift(sh.clone().addScaledVector(up, .02)); pts.push(top.clone().addScaledVector(d, .02));
+    strap.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 40, .016, 6), leather)); }
+  // the jacket's collar, turned up round the back of his neck
+  const neck = W('neck_01'), collar = new THREE.Mesh(new THREE.CylinderGeometry(.115, .13, .09, 20, 1, true, Math.PI * .2, Math.PI * 1.6), new THREE.MeshStandardMaterial({ map: hide, roughness: .45, side: THREE.DoubleSide }));
+  basis(collar, side, up, fwd); collar.rotateY(Math.PI); collar.position.copy(neck).addScaledVector(up, -.03).addScaledVector(fwd, -.015); collar.rotateX(-.12);
+  scene.add(collar); hero.getObjectByName('spine_03').attach(collar);
+  for (const o of [whip, satchel, strap]) o.traverse(m => { if (m.isMesh) m.castShadow = true; });
+  scene.add(whip, satchel, strap);
+  hero.getObjectByName('pelvis').attach(whip); hero.getObjectByName('pelvis').attach(satchel); hero.getObjectByName('spine_03').attach(strap);
+  actions.Idle.stop();
 }
 // Allyce ("Allyce - Tomb Explorer" by bbbaby999, Sketchfab, CC BY 4.0 — art/3d/allyce/CREDITS.txt) as the explorer.
 // Her own clips are pistol locomotion only, so the game's five moves are baked onto her skeleton from the animation

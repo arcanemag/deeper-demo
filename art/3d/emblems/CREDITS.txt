@@ -1,0 +1,38 @@
+Model Information:
+* title:	Olho de Hórus
+* source:	https://sketchfab.com/3d-models/olho-de-horus-096e1889564d4e9c8836c7805c1ecebf
+* author:	Cayo Aguiar (3D Inclusivo) (https://sketchfab.com/3dInclusivo)
+
+Model License:
+* license type:	CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
+* requirements:	Author must be credited. Commercial use is allowed.
+
+Model Information:
+* title:	Udjat Eye of Ra, 1297-1185 BCE
+* source:	https://sketchfab.com/3d-models/udjat-eye-of-ra-1297-1185-bce-7300d219ed944585ace4b2509bef4f6e
+* author:	Minneapolis Institute of Art (https://sketchfab.com/artsmia)
+
+Model License:
+* license type:	CC0-1.0 (http://creativecommons.org/publicdomain/zero/1.0/)
+* requirements:	Credit is not mandatory. Commercial use is allowed.
+
+Model Information:
+* title:	Ankh Asset
+* source:	https://sketchfab.com/3d-models/ankh-asset-fbeb7776320b47ff81060097d17d2669
+* author:	scrampunk (https://sketchfab.com/scrampunk)
+
+Model License:
+* license type:	CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
+* requirements:	Author must be credited. Commercial use is allowed.
+
+Model Information:
+* title:	Uraeus (jrt)
+* source:	https://sketchfab.com/3d-models/uraeus-jrt-da7eee88b55d4347982cb7dffa50da38
+* author:	shimtimultimedia (https://sketchfab.com/shimtimultimedia)
+
+Model License:
+* license type:	CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
+* requirements:	Author must be credited. Commercial use is allowed.
+
+Changes made for DEEPER: converted to GLB, rescaled and set on the doorway lintels, one emblem per room in
+rotation. Credited in How to Play.
