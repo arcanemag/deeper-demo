@@ -2437,7 +2437,7 @@ function dressHero() {
       // tilted to the slope of his back (found at the top and bottom of where it hangs), and seated against the jacket
       const pTop = onBack(0, TOP - .04), pBot = onBack(0, BOT + .08), slope = pTop.clone().sub(pBot).normalize(), out = new THREE.Vector3().crossVectors(lat, slope);
       basis(wrap, lat, slope, out); wrap.position.copy(pTop).lerp(pBot, .5).addScaledVector(out, -.015);
-      wrap.updateMatrixWorld(true); wrap.position.addScaledVector(slope, (TOP + .03 - new THREE.Box3().setFromObject(wrap).max.y) / Math.max(.5, slope.y));   // its top where the shoulder straps come down
+      wrap.updateMatrixWorld(true); wrap.position.addScaledVector(slope, (TOP + .07 - new THREE.Box3().setFromObject(wrap).max.y) / Math.max(.5, slope.y));   // its top where the shoulder straps come down
       pack.add(wrap);
     }
     straps.visible = false;   // the round tube straps looked like worms on his back
@@ -2457,7 +2457,7 @@ function dressHero() {
         for (let i = 0; i < N; i++) for (let k = 0; k < 4; k++) { const a = i * 4 + k, b2 = i * 4 + (k + 1) % 4, c = a + 4, d = b2 + 4; idx.push(a, c, b2, b2, c, d); }
         const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals();
         const m = new THREE.Mesh(g, bandM); m.castShadow = true; return m; };
-      const packTop = TOP - .05;
+      const packTop = TOP - .01;
       for (const sd of [-1, 1]) {
         const pts = [onBack(sd * .1, packTop).addScaledVector(back, .03),
           onJacket(at(sd * .1, (packTop + shoulderY) / 2, back, .15), .012), onJacket(at(sd * .11, shoulderY, back, .15), .012),
