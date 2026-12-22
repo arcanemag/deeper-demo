@@ -8,5 +8,5 @@ Model License:
 * requirements:	Author must be credited. Commercial use is allowed.
 
 Changes made for DEEPER: converted to GLB; the carved signs, bands, crescents and lozenges in its texture were
-painted as weathered pale limestone (stains, grime streaks, pits) with traces of worn ochre paint in the carving, no metal; texture 2048 px.
+given the torch pedestals' warm grainy sandstone, the carving cut in and darker in the recess, no paint or metal; texture 2048 px.
 Used for the colonnade pillars, scaled to the hall height and slimmed slightly. Credited in How to Play.
