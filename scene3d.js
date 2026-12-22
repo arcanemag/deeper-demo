@@ -699,6 +699,21 @@ function bindingCanvas() {
   return c;
 }
 
+// A soft beam of light: brightest along its core as seen from the camera, melting away toward its edges and
+// toward both ends, so a shaft reads as a gradient in the dusty air rather than a hard-edged cone.
+function softBeam(color, opacity) {
+  return new THREE.ShaderMaterial({
+    uniforms: { color: { value: new THREE.Color(color) }, opacity: { value: opacity } },
+    vertexShader: `varying vec3 vN; varying vec3 vV; varying float vY;
+      void main(){ vec4 mv = modelViewMatrix * vec4(position, 1.); vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); vY = uv.y; gl_Position = projectionMatrix * mv; }`,
+    fragmentShader: `uniform vec3 color; uniform float opacity; varying vec3 vN; varying vec3 vV; varying float vY;
+      void main(){ float edge = pow(abs(dot(normalize(vN), normalize(vV))), 2.2);
+        float ends = smoothstep(0., .35, vY) * smoothstep(1., .55, vY);
+        gl_FragColor = vec4(color * opacity * edge * ends, 1.); }`,
+    transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
+  });
+}
+
 // ---------- building blocks ----------
 const BOX = new THREE.BoxGeometry(1, 1, 1);
 function put(parent, geo, mat, x = 0, y = 0, z = 0, cast = false) {
@@ -1270,7 +1285,7 @@ function buildKit(i, g) {
     const d1 = put(k, G.column, mats.columnRound, -(X - 1.9), .46, -7.6, true); d1.scale.y = .5; d1.rotation.set(0, .5, Math.PI / 2);
     const d2 = put(k, G.column, mats.columnRound, -(X - 1.2), .46, -3.4, true); d2.scale.y = .3; d2.rotation.set(0, -.3, Math.PI / 2);
     for (let n = 0; n < 9; n++) { const r = put(k, G.rocks[n % 3], mats.rock, (Math.random() < .5 ? -1 : 1) * rnd(X - 1.9, X - .5), .14, rnd(-11.5, -2.5), true); const s = rnd(.18, .5); r.scale.set(s, s * .7, s); r.rotation.set(rnd(0, 6), rnd(0, 6), 0); }
-    const shaft = new THREE.Mesh(G.shaft, new THREE.MeshBasicMaterial({ map: tex.shaft, color: 0x9fe0d0, transparent: true, opacity: .2, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+    const shaft = new THREE.Mesh(G.shaft, softBeam(0x9fe0d0, .17));
     shaft.position.set(X - 2.2, HEIGHT / 2, -6.0); shaft.rotation.z = .12; k.add(shaft);
     const pool = sprite(tex.goldGlow, { opacity: .22, color: 0x9fe0d0 }); pool.position.set(X - 2.5, .3, -6.0); pool.scale.set(3.4, 1.2, 1); k.add(pool);
     makeHeap(.4, k, X - 2.4, -6.1);
@@ -1703,7 +1718,7 @@ async function init() {
     gems: [0xb3361c, 0x2fb3a5, 0x23439c].map(c => new THREE.MeshStandardMaterial({ color: c, emissive: c, emissiveIntensity: .35, roughness: .15, metalness: .2, flatShading: true })) });
   mats.rubble = std({ map: carved, bumpMap: carved, bumpScale: 1.2, roughness: .95, color: 0xa48a66 });
   mats.rock = mats.rubble;
-  mats.ray = new THREE.MeshBasicMaterial({ map: tex.shaft, color: 0xffcf8a, transparent: true, opacity: .13, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+  mats.ray = softBeam(0xffcf8a, .2);
   const corTex = corniceTexture(); corTex.repeat.set(1, 1.4);
   Object.assign(mats, { cornice: (() => { const mr = goldLeaf(corTex.image, .8); mr.repeat.copy(corTex.repeat); return std({ map: corTex, roughnessMap: mr, metalnessMap: mr, roughness: 1, metalness: 1, color: 0xc8b494 }); })(), chest: (() => { const c = chestTexture(), map = finish(c, 4), mr = goldLeaf(c, .34); return new THREE.MeshStandardMaterial({ map, roughnessMap: mr, metalnessMap: mr, roughness: 1, metalness: 1 }); })(), ebony: std({ color: 0x141210, roughness: .35 }),
     wingedSun: new THREE.MeshStandardMaterial({ map: wingedSunTexture(), transparent: true, alphaTest: .4, roughness: .38, metalness: .45, color: 0xe6d6c0, side: THREE.DoubleSide }) });
@@ -1720,7 +1735,7 @@ async function init() {
     heap: new THREE.SphereGeometry(1, 14, 6, 0, Math.PI * 2, 0, Math.PI / 2), coin: new THREE.LatheGeometry([[0, -.0125], [.077, -.0125], [.086, 0], [.077, .0125], [0, .0125]].map(p => new THREE.Vector2(p[0], p[1])), 12),   // rounded rim, 96 triangles rock: rockGeo(1),
     nemes: new THREE.CylinderGeometry(.36, .62, .82, 4), eye: new THREE.SphereGeometry(.045, 8, 6), ball: new THREE.SphereGeometry(1, 12, 10),
     sarc: new THREE.CylinderGeometry(.66, .44, 2.9, 6), column: lobed(lathe([[0, -1.5], [.44, -1.5], [.47, -1.45], [.5, -1.3], [.48, 1.3], [.45, 1.45], [.42, 1.5], [0, 1.5]], 40)),   // a drum of the papyrus shaft disc: new THREE.CylinderGeometry(.5, .5, .1, 24),
-    shaft: new THREE.CylinderGeometry(.25, 1.5, HEIGHT, 16, 1, true),
+    shaft: new THREE.CylinderGeometry(.35, 1.7, HEIGHT, 40, 8, true),
     urn: new THREE.LatheGeometry([[0, 0], [.14, 0], [.165, .03], [.13, .07], [.2, .2], [.3, .42], [.335, .6], [.3, .78], [.2, .9], [.13, .96], [.12, 1.04], [.17, 1.1], [.19, 1.125], [.16, 1.125], [.1, 1.06]].map(p => new THREE.Vector2(p[0], p[1])), 24),
     lug: new THREE.TorusGeometry(.075, .02, 6, 12, Math.PI), goblet: new THREE.LatheGeometry([[0, 0], [.07, 0], [.075, .015], [.02, .04], [.018, .14], [.05, .17], [.085, .28], [.09, .3], [.075, .3], [.04, .19], [0, .18]].map(p => new THREE.Vector2(p[0], p[1])), 14), gem: new THREE.OctahedronGeometry(.05),
     coffin: new THREE.LatheGeometry([[0, 0], [.3, 0], [.35, .05], [.31, .25], [.34, .9], [.43, 1.6], [.52, 2.05], [.48, 2.2], [.31, 2.3], [.275, 2.38], [.3, 2.5], [.31, 2.62], [.26, 2.75], [.14, 2.84], [0, 2.86]].map(p => new THREE.Vector2(p[0], p[1])), 28),
