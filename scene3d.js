@@ -19,7 +19,11 @@ import { UnrealBloomPass } from './vendor/three/postprocessing/UnrealBloomPass.j
 import { OutputPass } from './vendor/three/postprocessing/OutputPass.js';
 
 const ROOM = 14;            // length of one room (world units); the explorer is ~2.2 tall
-const HALF_W = 3.6;         // corridor half-width
+const HALF_W = 6.0;         // half-width of each hall, wall to wall
+const KX = 3.6;             // half-width of the walkway: the props and the gameplay view sit inside it
+const PLAT_H = .25;         // the raised platform on each side, from KX out to the wall
+const COL_X = 4.4;          // the colonnade on the platforms
+const DOOR = 2.1;           // half-width of the doorway opening
 const HEIGHT = 6.2;
 const STAND = 5.0;          // how far inside a room he stops
 const SEGMENTS = 5;
@@ -593,8 +597,8 @@ function slabFloorGeo() {
   };
   for (let s0 = 0; s0 < ROOM - .01;) {
     let rowL = rnd(.8, 1.3); if (ROOM - (s0 + rowL) < .55) rowL = ROOM - s0;
-    for (let x0 = -HALF_W; x0 < HALF_W - .01;) {
-      let w = rnd(.9, 1.6); if (HALF_W - (x0 + w) < .5) w = HALF_W - x0;
+    for (let x0 = -KX; x0 < KX - .01;) {
+      let w = rnd(.9, 1.6); if (KX - (x0 + w) < .5) w = KX - x0;
       if (Math.random() < .14 && w > .8) { const a = rnd(.4, .6); block(x0, s0, w, rowL * a); block(x0, s0 + rowL * a, w, rowL * (1 - a)); }   // two small blocks
       else block(x0, s0, w, rowL);
       x0 += w;
@@ -1338,13 +1342,31 @@ function makeSconce(intensity = 12) {
   return grp;
 }
 
+// A torch pedestal: a square carved stone pillar with gold bands and a panel of signs, burning a fire bowl on top
+// (the cobra brazier when downloaded). No light of its own: the flame and its glow carry it.
+// the colonnade stands outside the explorer's pool of light: it need not draw itself into the shadow map
+function noShadow(o) { o.traverse(m => { if (m.isMesh) m.castShadow = false; }); }
+function makePedestal() {
+  const g = new THREE.Group(), H = 1.05;
+  box(g, mats.pillar, .78, .12, .78, 0, .06, 0, true);
+  box(g, mats.column, .6, H, .6, 0, .12 + H / 2, 0, true);
+  for (const y of [.14, .12 + H - .04]) box(g, mats.gold, .64, .05, .64, 0, y, 0);
+  box(g, mats.pillar, .74, .1, .74, 0, .12 + H + .05, 0, true);
+  const top = .12 + H + .1;
+  if (BRAZ.snake) { const b = BRAZ.snake.g.clone(true); b.scale.setScalar(.8); b.position.y = top; g.add(b);
+    const coals = put(g, G.ball, mats.coal, 0, top + BRAZ.snake.top * .8 - .1, 0); coals.scale.set(.2, .04, .2);
+    const fire = new THREE.Group(); fire.position.y = top + BRAZ.snake.top * .8 - .08; g.add(fire); addFlame(fire, 0, .32, null, 0); }
+  else { const bowl = put(g, G.firebowl, mats.bronze, 0, top, 0, true); bowl.scale.setScalar(.6); addFlame(g, top + .18, .32, null, 0); }
+  const glow = sprite(tex.halo, { opacity: .22 }); glow.position.y = top + .3; glow.scale.setScalar(1.1); g.add(glow);
+  return g;
+}
 function buildKit(i, g) {
   const k = new THREE.Group(); g.add(k);
-  const X = HALF_W;
+  const X = KX;
   if (i === 0) {            // guardians: two seated statues watching the path
     for (const s of [-1, 1]) {
       // facing straight down the corridor, the back of the plinth flush against the door pillar, clear of the skirting
-      const half = (ANUBIS.src ? ANUBIS.PLINTH : 1.59) / 2 + .02, sx = HALF_W - .3 - half;
+      const half = (ANUBIS.src ? ANUBIS.PLINTH : 1.59) / 2 + .02, sx = KX - .3 - half;
       const st = ANUBIS.src ? makeAnubis() : makeStatue(); st.position.set(s * sx, 0, -ROOM + 1.2 + half + (ANUBIS.src ? 0 : .5)); k.add(st);
       if (ANUBIS.src) { const glow = sprite(tex.goldGlow, { opacity: .18 }); glow.position.set(st.position.x, .7, st.position.z + .8); glow.scale.set(2.4, 1, 1); k.add(glow); }
     }
@@ -1355,9 +1377,9 @@ function buildKit(i, g) {
     const ch2 = makeChest(false); ch2.position.set(-(X - .9), 0, -11.2); ch2.rotation.y = 1.3; k.add(ch2);
   } else if (i === 2) {     // sarcophagi standing against the walls
     for (const s of [-1, 1]) {
-      // the downloaded coffin stands against the wall, open side to the corridor
-      const sc = makeSarcophagus(); if (SARC.src) { sc.position.set(s * (HALF_W - .32), 0, -9.4); sc.rotation.y = -s * Math.PI / 2; } else { sc.position.set(s * (X - .75), 0, -9.4); sc.rotation.y = -s * (Math.PI / 2 - .5); } k.add(sc);
-      for (const dz of SARC.src ? [-1.2, 1.2] : [-1.3, 1.5]) { const u = makeUrn(rnd(.8, 1.15)); u.position.set(s * (X - .65), 0, -9.4 + dz); k.add(u); }
+      // the downloaded coffin stands leaning back against a pillar of the colonnade, open side to the walkway
+      const sc = makeSarcophagus(); if (SARC.src) { sc.position.set(s * (COL_X - .53 - .28), 0, -9.2); sc.rotation.y = -s * Math.PI / 2; } else { sc.position.set(s * (X - .75), 0, -9.4); sc.rotation.y = -s * (Math.PI / 2 - .5); } k.add(sc);
+      for (const dz of SARC.src ? [-1.2, 1.2] : [-1.3, 1.5]) { const u = makeUrn(rnd(.8, 1.15)); u.position.set(s * (X - .65), 0, -9.2 + dz); k.add(u); }
     }
     makeHeap(.5, k, X - .9, -3.1);
   } else if (i === 3) {     // ruin: broken columns, rubble, a shaft of cool light from a crack above
@@ -1395,31 +1417,37 @@ function buildSegment() {
   for (const z of [-ROOM * .3, -ROOM * .66]) box(g, mats.beam, HALF_W * 2, .4, .7, 0, HEIGHT - .2, z);
   for (const s of [-1, 1]) {
     const wall = put(g, G.wall, mats.walls[wallN++ % mats.walls.length], s * HALF_W, HEIGHT / 2, -ROOM / 2); wall.rotation.y = -s * Math.PI / 2;
-    box(g, mats.pillar, .3, .4, ROOM, s * (HALF_W - .15), .2, -ROOM / 2);                       // skirting
-    box(g, mats.gold, .32, .035, ROOM, s * (HALF_W - .15), .4175, -ROOM / 2);                    // its gold edge
-    const sand = put(g, G.sand, mats.sand, s * (HALF_W - 1.1), .02, -ROOM / 2); sand.rotation.set(-Math.PI / 2, 0, s > 0 ? Math.PI : 0); sand.receiveShadow = true;
-    for (const z of [-1.3, -7.2]) {                                                              // engaged papyrus columns, half in the wall
-      const c = makePapyrus(HEIGHT - .01 - PAP.BASE - PAP.CAP - PAP.ABACUS); c.position.set(s * (HALF_W - .12), 0, z); c.rotation.y = s * Math.PI / 2; g.add(c);
+    // the raised platform along this side, a gold edge where it meets the walkway, the skirting at the wall
+    box(g, mats.platform, HALF_W - KX, PLAT_H, ROOM, s * (KX + HALF_W) / 2, PLAT_H / 2, -ROOM / 2, true);
+    box(g, mats.gold, .05, .04, ROOM, s * (KX + .025), PLAT_H - .02, -ROOM / 2);
+    box(g, mats.pillar, .3, .4, ROOM, s * (HALF_W - .15), PLAT_H + .2, -ROOM / 2);
+    box(g, mats.gold, .32, .035, ROOM, s * (HALF_W - .15), PLAT_H + .4175, -ROOM / 2);
+    const sand = put(g, G.sand, mats.sand, s * (KX - 1.1), .02, -ROOM / 2); sand.rotation.set(-Math.PI / 2, 0, s > 0 ? Math.PI : 0); sand.receiveShadow = true;
+    // the colonnade: great lotus pillars marching toward the doorway, carved torch pedestals between them
+    for (const z of [-1.6, -5.4, -9.2]) {
+      const c = makePapyrus(HEIGHT - PLAT_H - .01 - (PAP.BASE + PAP.CAP + PAP.ABACUS) * 1.15); c.scale.setScalar(1.15); c.position.set(s * COL_X, PLAT_H, z); noShadow(c); g.add(c);
     }
+    for (const z of [-3.5, -7.3, -11.1]) { const p = makePedestal(); p.position.set(s * COL_X, PLAT_H, z); noShadow(p); g.add(p); }
     // doorway at the far end of the room
     // the jambs stop under the lintel: running them to the ceiling put their faces in exactly the same plane as the
     // lintel's, and the two flickered through each other in the top corners whenever the camera moved a hair
-    box(g, mats.column, 1.5, 4.7, 1.2, s * (HALF_W - .75), 4.7 / 2, -ROOM + .6, true);
-    box(g, mats.pillar, 1.8, .4, 1.5, s * (HALF_W - .75), 4.5, -ROOM + .6);
-    box(g, mats.pillar, 1.8, .5, 1.5, s * (HALF_W - .75), .25, -ROOM + .6);
-    const tv = put(g, G.torusRod, mats.binding, s * (HALF_W - 1.5), 2.4, -ROOM + 1.2, true); tv.scale.y = 3.8;     // the round torus moulding up the jamb
+    const jw = HALF_W - DOOR, jx = s * (DOOR + HALF_W) / 2;
+    box(g, mats.column, jw, 4.7, 1.2, jx, 4.7 / 2, -ROOM + .6, true);
+    box(g, mats.pillar, jw + .3, .4, 1.5, jx, 4.5, -ROOM + .6);
+    box(g, mats.pillar, jw + .3, .5, 1.5, jx, .25, -ROOM + .6);
+    const tv = put(g, G.torusRod, mats.binding, s * DOOR, 2.4, -ROOM + 1.2, true); tv.scale.y = 3.8;     // the round torus moulding up the jamb
     // torch in an iron holder on the wall, mid-room
-    const t = makeSconce(); t.scale.setScalar(1.15); t.position.set(s * (HALF_W - .02), 2.5, -ROOM * .42); t.rotation.y = s > 0 ? Math.PI : 0; g.add(t);
+    const t = makeSconce(); t.scale.setScalar(1.15); t.position.set(s * (HALF_W - .02), 2.5 + PLAT_H, -6.35); t.rotation.y = s > 0 ? Math.PI : 0; g.add(t);
     // hanging roots
     for (let n = 0; n < 3; n++) { const len = rnd(.7, 2.4); box(g, mats.vine, .05, len, .05, s * rnd(HALF_W - 1.3, HALF_W - .15), HEIGHT - len / 2, rnd(-ROOM + 2, -1)); }
     // a little spilled gold in every room
-    makeHeap(rnd(.28, .4), g, s * (HALF_W - rnd(.7, 1.2)), -ROOM + rnd(1.8, 2.6));
+    makeHeap(rnd(.28, .4), g, s * (KX - rnd(.7, 1.2)), -ROOM + rnd(1.8, 2.6));
   }
   const doorLight = new THREE.PointLight(0xffb870, 22, 11, 2); doorLight.position.set(0, 1.7, -ROOM + 2.1); g.add(doorLight);
   for (const s of [-1, 1]) { const b = makeBrazier(s < 0 ? doorLight : null); b.position.set(s * 1.55, 0, -ROOM + 1.95); g.add(b); }
   box(g, mats.lintel, HALF_W * 2, HEIGHT - 4.7, 1.2, 0, 4.7 + (HEIGHT - 4.7) / 2, -ROOM + .6);       // lintel
   { const th = put(g, G.torusRod, mats.binding, 0, 4.75, -ROOM + 1.22, true); th.scale.y = 4.4; th.rotation.z = Math.PI / 2; }   // and across the top
-  box(g, mats.gold, HALF_W * 2 - 3, .2, 1.3, 0, 4.6, -ROOM + .6);
+  box(g, mats.gold, DOOR * 2, .2, 1.3, 0, 4.6, -ROOM + .6);
   put(g, G.cornice, mats.cornice, 0, HEIGHT - .52, -ROOM + 1.2, true);                          // gorge cornice over the doorway
   put(g, G.wingedSun, mats.wingedSun, 0, 5.2, -ROOM + 1.215);                                     // and the winged sun under it
   addGlint(g, 0, 5.16, -ROOM + 1.4, .9);
@@ -1428,7 +1456,7 @@ function buildSegment() {
   }
   for (let i = 0; i < 10; i++) {                               // low mist lying along the floor, drifting slowly
     const m = sprite(tex.puff, { blend: THREE.NormalBlending, opacity: rnd(.14, .22), color: 0xc8a882 });
-    m.position.set(rnd(-HALF_W + .8, HALF_W - .8), rnd(.2, .45), -rnd(.5, ROOM - .5)); m.scale.set(rnd(4.5, 7.5), rnd(1, 1.6), 1);
+    m.position.set(rnd(-KX + .5, KX - .5), rnd(.2, .45), -rnd(.5, ROOM - .5)); m.scale.set(rnd(4.5, 7.5), rnd(1, 1.6), 1);
     m.userData = { x0: m.position.x, ph: rnd(0, 6.28), sp: rnd(.15, .3) }; g.add(m); mists.push(m);
   }
   g.userData.kits = []; for (let i = 0; i < KITS; i++) g.userData.kits.push(buildKit(i, g));
@@ -1552,7 +1580,7 @@ const API = {
     died = false;
     // small rocks all through the room
     for (let i = 0; i < 80; i++) {
-      let x = rnd(-1, 1) * (HALF_W - .4), z = heroZ + 5 - rnd(0, 18); const s = rnd(.2, .95);
+      let x = rnd(-1, 1) * (KX - .4), z = heroZ + 5 - rnd(0, 18); const s = rnd(.2, .95);
       if (Math.abs(x) < 1.2 && Math.abs(z - heroZ) < 1.3 && s > .4) x = (x < 0 ? -1 : 1) * rnd(1.3, 2.4);   // do not bury him out of sight
       dropRock(x, HEIGHT + rnd(0, 11), z, s);
     }
@@ -1659,12 +1687,12 @@ function step(dt, real = dt) {
   const ck = 1 - Math.exp(-dt * 2.6); for (const p in cam) cam[p] += (camT[p] - cam[p]) * ck;
   if (Math.abs(camera.fov - cam.fov * fovK) > .01) { camera.fov = cam.fov * fovK; camera.updateProjectionMatrix(); }
   // the deeper he is, the more the vault grumbles
-  if (heat > .3 && !collapsed && !cheering) { nextRumble -= dt; if (nextRumble <= 0) { nextRumble = rnd(4, 9) - heat * 2.5; shake = Math.min(1, shake + .1 + heat * .18); for (let i = 0; i < 3; i++) dropRock(rnd(-1, 1) * (HALF_W - .6), HEIGHT, heroZ - rnd(1.5, 8), rnd(.08, .2)); cloud(rnd(-2, 2), HEIGHT - .5, heroZ - rnd(1, 7), 1.6, 1.3, 0, -1.2, 0, .3); } }
+  if (heat > .3 && !collapsed && !cheering) { nextRumble -= dt; if (nextRumble <= 0) { nextRumble = rnd(4, 9) - heat * 2.5; shake = Math.min(1, shake + .1 + heat * .18); for (let i = 0; i < 3; i++) dropRock(rnd(-1, 1) * (KX - .6), HEIGHT, heroZ - rnd(1.5, 8), rnd(.08, .2)); cloud(rnd(-2, 2), HEIGHT - .5, heroZ - rnd(1, 7), 1.6, 1.3, 0, -1.2, 0, .3); } }
   if (heat > .06 && !collapsed && !cheering) {
     trickle -= dt;
     if (trickle <= 0) {
       trickle = rnd(.5, 1.6) / (.35 + heat * 2.2);
-      const x = rnd(-1, 1) * (HALF_W - .5), z = heroZ - rnd(-3, 10);
+      const x = rnd(-1, 1) * (KX - .5), z = heroZ - rnd(-3, 10);
       for (let i = 0, n = 1 + ((heat * 3) | 0); i < n; i++) dropRock(x + rnd(-.3, .3), HEIGHT - .1 + rnd(0, .6), z + rnd(-.3, .3), rnd(.035, .07 + heat * .09));
       cloud(x, HEIGHT - .4, z, rnd(.5, .9) + heat * .6, rnd(1.1, 1.7), 0, -2.4, 0, .16 + heat * .22);          // a puff where it breaks loose
       if (window.AUDIO) setTimeout(() => window.AUDIO.pebble(heat > .6 && Math.random() < .3), 520);   // it takes about half a second to reach the floor
@@ -1687,7 +1715,7 @@ function step(dt, real = dt) {
   key.intensity = collapsed ? 34 : 17;                 // he stands in his own pool of light
   winLight.position.set(0, 2.4, heroZ + 1.6);
   winLight.intensity += ((cheering ? 30 + 10 * Math.sin(now * .012) : 0) - winLight.intensity) * Math.min(1, dt * 5);
-  farGlow.position.set(0, 2.6, camZ - 43); farGlow.material.opacity = collapsed ? Math.max(0, .75 - eventT) : .75 - heat * .3;
+  farGlow.position.set(0, 2.6, camZ - 33); farGlow.material.opacity = collapsed ? Math.max(0, .75 - eventT) : .75 - heat * .3;
 
   // mood: cool and still at the entrance, hot and dusty the deeper he goes; choking dust when it falls
   C1.setHex(0x2e1c12).lerp(C2.setHex(0x4a140a), heat);          // warm amber haze, turning blood-red as the danger grows
@@ -1735,7 +1763,7 @@ function step(dt, real = dt) {
   { const p = grit.pos.array, v = grit.v, active = collapsed ? grit.n : Math.floor(grit.n * Math.min(1, heat * 1.1));
     for (let i = 0; i < grit.n; i++) { const j = i * 3;
       if (p[j + 1] > 0) { p[j + 1] -= v[j + 1] * dt; }
-      else if (i < active && Math.random() < dt * (collapsed ? 6 : 1.2)) { p[j] = rnd(-1, 1) * (HALF_W - .3); p[j + 1] = HEIGHT - .1; p[j + 2] = heroZ + rnd(-10, 6); v[j + 1] = rnd(5, 9); }
+      else if (i < active && Math.random() < dt * (collapsed ? 6 : 1.2)) { p[j] = rnd(-1, 1) * (KX - .3); p[j + 1] = HEIGHT - .1; p[j + 2] = heroZ + rnd(-10, 6); v[j + 1] = rnd(5, 9); }
       else p[j + 1] = -99;
     } grit.pos.needsUpdate = true; }
   // dust clouds and footstep puffs
@@ -1758,7 +1786,7 @@ function step(dt, real = dt) {
     const u = c.userData; if (u.done) continue;
     if (u.delay > 0) { u.delay -= dt; if (u.delay <= 0) c.visible = true; continue; }
     u.vy -= 22 * dt; c.position.x += u.vx * dt; c.position.y += u.vy * dt; c.position.z += u.vz * dt; c.rotation.x += u.spin * dt; c.rotation.y += u.spin * .7 * dt;
-    if (Math.abs(c.position.x) > HALF_W - .2) { c.position.x = Math.sign(c.position.x) * (HALF_W - .2); u.vx *= -.4; }
+    if (Math.abs(c.position.x) > KX - .2) { c.position.x = Math.sign(c.position.x) * (KX - .2); u.vx *= -.4; }
     if (c.position.y <= .05) { c.position.y = .05; if (Math.abs(u.vy) > 2.5) { u.vy *= -.38; u.vx *= .6; u.vz *= .6; u.spin *= .5; } else { u.done = true; c.rotation.set(rnd(-.08, .08), rnd(0, 6), rnd(-.08, .08)); } }
   }
 }
@@ -1771,7 +1799,7 @@ async function init() {
   renderer.outputColorSpace = THREE.SRGBColorSpace; renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = .9;
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   scene = new THREE.Scene(); scene.background = new THREE.Color(0x2e1c12); scene.fog = new THREE.Fog(0x2e1c12, 5, 29);
-  camera = new THREE.PerspectiveCamera(50, 16 / 9, .1, 90); clock = new THREE.Clock();
+  camera = new THREE.PerspectiveCamera(50, 16 / 9, .1, 36); clock = new THREE.Clock();
   try {
     composer = new EffectComposer(renderer); composer.addPass(new RenderPass(scene, camera));
     bloom = new UnrealBloomPass(new THREE.Vector2(512, 512), .45, .55, 1.7); composer.addPass(bloom);
@@ -1857,6 +1885,7 @@ async function init() {
     gems: [0xb3361c, 0x2fb3a5, 0x23439c].map(c => new THREE.MeshStandardMaterial({ color: c, emissive: c, emissiveIntensity: .35, roughness: .15, metalness: .2, flatShading: true })) });
   mats.rubble = std({ map: carved, bumpMap: carved, bumpScale: 1.2, roughness: .95, color: 0xa48a66 });
   mats.rock = mats.rubble;
+  mats.platform = std({ map: carved, bumpMap: carved, bumpScale: .5, roughness: .7, color: 0xa88c68 });
   { const gl = (o) => new THREE.MeshPhysicalMaterial({ roughness: .3, metalness: 0, clearcoat: 1, clearcoatRoughness: .1, ...o });   // glossy lacquer
     Object.assign(mats, { lapis: gl({ color: 0x2552b8 }), turq: gl({ color: 0x22b3a8 }), carnelian: gl({ color: 0xc03a1c }), eyeWhite: gl({ color: 0xf2ece0 }), lips: gl({ color: 0x7a2a18 }),
       lapisGold: gl({ map: stripeTexture('#2552b8', '#e2b23a', 6) }) });
@@ -1891,7 +1920,7 @@ async function init() {
     papBase: lathe([[0, 0], [.56, 0], [.6, .035], [.61, .09], [.57, .14], [.46, .16], [0, .16]], 40),
     papShaft: lobed(lathe([[0, 0], [.34, 0], [.36, .02], [.42, .06], [.46, .14], [.455, .4], [.44, .7], [.42, .92], [.41, 1], [0, 1]], 48)),
     papCap: lobed(lathe([[0, 0], [.41, 0], [.44, .06], [.54, .25], [.6, .45], [.57, .62], [.47, .78], [.38, .88], [.36, .9], [0, .9]], 48), 8, .09),
-    papBand: new THREE.TorusGeometry(.47, .03, 8, 48),
+    papBand: new THREE.TorusGeometry(.47, .03, 6, 32),
     torchCup: lathe([[0, 0], [.05, 0], [.065, .04], [.045, .1], [.05, .18], [.1, .26], [.18, .32], [.23, .35], [.24, .37], [.2, .37], [0, .32]], 28),
     marbleShaft: lathe([[0, 0], [.42, 0], [.45, .02], [.46, .06], [.46, .5], [.45, .9], [.44, 1], [0, 1]], 48), torusRod: new THREE.CylinderGeometry(.075, .075, 1, 18, 1, true),
     bowl: new THREE.LatheGeometry([[0, 0], [.16, 0], [.2, .06], [.5, .3], [.46, .3], [.18, .1], [0, .1]].map(p => new THREE.Vector2(p[0], p[1])), 14),
