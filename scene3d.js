@@ -46,7 +46,7 @@ const GradeShader = {
       // reds, teals, blues and greens come forward instead of the whole frame turning gold
       { float mx = max(c.r, max(c.g, c.b)), mn = min(c.r, min(c.g, c.b)), sat = (mx - mn) / max(mx, 1e-4);
         float yel = smoothstep(.04, .0, abs(c.g / max(c.r, 1e-4) - .72)) * step(c.b, c.g);   // how close the hue is to amber
-        c = max(mix(vec3(l), c, 1. + .5 * (1. - sat) * (1. - .7 * yel)), 0.); }                                       // rich colour, with the fire and gold as the accents
+        c = max(mix(vec3(l), c, 1.12 + .8 * (1. - sat) * (1. - .3 * yel)), 0.); }                                       // rich colour, with the fire and gold as the accents
       c *= mix(vec3(1.0, .9, .84), vec3(1.0, .99, .95), smoothstep(.0, .6, l));     // warm shadows, near-neutral highlights: less yellow wash   // umber shadows, golden highlights
       c += vec3(.04, .028, .018);                                               // shadows lift to warm brown, never dead black
       vec2 d = (vUv - .5) * vec2(aspect, 1.); float r = length(d) / length(vec2(aspect, 1.) * .5);
@@ -1357,7 +1357,7 @@ function goldFoot(mat) {
   mat.onBeforeCompile = sh => {
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vFoot;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvFoot = position;');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vFoot;\nfloat footK(){ return smoothstep(1.12, 1.22, length(vFoot.xz)) * (1. - step(1.2, vFoot.y)); }')
-      .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb = mix(diffuseColor.rgb, vec3(.86, .66, .3), footK());')
+      .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb = mix(diffuseColor.rgb, vec3(.96, .7, .22), footK());')
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, .38, footK());')
       .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = mix(metalnessFactor, 1., footK());');
   };
@@ -1400,7 +1400,10 @@ function pedestalStone(carve) {
     const x = i % S, y = (i / S) | 0, cut = md[i * 4] / 255, e = Math.min(x, y, S - 1 - x, S - 1 - y) / S, wear = Math.max(0, 1 - e / .06);
     h[i] -= cut * .5 + wear * .25;
     const k = (.66 + .5 * h[i]) * (1 - wear * .25) * (1 - cut * .22);
-    img.data[i * 4] = Math.min(255, 196 * k); img.data[i * 4 + 1] = Math.min(255, 156 * k); img.data[i * 4 + 2] = Math.min(255, 110 * k); img.data[i * 4 + 3] = 255;
+    let col = [196 * k, 156 * k, 110 * k];
+    if (carve && x > 100 && x < S - 100 && y > 74 && y < S - 74) col = cut > .3 ? [236, 176, 60] : [34 * k * 1.4, 64 * k * 1.4, 150 * k * 1.4];   // lapis panel, gold signs
+    else if (carve && cut > .3) col = [230, 172, 62];                                                                                          // gold frame
+    img.data[i * 4] = Math.min(255, col[0]); img.data[i * 4 + 1] = Math.min(255, col[1]); img.data[i * 4 + 2] = Math.min(255, col[2]); img.data[i * 4 + 3] = 255;
   }
   g.putImageData(img, 0, 0);
   return { map: finish(c, 8), nrm: normalFromHeight(h, S, S, 18) };
@@ -1934,7 +1937,7 @@ async function init() {
   { const shaft = pedestalStone(true), cap = pedestalStone(false); cap.map.wrapS = cap.map.wrapT = cap.nrm.wrapS = cap.nrm.wrapT = THREE.RepeatWrapping;
     mats.pedStone = std({ map: shaft.map, normalMap: shaft.nrm, normalScale: new THREE.Vector2(1.6, 1.6), roughness: .9, color: 0xd8c4a8 });
     mats.pedCap = std({ map: cap.map, normalMap: cap.nrm, normalScale: new THREE.Vector2(1.6, 1.6), roughness: .9, color: 0xb8a488 }); }
-  mats.pillarGold = new THREE.MeshStandardMaterial({ color: 0xe8b450, metalness: 1, roughness: .48 });   // satin gold: thin polished rings sparkle in motion
+  mats.pillarGold = new THREE.MeshStandardMaterial({ color: 0xf6bc3c, metalness: 1, roughness: .34 });   // satin gold: thin polished rings sparkle in motion
   mats.platform = std({ map: carved, bumpMap: carved, bumpScale: .5, roughness: .7, color: 0xa88c68 });
   { const gl = (o) => new THREE.MeshPhysicalMaterial({ roughness: .3, metalness: 0, clearcoat: 1, clearcoatRoughness: .1, ...o });   // glossy lacquer
     Object.assign(mats, { lapis: gl({ color: 0x2552b8 }), turq: gl({ color: 0x22b3a8 }), carnelian: gl({ color: 0xc03a1c }), eyeWhite: gl({ color: 0xf2ece0 }), lips: gl({ color: 0x7a2a18 }),
@@ -1991,7 +1994,7 @@ async function init() {
   if (bTall) BRAZ.tall = fitModel(bTall.scene, 1.7);
   if (bSnake) BRAZ.snake = fitModel(bSnake.scene, .55);
   if (pillarGltf) { const f = fitModel(pillarGltf.scene, HEIGHT - PLAT_H - .01); f.g.scale.set(.78, 1, .78); COLUMN.src = f.g;
-    f.g.traverse(m => { if (m.isMesh) { m.material.envMap = tex.env; m.material.envMapIntensity = .3; goldFoot(m.material); } }); }
+    f.g.traverse(m => { if (m.isMesh) { m.material.envMap = tex.env; m.material.envMapIntensity = .6; goldFoot(m.material); } }); }
   if (sarcGltf) {      // lie it along z, SARC.L long, base on the ground, centred
     const o = sarcGltf.scene, b = new THREE.Box3().setFromObject(o), sz = b.getSize(new THREE.Vector3());
     if (sz.x > sz.z) o.rotation.y = Math.PI / 2;
