@@ -1,0 +1,7 @@
+"Torch" by DJMaesen (bumstrum)
+https://sketchfab.com/3d-models/torch-238cd6056e2940debb4f67fc24c6df35
+Licensed under Creative Commons Attribution 4.0 (CC BY 4.0): http://creativecommons.org/licenses/by/4.0/
+
+Changes made for DEEPER: the specular-glossiness material was rewritten as metal-roughness (diffuse to base
+colour, glossiness to roughness); converted to GLB with 1024 px textures. Used for the wall torches, with the
+game's own flame and light added in the cage. Credited in the game's How to Play panel.

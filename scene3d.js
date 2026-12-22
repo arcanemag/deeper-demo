@@ -854,7 +854,7 @@ function plankTexture() {                             // old boards with nail he
 }
 function coffinTexture() {                            // a painted and gilded mummy case: feathered wings, bands of text, striped headcloth
   const W = 512, H = 1024, c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d');
-  const GOLD = '#c99a2e', BLUE = '#1c3a7a', RED = '#9c3018', TEAL = '#2f8f8a', V = v => H - v * H;
+  const GOLD = '#e2b23a', BLUE = '#2552b8', RED = '#c03a1c', TEAL = '#22b3a8', V = v => H - v * H;
   g.fillStyle = GOLD; g.fillRect(0, 0, W, H);
   for (let v = .82; v < 1; v += .022) { g.fillStyle = BLUE; g.fillRect(0, V(v + .011), W, H * .011); }                    // headcloth
   for (let k = 0; k < 5; k++) { g.fillStyle = [BLUE, RED, TEAL, BLUE, RED][k]; g.fillRect(0, V(.80 - k * .016), W, H * .011); }   // collar
@@ -924,18 +924,51 @@ function torchlitEnvironment() {
 
 // An upright mummy case on a low base: rounded, shouldered body, painted and gilded, with a gold
 // face, crossed arms and the crook and flail.
+// A stylised mummy case: a glossy lacquered body painted with wings and bands of text, a smooth gold mask with
+// big kohl-lined eyes, a striped lapis-and-gold headcloth with lappets, a cobra at the brow, a broad jewelled
+// collar, and the arms crossed over the chest holding the crook and flail. Built facing +z on a low plinth.
+// "Sarcophagus, 21st Dyn. Chest E.05884" by the Royal Museums of Art and History (Sketchfab, CC BY 4.0 —
+// art/3d/sarcophagus/CREDITS.txt): a long painted coffin box. Normalised on load to lie along z, SARC.L long, base at 0.
+const SARC = { src: null, L: 2.4 };
 function makeSarcophagus() {
+  if (SARC.src) {
+    const g = new THREE.Group();
+    box(g, mats.pillar, .9, .36, SARC.L + .2, 0, .18, 0, true); box(g, mats.gold, .94, .03, SARC.L + .24, 0, .36, 0);
+    const c = SARC.src.clone(true); c.position.y = .375; g.add(c);
+    return g;
+  }
   const g = new THREE.Group();
-  box(g, mats.throne, 1.25, .28, .95, 0, .14, 0, true);
-  const c = new THREE.Group(); c.position.y = .28; c.rotation.x = -.09; g.add(c);
+  box(g, mats.pillar, 1.2, .26, .9, 0, .13, 0, true); box(g, mats.gold, 1.24, .04, .94, 0, .26, 0);
+  const c = new THREE.Group(); c.position.y = .27; c.rotation.x = -.08; g.add(c);
   const body = put(c, G.coffin, mats.coffin, 0, 0, 0, true); body.scale.set(1, 1, .62); body.rotation.y = Math.PI;
-  const face = put(c, G.ball, mats.goldSmooth, 0, 2.5, .2, true); face.scale.set(.2, .25, .15);
-  const nose = put(c, G.ball, mats.goldSmooth, 0, 2.48, .345); nose.scale.set(.03, .07, .03);
-  for (const s of [-1, 1]) { const e = box(c, mats.dark, .075, .022, .02, s * .085, 2.56, .325); e.rotation.z = s * .08; const br = box(c, mats.dark, .09, .014, .02, s * .085, 2.61, .315); br.rotation.z = s * .1; }
-  const beard = put(c, G.beard, mats.nemes, 0, 2.2, .3); beard.scale.setScalar(1.6); beard.rotation.x = .2;
-  for (const s of [-1, 1]) {
-    const arm = box(c, mats.goldSmooth, .5, .11, .09, s * .12, 1.86 + s * .03, .29, true); arm.rotation.z = s * .5;
-    const rod = put(c, G.rod, mats.goldSmooth, s * .2, 2.02, .36); rod.rotation.z = -s * .45;
+  // headcloth behind the face, lappets falling to the chest, gold brow band, cobra
+  const hood = put(c, G.ballHi, mats.nemes, 0, 2.55, .05, true); hood.scale.set(.27, .27, .2);
+  for (const sx of [-1, 1]) { const l = box(c, mats.nemes, .13, .44, .06, sx * .23, 2.2, .2, true); l.rotation.z = sx * .06; }
+  const band = put(c, G.ballHi, mats.goldSmooth, 0, 2.66, .14); band.scale.set(.25, .05, .17);
+  const cobra = put(c, G.cobra, mats.goldSmooth, 0, 2.72, .3); cobra.rotation.x = .35; cobra.scale.setScalar(1.6);
+  // the gold mask
+  const face = put(c, G.ballHi, mats.goldSmooth, 0, 2.5, .19, true); face.scale.set(.19, .23, .14);
+  const nose = put(c, G.ballHi, mats.goldSmooth, 0, 2.48, .325); nose.scale.set(.02, .045, .02);
+  for (const sx of [-1, 1]) {
+    const white = put(c, G.ballHi, mats.eyeWhite, sx * .075, 2.55, .305); white.scale.set(.05, .028, .012);
+    const pupil = put(c, G.ballHi, mats.dark, sx * .072, 2.552, .315); pupil.scale.set(.019, .019, .008);
+    const kohl = box(c, mats.dark, .1, .012, .012, sx * .095, 2.565, .31); kohl.rotation.z = sx * -.08;   // the painted line running out to the temple
+    const brow = box(c, mats.dark, .1, .011, .012, sx * .08, 2.63, .295); brow.rotation.z = -sx * .14;   // a high arch, down to the temple
+  }
+  const lips = box(c, mats.lips, .06, .014, .012, 0, 2.39, .315);
+  const beard = put(c, G.beard, mats.nemes, 0, 2.22, .3); beard.scale.setScalar(1.5); beard.rotation.x = .2;
+  // broad collar: rings of lapis, gold, turquoise and carnelian hanging from the neck
+  [[.16, mats.goldSmooth], [.22, mats.lapis], [.28, mats.goldSmooth], [.34, mats.turq], [.4, mats.carnelian]].forEach(([r, m], i) => {
+    const ring = put(c, new THREE.TorusGeometry(r, .03, 8, 36, Math.PI), m, 0, 2.27, .2 + i * .012); ring.rotation.z = Math.PI; ring.scale.set(1, .8, 1);
+  });
+  // arms crossed on the chest, crook and flail
+  // fists on the chest, each holding a short sceptre that rises to the shoulder: the crook on one side, the flail on the other
+  for (const sx of [-1, 1]) {
+    const arm = put(c, G.armCap, mats.goldSmooth, sx * .1, 1.83 + sx * .02, .3, true); arm.rotation.z = sx * 1.05;
+    const fx = -sx * .12, fist = put(c, G.ballHi, mats.goldSmooth, fx, 1.95, .34); fist.scale.setScalar(.06);
+    const rod = put(c, G.rod, mats.lapisGold, fx - sx * .05, 2.06, .36); rod.rotation.z = sx * .42; rod.scale.set(1.5, .45, 1.5);
+    if (sx < 0) { const crook = put(c, new THREE.TorusGeometry(.04, .013, 6, 16, Math.PI * 1.25), mats.goldSmooth, fx + .085, 2.19, .36); crook.rotation.z = -.2; }
+    else for (let k = 0; k < 3; k++) { const f = put(c, G.rod, mats.lapisGold, fx - .1 + k * .025, 2.2, .36); f.scale.set(1, .2, 1); f.rotation.z = -.3 + k * .2; }
   }
   return g;
 }
@@ -1260,7 +1293,18 @@ function makeBrazier(light = null) {
 // to face into the corridor. The torch leans out from the wall and its fire still burns straight up.
 // A wall torch: a flared gold cup on a gold bracket, burning a big open flame. Built facing +x; buildSegment
 // turns it to face into the corridor.
+// "Torch" by DJMaesen (Sketchfab, CC BY 4.0 — art/3d/torch/CREDITS.txt): an iron cage on a wall bracket. Normalised
+// on load so its wall plate sits at x = 0 and it reaches out along +x, CAGE.y high; our flame and light burn in its cage.
+const TORCH = { src: null, H: 1.25, fire: new THREE.Vector3(), TURN: Math.PI / 2 };   // TURN: the model reaches out along its own z
 function makeSconce(intensity = 12) {
+  if (TORCH.src) {
+    const grp = new THREE.Group(); grp.add(TORCH.src.clone(true));
+    const coals = put(grp, G.ball, mats.coal, TORCH.fire.x, TORCH.fire.y - .04, TORCH.fire.z); coals.scale.set(.06, .03, .06);
+    const fire = new THREE.Group(); fire.position.copy(TORCH.fire); grp.add(fire);
+    const light = new THREE.PointLight(0xffc080, intensity * .8, 16, 2); light.position.set(.25, .3, 0); fire.add(light);   // a little clear of the wall
+    addFlame(fire, 0, .4, light, intensity * .8);
+    return grp;
+  }
   const grp = new THREE.Group();
   box(grp, mats.gold, .05, .62, .24, .025, -.36, 0);                                              // wall plate
   box(grp, mats.pillar, .055, .46, .16, .03, -.36, 0);                                            // its dark inset
@@ -1291,8 +1335,8 @@ function buildKit(i, g) {
     const ch2 = makeChest(false); ch2.position.set(-(X - .9), 0, -11.2); ch2.rotation.y = 1.3; k.add(ch2);
   } else if (i === 2) {     // sarcophagi standing against the walls
     for (const s of [-1, 1]) {
-      const sc = makeSarcophagus(); sc.position.set(s * (X - .75), 0, -9.4); sc.rotation.y = -s * Math.PI / 2; k.add(sc);
-      for (const dz of [-1.3, 1.5]) { const u = makeUrn(rnd(.8, 1.15)); u.position.set(s * (X - .65), 0, -9.4 + dz); k.add(u); }
+      const sc = makeSarcophagus(); if (SARC.src) { sc.position.set(s * (X - .65), 0, -9.4); sc.rotation.y = s > 0 ? Math.PI : 0; } else { sc.position.set(s * (X - .75), 0, -9.4); sc.rotation.y = -s * (Math.PI / 2 - .5); } k.add(sc);
+      for (const dz of SARC.src ? [-2.2, 2.2] : [-1.3, 1.5]) { const u = makeUrn(rnd(.8, 1.15)); u.position.set(s * (X - .65), 0, -9.4 + dz); k.add(u); }
     }
     makeHeap(.5, k, X - .9, -3.1);
   } else if (i === 3) {     // ruin: broken columns, rubble, a shaft of cool light from a crack above
@@ -1779,6 +1823,11 @@ async function init() {
     gems: [0xb3361c, 0x2fb3a5, 0x23439c].map(c => new THREE.MeshStandardMaterial({ color: c, emissive: c, emissiveIntensity: .35, roughness: .15, metalness: .2, flatShading: true })) });
   mats.rubble = std({ map: carved, bumpMap: carved, bumpScale: 1.2, roughness: .95, color: 0xa48a66 });
   mats.rock = mats.rubble;
+  { const gl = (o) => new THREE.MeshPhysicalMaterial({ roughness: .3, metalness: 0, clearcoat: 1, clearcoatRoughness: .1, ...o });   // glossy lacquer
+    Object.assign(mats, { lapis: gl({ color: 0x2552b8 }), turq: gl({ color: 0x22b3a8 }), carnelian: gl({ color: 0xc03a1c }), eyeWhite: gl({ color: 0xf2ece0 }), lips: gl({ color: 0x7a2a18 }),
+      lapisGold: gl({ map: stripeTexture('#2552b8', '#e2b23a', 6) }) });
+    mats.coffin = new THREE.MeshPhysicalMaterial({ map: mats.coffin.map, roughness: .35, metalness: .3, clearcoat: 1, clearcoatRoughness: .12 });
+    mats.nemes = gl({ map: mats.nemes.map, roughness: .35 }); }
   mats.ray = softBeam(0xffcf8a, .07);           // faint: a hint of light in the haze
   const corTex = corniceTexture(); corTex.repeat.set(1, 1.4);
   Object.assign(mats, { cornice: (() => { const mr = goldLeaf(corTex.image, .8); mr.repeat.copy(corTex.repeat); return std({ map: corTex, roughnessMap: mr, metalnessMap: mr, roughness: 1, metalness: 1, color: 0xc8b494 }); })(), chest: (() => { const c = chestTexture(), map = finish(c, 4), mr = goldLeaf(c, .34); return new THREE.MeshStandardMaterial({ map, roughnessMap: mr, metalnessMap: mr, roughness: 1, metalness: 1 }); })(), ebony: std({ color: 0x141210, roughness: .35 }),
@@ -1803,7 +1852,7 @@ async function init() {
     rod: new THREE.CylinderGeometry(.014, .014, .55, 6), chestLid: new THREE.CylinderGeometry(.31, .31, .95, 14, 1, false, 0, Math.PI), sand: new THREE.PlaneGeometry(2.2, ROOM),
     rocks: [rockGeo(1), rockGeo(2.3), rockGeo(4.1)], wallBits: [wallBitGeo(.2, .52), wallBitGeo(.5, .5), wallBitGeo(.78, .55), wallBitGeo(.35, .45)], columnBase: new THREE.CylinderGeometry(.6, .66, .12, 18).translate(0, .06, 0),
     capital: new THREE.LatheGeometry([[.44, 0], [.47, .1], [.62, .42], [.72, .5], [.66, .5], [0, .5]].map(p => new THREE.Vector2(p[0], p[1])), 20),
-    cornice: corniceGeo(HALF_W * 2),
+    cornice: corniceGeo(HALF_W * 2), ballHi: new THREE.SphereGeometry(1, 32, 24), armCap: new THREE.CapsuleGeometry(.055, .32, 6, 16),
     brazierStand: new THREE.LatheGeometry([[0, 0], [.24, 0], [.25, .04], [.2, .07], [.11, .12], [.07, .2], [.065, .6], [.08, .66], [.07, .7], [.09, .8], [.17, .86], [0, .86]].map(p => new THREE.Vector2(p[0], p[1])), 18), wingedSun: new THREE.PlaneGeometry(3.4, .85),
     papBase: lathe([[0, 0], [.56, 0], [.6, .035], [.61, .09], [.57, .14], [.46, .16], [0, .16]], 40),
     papShaft: lobed(lathe([[0, 0], [.34, 0], [.36, .02], [.42, .06], [.46, .14], [.455, .4], [.44, .7], [.42, .92], [.41, 1], [0, 1]], 48)),
@@ -1816,15 +1865,31 @@ async function init() {
 
   { const envTex = tex.env = torchlitEnvironment();
     for (const [m, k] of [[mats.gold, .8], [mats.goldSmooth, .9], [mats.coin, 1.2], [mats.coinPile, 1.1], [mats.heap, 1], [mats.heapCore, .5], [mats.brass, .9], [mats.bronze, .8],
-      [mats.column, .3], [mats.lintel, .3], [mats.columnRound, .06], [mats.papyrus, .3], [mats.marble, .7], [mats.chest, .6], [mats.capital, .35], [mats.binding, .35], [mats.pillar, .3], [mats.cornice, .35], [mats.ceil, .35], [mats.slab, .42], ...mats.walls.map(w => [w, .3])]) { m.envMap = envTex; m.envMapIntensity = k; m.needsUpdate = true; } }
+      [mats.column, .3], [mats.lintel, .3], [mats.columnRound, .06], [mats.papyrus, .3], [mats.coffin, .8], [mats.nemes, .6], [mats.lapis, .6], [mats.turq, .6], [mats.carnelian, .6], [mats.lapisGold, .6], [mats.eyeWhite, .4], [mats.marble, .7], [mats.chest, .6], [mats.capital, .35], [mats.binding, .35], [mats.pillar, .3], [mats.cornice, .35], [mats.ceil, .35], [mats.slab, .42], ...mats.walls.map(w => [w, .3])]) { m.envMap = envTex; m.envMapIntensity = k; m.needsUpdate = true; } }
   const loader = new GLTFLoader();
   // download progress for the loading screen: each file counts by its share of the total size (MB)
-  const SHARE = { 'Moves.glb': .85, 'StatueBody.web.glb': .6, 'Explorer.web.glb': 1.65, 'anubis.glb': 4.5, 'vases.glb': .7, 'chest.glb': 1.1 }, got = {};
+  const SHARE = { 'Moves.glb': .85, 'StatueBody.web.glb': .6, 'Explorer.web.glb': 1.65, 'anubis.glb': 4.5, 'vases.glb': .7, 'chest.glb': 1.1, 'torch.glb': 1.9 }, got = {};
   const load = url => { const k = url.split('/').pop();
     const tell = f => { got[k] = f; let s = 0, t = 0; for (const n in SHARE) { s += (got[n] || 0) * SHARE[n]; t += SHARE[n]; } document.dispatchEvent(new CustomEvent('scene3d-progress', { detail: s / t })); };
     return loader.loadAsync(url, e => { if (e.total) tell(e.loaded / e.total); }).then(g => { tell(1); return g; }); };
-  const [lib, statueBody, anubis, vases, chests] = await Promise.all([load('art/3d/explorer/Moves.glb'), load('art/3d/explorer/StatueBody.web.glb').catch(() => null),
-    load('art/3d/anubis/anubis.glb').catch(() => null), load('art/3d/pottery/vases.glb').catch(() => null), load('art/3d/chest/chest.glb').catch(() => null)]);
+  const [lib, statueBody, anubis, vases, chests, sarcGltf, torchGltf] = await Promise.all([load('art/3d/explorer/Moves.glb'), load('art/3d/explorer/StatueBody.web.glb').catch(() => null),
+    load('art/3d/anubis/anubis.glb').catch(() => null), load('art/3d/pottery/vases.glb').catch(() => null), load('art/3d/chest/chest.glb').catch(() => null), null, load('art/3d/torch/torch.glb').catch(() => null)]);
+  if (sarcGltf) {      // lie it along z, SARC.L long, base on the ground, centred
+    const o = sarcGltf.scene, b = new THREE.Box3().setFromObject(o), sz = b.getSize(new THREE.Vector3());
+    if (sz.x > sz.z) o.rotation.y = Math.PI / 2;
+    const w = new THREE.Group(); w.add(o); b.setFromObject(w); const k = SARC.L / Math.max(sz.x, sz.z); w.scale.setScalar(k); b.setFromObject(w);
+    const ctr = b.getCenter(new THREE.Vector3()); w.position.set(-ctr.x, -b.min.y, -ctr.z);
+    w.traverse(m => { if (m.isMesh) { m.castShadow = m.receiveShadow = true; m.material.roughness = .75; } });
+    SARC.src = new THREE.Group(); SARC.src.add(w);
+  }
+  if (torchGltf) {     // wall plate at x = 0, reaching out along +x, TORCH.H tall, centred on y
+    const o = torchGltf.scene, w = new THREE.Group(); w.add(o); let b = new THREE.Box3().setFromObject(w);
+    const k = TORCH.H / b.getSize(new THREE.Vector3()).y; w.scale.setScalar(k); w.rotation.y = TORCH.TURN || 0; b.setFromObject(w);
+    w.position.set(-b.min.x, -(b.min.y + b.max.y) / 2, -(b.min.z + b.max.z) / 2); b.setFromObject(w);
+    TORCH.fire.set(b.max.x - .1, b.max.y - .2, 0);
+    w.traverse(m => { if (m.isMesh) { m.castShadow = true; m.receiveShadow = true; } });
+    TORCH.src = new THREE.Group(); TORCH.src.add(w);
+  }
   if (chests) {
     const closed = chests.scene.getObjectByName('Null_1'), open = chests.scene.getObjectByName('Null_2');
     if (open && closed) { CHEST.closed = chestFrom(closed); CHEST.open = chestFrom(open); CHEST.top = new THREE.Box3().setFromObject(CHEST.closed).max.y * .78; }
