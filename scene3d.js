@@ -2252,6 +2252,14 @@ async function init() {
 function dressHero() {
   const HIDE = /^Explorer_(Bedroll|Canteen|Rope)$/;          // his backpack stays; its bedroll, canteen and rope go
   hero.traverse(o => { if (o.isMesh && HIDE.test(o.name)) o.visible = false; });
+  // the pack rode up by his hat: drop it down his back, with the back straps stretching to follow it while the
+  // parts over his shoulders and down his chest stay put
+  const DROP = .14;
+  hero.traverse(o => { if (!o.isMesh || !/^Explorer_Pack/.test(o.name)) return; const a = o.geometry.attributes.position, strap = o.name === 'Explorer_PackLeather';
+    for (let i = 0; i < a.count; i++) { const y = a.getY(i), z = a.getZ(i);
+      const k = !strap || z < -.19 ? 1 : z < -.02 ? THREE.MathUtils.smoothstep(y, 1.56, 1.36) : 0;
+      a.setY(i, y - DROP * k); }
+    a.needsUpdate = true; o.geometry.computeBoundingSphere(); });
   // the pack's shoulder straps were fitted to his shirt: lift them out over the jacket's thickness
   hero.traverse(o => { if (!o.isMesh || o.name !== 'Explorer_PackLeather') return; const a = o.geometry.attributes.position;
     for (let i = 0; i < a.count; i++) { const x = a.getX(i), y = a.getY(i), z = a.getZ(i), d = Math.hypot(x, z + .03) || 1;   // moved out from his spine as a whole, so they keep their thickness
