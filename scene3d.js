@@ -32,7 +32,7 @@ const HERO_SCALE = 1.28;    // the explorer model is 1.8 tall; the tomb is built
 // the frame falling away into a deep vignette. The grade runs on the linear HDR image before tone mapping:
 // saturation up, shadows pulled toward umber, highlights toward gold.
 const GradeShader = {
-  uniforms: { tDiffuse: { value: null }, vig: { value: .68 }, aspect: { value: 1.6 } },
+  uniforms: { tDiffuse: { value: null }, vig: { value: .34 }, aspect: { value: 1.6 } },
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
   fragmentShader: `uniform sampler2D tDiffuse; uniform float vig, aspect; varying vec2 vUv;
     void main(){
@@ -40,7 +40,7 @@ const GradeShader = {
       float l = dot(c, vec3(.2126, .7152, .0722));
       c = max(mix(vec3(l), c, 1.06), 0.);                                       // rich colour, with the fire and gold as the accents
       c *= mix(vec3(1.0, .88, .78), vec3(1.04, 1.0, .9), smoothstep(.0, .6, l));   // umber shadows, golden highlights
-      c += vec3(.022, .011, .004);                                               // shadows lift to warm brown, never dead black
+      c += vec3(.04, .028, .018);                                               // shadows lift to warm brown, never dead black
       vec2 d = (vUv - .5) * vec2(aspect, 1.); float r = length(d) / length(vec2(aspect, 1.) * .5);
       c *= mix(1., smoothstep(1.05, .32, r), vig);
       gl_FragColor = vec4(c, t.a);
@@ -565,17 +565,17 @@ function wallReliefNormal() {
 // The floor: stylised stone blocks, the way a painter draws them: soft pillowy edges, irregular sizes with
 // the odd small block tucked in, each its own warm shade from cream to terracotta, laid in warm brown joints.
 // Top faces sit at y = 0, so everything still stands on the floor.
-const SLAB_TONES = [[.36, .31, .27], [.31, .27, .24], [.42, .36, .3], [.27, .24, .21], [.34, .3, .27], [.45, .38, .31], [.29, .26, .23]];
+const SLAB_TONES = [[1, .86, .66], [1, .8, .58], [.96, .7, .48], [.88, .6, .42], [1, .9, .74], [.76, .5, .36], [.92, .74, .56], [.68, .46, .34]];
 function slabFloorGeo() {
-  const geos = [], GAP = .016, BEV = .03, T = .1;
+  const geos = [], GAP = .012, BEV = .11, T = .1;
   const block = (x0, s0, w, l) => {
     // no two blocks the same: each corner pulled in by its own amount, corners worn round to their own radius,
     // so the joints run uneven the way hand-laid stone does
     const i = GAP / 2 + BEV, c = [[x0 + i, s0 + i], [x0 + w - i, s0 + i], [x0 + w - i, s0 + l - i], [x0 + i, s0 + l - i]].map(([x, y], k) =>
-      [x + (k === 0 || k === 3 ? 1 : -1) * rnd(0, .02), y + (k < 2 ? 1 : -1) * rnd(0, .02)]);
+      [x + (k === 0 || k === 3 ? 1 : -1) * rnd(0, .035), y + (k < 2 ? 1 : -1) * rnd(0, .035)]);
     const sh = new THREE.Shape(), mid = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
     for (let k = 0; k < 4; k++) {
-      const p = c[k], prev = c[(k + 3) % 4], next = c[(k + 1) % 4], r = rnd(.02, .06);
+      const p = c[k], prev = c[(k + 3) % 4], next = c[(k + 1) % 4], r = rnd(.06, .16);
       const t0 = Math.min(.45, r / Math.hypot(p[0] - prev[0], p[1] - prev[1])), t1 = Math.min(.45, r / Math.hypot(next[0] - p[0], next[1] - p[1]));
       const a = mid(p, prev, t0), b = mid(p, next, t1);
       if (k === 0) sh.moveTo(a[0], a[1]); else sh.lineTo(a[0], a[1]);
@@ -583,18 +583,18 @@ function slabFloorGeo() {
       const e = mid(p, next, .5); sh.lineTo(e[0] + rnd(-.012, .012), e[1] + rnd(-.012, .012));   // a slightly uneven edge
     }
     sh.closePath();
-    const geo = new THREE.ExtrudeGeometry(sh, { depth: T, bevelEnabled: true, bevelThickness: .02, bevelSize: BEV, bevelSegments: 2, curveSegments: 3 });
+    const geo = new THREE.ExtrudeGeometry(sh, { depth: T, bevelEnabled: true, bevelThickness: .075, bevelSize: BEV, bevelSegments: 5, curveSegments: 4 });
     geo.rotateX(-Math.PI / 2);
     // settle it a little unevenly: its own height and a hair of tilt about its centre
-    const cx = x0 + w / 2, cz = -(s0 + l / 2); geo.translate(-cx, 0, -cz); geo.rotateX(rnd(-.008, .008)); geo.rotateZ(rnd(-.008, .008)); geo.translate(cx, -(T + .02) + rnd(-.008, .003), cz);
+    const cx = x0 + w / 2, cz = -(s0 + l / 2); geo.translate(-cx, 0, -cz); geo.rotateX(rnd(-.018, .018)); geo.rotateZ(rnd(-.018, .018)); geo.translate(cx, -(T + .075) + rnd(-.014, .004), cz);
     const [r, g, b] = SLAB_TONES[(Math.random() * SLAB_TONES.length) | 0], k = rnd(.94, 1.04), col = new Float32Array(geo.attributes.position.count * 3);
     for (let q = 0; q < col.length; q += 3) { col[q] = r * k; col[q + 1] = g * k; col[q + 2] = b * k; }
     geo.setAttribute('color', new THREE.BufferAttribute(col, 3)); geos.push(geo);
   };
   for (let s0 = 0; s0 < ROOM - .01;) {
-    let rowL = rnd(.9, 1.6); if (ROOM - (s0 + rowL) < .6) rowL = ROOM - s0;
+    let rowL = rnd(.7, 1.1); if (ROOM - (s0 + rowL) < .5) rowL = ROOM - s0;
     for (let x0 = -HALF_W; x0 < HALF_W - .01;) {
-      let w = rnd(1.0, 2.1); if (HALF_W - (x0 + w) < .6) w = HALF_W - x0;
+      let w = rnd(.75, 1.4); if (HALF_W - (x0 + w) < .45) w = HALF_W - x0;
       if (Math.random() < .14 && w > .8) { const a = rnd(.4, .6); block(x0, s0, w, rowL * a); block(x0, s0 + rowL * a, w, rowL * (1 - a)); }   // two small blocks
       else block(x0, s0, w, rowL);
       x0 += w;
@@ -1198,7 +1198,7 @@ function makeBrazier(light = null) {
 // to face into the corridor. The torch leans out from the wall and its fire still burns straight up.
 // A wall torch: a flared gold cup on a gold bracket, burning a big open flame. Built facing +x; buildSegment
 // turns it to face into the corridor.
-function makeSconce(intensity = 16) {
+function makeSconce(intensity = 12) {
   const grp = new THREE.Group();
   box(grp, mats.gold, .05, .62, .24, .025, -.36, 0);                                              // wall plate
   box(grp, mats.pillar, .055, .46, .16, .03, -.36, 0);                                            // its dark inset
@@ -1255,7 +1255,7 @@ function buildKit(i, g) {
 let wallN = 0;
 function buildSegment() {
   const g = new THREE.Group();
-  const bed = put(g, G.floor, mats.grout, 0, -.03, -ROOM / 2); bed.rotation.x = -Math.PI / 2;               // the dark bed the slabs are laid in
+  const bed = put(g, G.floor, mats.grout, 0, -.045, -ROOM / 2); bed.rotation.x = -Math.PI / 2;               // the dark bed the slabs are laid in
   const slabs = new THREE.Mesh(slabFloorGeo(), mats.slab); slabs.receiveShadow = true; g.add(slabs);      // the floor itself: real stone slabs
   const ceil = put(g, G.floor, mats.ceil, 0, HEIGHT, -ROOM / 2); ceil.rotation.x = Math.PI / 2;
   for (const z of [-ROOM * .3, -ROOM * .66]) box(g, mats.beam, HALF_W * 2, .4, .7, 0, HEIGHT - .2, z);
@@ -1597,15 +1597,15 @@ async function init() {
   camera = new THREE.PerspectiveCamera(50, 16 / 9, .1, 90); clock = new THREE.Clock();
   try {
     composer = new EffectComposer(renderer); composer.addPass(new RenderPass(scene, camera));
-    bloom = new UnrealBloomPass(new THREE.Vector2(512, 512), .62, .6, 1.6); composer.addPass(bloom);
+    bloom = new UnrealBloomPass(new THREE.Vector2(512, 512), .45, .55, 1.7); composer.addPass(bloom);
     grade = new ShaderPass(GradeShader); composer.addPass(grade); composer.addPass(new OutputPass());
   } catch (e) { console.warn('post-processing unavailable', e); composer = null; }
-  scene.add(new THREE.HemisphereLight(0xffc888, 0x4a200a, .18));             // cool teal sky fill, warm bounce off the floor
-  rim = new THREE.DirectionalLight(0xffb85a, 1.6); rim.position.set(-2, 5, -8); scene.add(rim, rim.target);   // warm golden rim light from ahead: backlights him, the statues and the props
+  scene.add(new THREE.HemisphereLight(0xffe2bc, 0x6a4022, .55));            // generous warm fill: the shadows stay readable
+  rim = new THREE.DirectionalLight(0xffc880, 1.1); rim.position.set(-2, 5, -8); scene.add(rim, rim.target);   // warm golden rim light from ahead: backlights him, the statues and the props
 
   // key light: warm, from above and behind the camera, and the one light that casts shadows
   key = new THREE.SpotLight(0xffd6a0, 42, 22, .5, .8, 1.4); key.castShadow = true;
-  key.shadow.mapSize.set(1024, 1024); key.shadow.camera.near = 1; key.shadow.camera.far = 20; key.shadow.bias = -.0015; key.shadow.normalBias = .03; key.shadow.radius = 5;
+  key.shadow.mapSize.set(1024, 1024); key.shadow.camera.near = 1; key.shadow.camera.far = 20; key.shadow.bias = -.0015; key.shadow.normalBias = .03; key.shadow.radius = 9;
   keyTarget = new THREE.Object3D(); key.target = keyTarget; scene.add(key, keyTarget);
   winLight = new THREE.PointLight(0xffd870, 0, 14, 1.6); scene.add(winLight);
 
@@ -1639,12 +1639,9 @@ async function init() {
     gold: new THREE.MeshStandardMaterial({ color: 0xf5c25a, metalness: 1, roughness: .3 }),
     coin: new THREE.MeshStandardMaterial({ color: 0xf8cf62, metalness: 1, roughness: .36 }), coinPile: new THREE.MeshStandardMaterial({ color: 0xffffff, metalness: 1, roughness: .4 }),     // each coin brings its own shade
   };
-  { // dark slate-brown slabs with a polished, faintly wet sheen that catches the torchlight
-    const S = 512, h = stoneHeight(S, S, .7), c = document.createElement('canvas'); c.width = c.height = S; const cg = c.getContext('2d'), img = cg.createImageData(S, S);
-    for (let i = 0; i < S * S; i++) { const k = .68 + .45 * h[i]; img.data[i * 4] = 214 * k; img.data[i * 4 + 1] = 204 * k; img.data[i * 4 + 2] = 192 * k; img.data[i * 4 + 3] = 255; }
-    cg.putImageData(img, 0, 0); const map = finish(c, 8), nrm = normalFromHeight(h, S, S, 10); map.repeat.set(.5, .5); nrm.repeat.set(.5, .5);
-    mats.slab = std({ map, normalMap: nrm, normalScale: new THREE.Vector2(.8, .8), roughness: .36, vertexColors: true, color: 0xd8d0c8 });
-    mats.grout = std({ color: 0x140d08, roughness: 1 }); }
+  { const { map, nrm } = paintedStone(); map.repeat.set(.6, .6); nrm.repeat.set(.6, .6);
+    mats.slab = std({ map, normalMap: nrm, normalScale: new THREE.Vector2(1, 1), roughness: .9, vertexColors: true, color: 0xe2b48a });
+    mats.grout = std({ color: 0x8a5630, roughness: 1 }); }        // warm, light mortar: soft joints, not black lines
   mats.walls = [0, 1, 2, 3].map(() => { const { map, nrm } = carvedWall(); return std({ map, normalMap: nrm, normalScale: new THREE.Vector2(1.2, 1.2), roughness: .88 }); });
   { // the architecture in polished black granite inlaid with gold leaf, like the guardians
     const col = graniteColumnCanvas(), lin = graniteLintelCanvas();
@@ -1710,7 +1707,7 @@ async function init() {
 
   { const envTex = torchlitEnvironment();
     for (const [m, k] of [[mats.gold, .8], [mats.goldSmooth, .9], [mats.coin, 1.2], [mats.coinPile, 1.1], [mats.heap, 1], [mats.heapCore, .5], [mats.brass, .9], [mats.bronze, .8],
-      [mats.column, .3], [mats.lintel, .3], [mats.columnRound, .3], [mats.papyrus, .3], [mats.marble, .7], [mats.chest, .6], [mats.capital, .35], [mats.binding, .35], [mats.pillar, .3], [mats.cornice, .35], [mats.ceil, .35], [mats.slab, .28], ...mats.walls.map(w => [w, .3])]) { m.envMap = envTex; m.envMapIntensity = k; m.needsUpdate = true; } }
+      [mats.column, .3], [mats.lintel, .3], [mats.columnRound, .3], [mats.papyrus, .3], [mats.marble, .7], [mats.chest, .6], [mats.capital, .35], [mats.binding, .35], [mats.pillar, .3], [mats.cornice, .35], [mats.ceil, .35], [mats.slab, .08], ...mats.walls.map(w => [w, .3])]) { m.envMap = envTex; m.envMapIntensity = k; m.needsUpdate = true; } }
   const loader = new GLTFLoader();
   // download progress for the loading screen: each file counts by its share of the total size (MB)
   const SHARE = { 'Moves.glb': .85, 'StatueBody.web.glb': .6, 'Explorer.web.glb': 1.65, 'anubis.glb': 4.5, 'vases.glb': .7 }, got = {};
