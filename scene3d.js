@@ -718,10 +718,10 @@ function bindingCanvas() {
 function softBeam(color, opacity, screen = false) {
   const m = new THREE.ShaderMaterial({
     uniforms: { color: { value: new THREE.Color(color) }, opacity: { value: opacity } },
-    vertexShader: `varying vec3 vN; varying vec3 vV; varying float vY;
-      void main(){ vec4 mv = modelViewMatrix * vec4(position, 1.); vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); vY = uv.y; gl_Position = projectionMatrix * mv; }`,
-    fragmentShader: `uniform vec3 color; uniform float opacity; varying vec3 vN; varying vec3 vV; varying float vY;
-      void main(){ float edge = pow(abs(dot(normalize(vN), normalize(vV))), 2.2);
+    vertexShader: `varying vec3 vN; varying vec3 vV; varying float vY; varying float vD;
+      void main(){ vec4 mv = modelViewMatrix * vec4(position, 1.); vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); vY = uv.y; vD = -mv.z; gl_Position = projectionMatrix * mv; }`,
+    fragmentShader: `uniform vec3 color; uniform float opacity; varying vec3 vN; varying vec3 vV; varying float vY; varying float vD;
+      void main(){ float edge = pow(abs(dot(normalize(vN), normalize(vV))), 3.2) * (1. - smoothstep(15., 22., vD));   // softer edges; far beams fade so they never stack
         float ends = smoothstep(0., .35, vY) * smoothstep(1., .55, vY);
         gl_FragColor = vec4(color * opacity * edge * ends, 1.); }`,
     transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
@@ -2015,7 +2015,7 @@ async function init() {
     gems: [0xb3361c, 0x2fb3a5, 0x23439c].map(c => new THREE.MeshStandardMaterial({ color: c, emissive: c, emissiveIntensity: .35, roughness: .15, metalness: .2, flatShading: true })) });
   mats.rubble = std({ map: carved, bumpMap: carved, bumpScale: 1.2, roughness: .95, color: 0xa48a66 });
   mats.rock = mats.rubble;
-  mats.beam = softBeam(0x9ad8d8, .09, true);
+  mats.beam = softBeam(0x9ad8d8, .1, true);
   mats.tealPaint = std({ color: 0x16aaa6, roughness: .8 });
   { // the turquoise frieze: gold rules, a row of lotus flowers and buds in cream and gold on turquoise
     const W = 1024, H = 64, c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d');
