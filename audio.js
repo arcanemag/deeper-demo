@@ -52,7 +52,7 @@
   // ---------- engine ----------
   function boot() {
     if (ctx || !AC) return;
-    ctx = new AC();
+    try { ctx = new AC(); } catch { return; }
     comp = ctx.createDynamicsCompressor(); comp.threshold.value = -14; comp.ratio.value = 4; comp.attack.value = .004; comp.release.value = .2;
     // a limiter after the compressor: the collapse and the big wins hit hard, and this keeps them from going over full level and distorting
     const lim = ctx.createDynamicsCompressor(); lim.threshold.value = -5; lim.knee.value = 0; lim.ratio.value = 20; lim.attack.value = .001; lim.release.value = .09;
@@ -71,23 +71,32 @@
   }
   async function load() {
     const all = [...new Set(Object.values(FILES).flat())];
-    await Promise.all(all.map(async f => {
-      try {
-        const data = await (await fetch(DIR + (f.includes('.') ? f : f + '.ogg'))).arrayBuffer();
-        buf[f] = await new Promise((ok, no) => { const p = ctx.decodeAudioData(data, ok, no); if (p && p.catch) p.catch(no); });
-      } catch (e) { /* this browser cannot decode the file: the synthesized layer of each event still plays */ }
-    }));
+    const priority = new Set([...FILES.click, ...FILES.open, ...FILES.confirm, ...FILES.run, ...FILES.door]);
+    all.sort((a,b) => Number(priority.has(b))-Number(priority.has(a)));
+    async function worker() {
+      while (all.length) {
+        const f = all.shift();
+        try {
+          const data = await (await fetch(DIR + (f.includes('.') ? f : f + '.ogg'))).arrayBuffer();
+          buf[f] = await new Promise((ok, no) => { const p = ctx.decodeAudioData(data, ok, no); if (p && p.catch) p.catch(no); });
+        } catch (e) { /* this browser cannot decode the file: the synthesized layer of each event still plays */ }
+      }
+    }
+    await Promise.all(Array.from({length:4},worker));
   }
   const now = () => ctx.currentTime;
   /** play a sampled sound; returns false if it is not available */
+  let sampleVoices = 0;
   function play(name, { vol = 1, rate = 1, vary = .06, at = 0, to = defBus, pan = 0 } = {}) {
-    if (!ctx) return false;
+    if (!ctx || (sampleVoices >= 48 && to !== 'hit' && to !== 'win')) return false;
     const list = (FILES[name] || []).filter(f => buf[f]); if (!list.length) return false;
     let f = list[(Math.random() * list.length) | 0]; if (list.length > 1 && f === last[name]) f = list[(list.indexOf(f) + 1) % list.length]; last[name] = f;
     const s = ctx.createBufferSource(); s.buffer = buf[f]; s.playbackRate.value = rate * (1 + rnd(-vary, vary));
     const g = ctx.createGain(); g.gain.value = vol;
     let out = g; if (pan && ctx.createStereoPanner) { const p = ctx.createStereoPanner(); p.pan.value = pan; g.connect(p); out = p; }
-    s.connect(g); out.connect(bus[to]); s.start(now() + at); return true;
+    s.connect(g); out.connect(bus[to]);
+    s.onended = () => { sampleVoices--; s.disconnect(); g.disconnect(); if (out !== g) out.disconnect(); };
+    s.start(now() + at); sampleVoices++; return true;
   }
   /** a synthesized note: plucked or held */
   function tone(freq, dur, { type = 'triangle', vol = .2, at = 0, slide = 0, attack = .005, to = defBus, detune = 0 } = {}) {
@@ -235,7 +244,7 @@
     /** testing aid (sounds.html): switch the music off to hear the effects alone */
     _music(on) { if (ctx) bus.music.gain.setTargetAtTime(on ? .45 : 0, now(), .05); },
     /** call from the first click or key press: browsers keep sound off until the player acts */
-    unlock() { boot(); if (!ctx) return; if (ctx.state !== 'running') ctx.resume(); if (!started) { started = true; startBeds(); } },
+    unlock() { boot(); if (!ctx) return; if (ctx.state !== 'running') ctx.resume().catch(() => {}); if (!started) { started = true; startBeds(); } },
     setMuted(m) { muted = m; if (ctx) master.gain.setTargetAtTime(m ? 0 : .9, now(), .03); },
     setHeat(h) { heat = Math.max(0, Math.min(1, h || 0)); applyBeds(.8); },
     setRound(on) { inRound = on; if (!on) heat = 0; applyBeds(.5); },
@@ -347,6 +356,6 @@
 
   // the first gesture anywhere turns sound on; keep listening, because phones suspend it again
   for (const ev of ['pointerdown', 'keydown', 'touchend']) addEventListener(ev, () => A.unlock(), { passive: true });
-  document.addEventListener('visibilitychange', () => { if (!ctx) return; if (document.hidden) { ctx.suspend(); if (musicEl) musicEl.pause(); } else { ctx.resume().catch(() => {}); if (musicEl) musicEl.play().catch(() => {}); } });
+  document.addEventListener('visibilitychange', () => { if (!ctx) return; if (document.hidden) { ctx.suspend().catch(() => {}); if (musicEl) musicEl.pause(); } else { ctx.resume().catch(() => {}); if (musicEl) musicEl.play().catch(() => {}); } });
   window.AUDIO = A;
 })();

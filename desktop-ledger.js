@@ -6,6 +6,7 @@ function createDesktopLedger(ledger) {
   const summary = panel.querySelector('.session-summary');
   const scope = panel.querySelector('.scope');
   const list = panel.querySelector('.records');
+  const totals = { rounds:0, wins:0, count:0, paid:0, stake:0 };
   const recent = [], rounds = [], top = [];
   const faces = [['🦊','#e67e22'],['🍀','#27ae60'],['🕶️','#34495e'],['🎲','#c0392b'],
     ['🚀','#2980b9'],['🦁','#d4a017'],['🦉','#8e44ad']];
@@ -15,7 +16,9 @@ function createDesktopLedger(ledger) {
     const [icon,color] = faces[(NAMES.indexOf(name)+1)%faces.length];
     return '<i class="avatar" aria-hidden="true" style="background:'+color+'">'+icon+'</i>';
   }
+  const rows = new WeakMap();
   function row(item) {
+    if (rows.has(item)) return rows.get(item);
     const {name,stake,x,paid} = item;
     const el = document.createElement('div');
     el.className = 'record' + (paid === 0 ? ' lost' : x ? ' won' : '');
@@ -32,17 +35,18 @@ function createDesktopLedger(ledger) {
       else if(text.length>7) cell.style.fontSize='10px';
       el.append(cell);
     }
+    rows.set(item,el);
     return el;
   }
   function render() {
     if(desktop.matches ? ledger.classList.contains('compact') : !ledger.classList.contains('expanded')) return;
-    const personal = rounds.flatMap(r=>r.entries);
-    const total = personal.reduce((n,item)=>n+item.paid,0);
+    const personal = tab==='prev' ? rounds.flatMap(r=>r.entries) : [];
+    const total = totals.paid;
     let data, empty;
     if(tab==='all'){
       const active = current ? current.entries : [];
-      const settled = personal.length + active.filter(b=>b.paid!=null).length;
-      const count = personal.length + active.length;
+      const settled = totals.count + active.filter(b=>b.paid!=null).length;
+      const count = totals.count + active.length;
       const win = total + active.reduce((n,b)=>n+(b.paid??0),0);
       data = [...active,...recent];
       if(!summary.querySelector('.meter')){
@@ -58,10 +62,10 @@ function createDesktopLedger(ledger) {
       empty='No results yet.';
     }else if(tab==='prev'){
       data = personal;
-      const net = total - personal.reduce((n,item)=>n+item.stake,0);
-      const wins = rounds.filter(r=>r.entries.some(b=>b.paid>0)).length;
-      summary.innerHTML = '<div class="totals"><span>'+rounds.length+(rounds.length===1?' round':' rounds')+' · '+wins+' won</span><div class="total-number">'+(net>=0?'+':'')+money(net)+'</div><span></span><span>Session P/L EUR</span></div>';
-      scope.textContent='Your completed demo rounds · Latest first';
+      const net = total - totals.stake;
+      const wins = totals.wins;
+      summary.innerHTML = '<div class="totals"><span>'+totals.rounds+(totals.rounds===1?' round':' rounds')+' · '+wins+' won</span><div class="total-number">'+(net>=0?'+':'')+money(net)+'</div><span></span><span>Session P/L EUR</span></div>';
+      scope.textContent=totals.rounds>100?'Latest 100 demo rounds · Session totals above':'Your completed demo rounds · Latest first';
       empty='No rounds yet. Your results will appear here.';
     }else{
       data = top;
@@ -127,7 +131,13 @@ function createDesktopLedger(ledger) {
     if(name==='YOU'){
       current=snapshot();
       if(!inRound){
+        totals.rounds++;
+        if(current.entries.some(b=>b.paid>0)) totals.wins++;
+        for(const b of current.entries){
+          totals.count++; totals.paid+=b.paid; totals.stake+=b.stake;
+        }
         rounds.unshift(current);
+        if(rounds.length>100) rounds.pop();
         remember(current.entries);
         current=null;
       }

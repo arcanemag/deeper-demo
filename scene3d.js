@@ -1,3 +1,4 @@
+import { Quality } from './quality.js';
 // DEEPER — real-time 3D scene (three.js).
 // A torch-lit tomb corridor made of repeating rooms, and an animated 3D explorer who really runs
 // from room to room. play.html drives it through window.SCENE3D; if this file or WebGL fails to
@@ -70,6 +71,7 @@ const Q = new THREE.Quaternion();
 let shake = 0, heat = 0, collapsed = false, cheering = false, eventT = 0, nextRumble = 6, stepT = 0;
 let packModel = null;     // his rucksack: "Traveler's backpack Dnd" by efforya (art/3d/backpack/CREDITS.txt); ?pack=built for the one built to fit
 let key, keyTarget, rim, winLight, farGlow, eyeMat, motes, embers, grit, mats, tex = {};
+const coinPool = [], rubblePool = [];
 const segs = [], rocks = [], coins = [], flames = [], glints = [], clouds = [], mists = [];
 const cam = { x: 0, lx: 0, y: 3.1, z: 6.2, ly: 1.0, lz: -3.5, fov: 50 }, camT = { ...cam };
 const CAM_HOME = { x: 0, lx: 0, y: 3.1, z: 6.2, ly: 1.0, lz: -3.5, fov: 50 };
@@ -951,13 +953,19 @@ function makeHeap(r, parent, x, z, { spill: spills = true } = {}) {
 }
 // What the gold reflects: a warm, dark room with a few torches in it. Metals without something to mirror
 // look like flat orange paint; with this they get bright glints and dark edges, like real gold.
+let environmentTarget;
 function torchlitEnvironment() {
   const env = new THREE.Scene(); env.background = new THREE.Color(0x1a0d06);
   const blob = (x, y, z, s, r, g, b) => { const m = new THREE.Mesh(new THREE.SphereGeometry(s, 12, 8), new THREE.MeshBasicMaterial({ color: new THREE.Color(r, g, b) })); m.position.set(x, y, z); env.add(m); };
   for (const [x, y, z] of [[4, 2, -3], [-4, 2.4, -2], [3, 1.6, 4], [-3.5, 1.8, 4], [0, 3, -5]]) blob(x, y, z, .55, 9, 4.8, 1.6);      // torches
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(40, 40), new THREE.MeshBasicMaterial({ color: new THREE.Color(.42, .24, .1) })); floor.rotation.x = -Math.PI / 2; floor.position.y = -1.5; env.add(floor);
   const wall = new THREE.Mesh(new THREE.CylinderGeometry(9, 9, 6, 24, 1, true), new THREE.MeshBasicMaterial({ color: new THREE.Color(.34, .19, .08), side: THREE.BackSide })); env.add(wall);
-  const pm = new THREE.PMREMGenerator(renderer), t = pm.fromScene(env, .03).texture; pm.dispose(); return t;
+  const pm = new THREE.PMREMGenerator(renderer);
+  environmentTarget?.dispose();
+  environmentTarget = pm.fromScene(env, .03);
+  pm.dispose();
+  env.children.forEach(m => { m.geometry.dispose(); m.material.dispose(); });
+  return environmentTarget.texture;
 }
 
 // An upright mummy case on a low base: rounded, shouldered body, painted and gilded, with a gold
@@ -1511,7 +1519,7 @@ function buildKit(i, g) {
 
 let wallN = 0;
 function buildSegment() {
-  const g = new THREE.Group();
+  const g = new THREE.Group(), pedestalParts = [];
   const bed = put(g, G.floor, mats.grout, 0, -.045, -ROOM / 2); bed.rotation.x = -Math.PI / 2;               // the dark bed the slabs are laid in
   const slabs = new THREE.Mesh(slabFloorGeo(), mats.slab); slabs.receiveShadow = true; g.add(slabs);      // the floor itself: real stone slabs
   const ceil = put(g, G.floor, mats.ceil, 0, HEIGHT, -ROOM / 2); ceil.rotation.x = Math.PI / 2;
@@ -1540,6 +1548,10 @@ function buildSegment() {
       c.position.set(s * COL_X, PLAT_H + .004, z); noShadow(c); g.add(c);
     }
     for (const z of [-3.5, -7.3, -11.1]) { const p = makePedestal(); p.position.set(s * COL_X, PLAT_H + .004, z); noShadow(p); g.add(p);
+      // Pedestal roots translate only. Keep the transparent flames and imported subtrees separate.
+      for (const part of p.children) {
+        if (part.isMesh && !part.children.length && !part.material.transparent) pedestalParts.push(part);
+      }
       floorPool(g, s * COL_X, PLAT_H + .012, z, 3.4, mats.firePool); }                    // the fire bowl's warm light on the platform round it
     // doorway at the far end of the room
     // the jambs stop under the lintel: running them to the ceiling put their faces in exactly the same plane as the
@@ -1593,6 +1605,34 @@ function buildSegment() {
   g.userData.kits = []; for (let i = 0; i < KITS; i++) g.userData.kits.push(buildKit(i, g));
   if (CRIT.scorp) { g.userData.scorps = [];                       // up to four per room: the first always, the rest from deeper rooms on
     [[-1, -4.2, 0], [1, -6.8, 2], [-1, -9.6, 5], [1, -3.2, 9]].forEach(([s, z, minDepth]) => { const c = scorpionAt(g, s * rnd(KX - 1.2, KX - .5), z, 0); c.minDepth = minDepth; g.userData.scorps.push(c); }); }
+  // Batch only direct, static, opaque duplicates with identical lighting flags.
+  const batches = new Map();
+  for (const m of [...g.children, ...pedestalParts]) {
+    if (!m.isMesh || m.children.length || m.material.transparent) continue;
+    if (m.parent === g && m.geometry !== BOX && m.geometry !== G.sandMound) continue;
+    const id = [m.geometry.id, m.material.id, m.castShadow, m.receiveShadow].join('/');
+    if (!batches.has(id)) batches.set(id, []);
+    batches.get(id).push(m);
+  }
+  for (const group of batches.values()) {
+    if (group.length < 3) continue;
+    const first = group[0], batch = new THREE.InstancedMesh(first.geometry, first.material, group.length);
+    batch.castShadow = first.castShadow; batch.receiveShadow = first.receiveShadow;
+    group.forEach((m, i) => {
+      if (m.parent !== g) m.position.add(m.parent.position);
+      m.updateMatrix();
+      batch.setMatrixAt(i, m.matrix);
+      m.removeFromParent();
+    });
+    g.add(batch);
+  }
+  // The shell and props move only with the room. Keep sprites, mixers and bones live.
+  g.traverse(m => {
+    if (m.isMesh && !m.isSkinnedMesh && !m.children.length) {
+      m.updateMatrix();
+      m.matrixAutoUpdate = false;
+    }
+  });
   scene.add(g); return g;
 }
 const kitOf = r => r <= 0 ? 0 : (r * 3 + (r >> 2)) % KITS;
@@ -1600,7 +1640,11 @@ function placeSegments() {
   // rooms room-1 .. room+3 are on stage; each segment object keeps showing the same room until it scrolls off
   for (let r = room - 1; r < room - 1 + SEGMENTS; r++) {
     const s = segs[((r % SEGMENTS) + SEGMENTS) % SEGMENTS]; s.position.z = -r * ROOM;
-    const kit = kitOf(r); s.userData.kits.forEach((k, i) => k.visible = i === kit); showCreatures(s, r);
+    const kit = kitOf(r); s.userData.kits.forEach((k, i) => {
+      k.visible = i === kit;
+      if (!k.visible && k.parent && i !== 4) s.remove(k); // keep torch emitters in world space
+      else if (k.visible && !k.parent) s.add(k);
+    }); showCreatures(s, r);
     (s.userData.emblems || []).forEach((e, i, a) => e.visible = i === ((r % a.length) + a.length) % a.length);   // a different emblem over every doorway
   }
 }
@@ -1615,26 +1659,37 @@ function scorpionAt(parent, x, z, roomIdx) {
   const o = cloneSkinned(CRIT.scorp); o.position.set(x, 0, z); o.rotation.y = rnd(0, 6.28); parent.add(o);
   const mixer = new THREE.AnimationMixer(o), act = n => { const c = CRIT.scorpClips.find(c => /walk/i.test(n) ? /walk/i.test(c.name) : /idle/i.test(c.name)); return c ? mixer.clipAction(c) : null; };
   const walk = act('walk'), idle = act('idle'); (idle || walk)?.play();
-  const c = { o, mixer, walk, idle, home: new THREE.Vector3(x, 0, z), roomIdx, state: 'idle', t: rnd(1, 4), speed: 0, dir: o.rotation.y, minDepth: 0 };
+  const c = { o, mixer, parts: visibleParts(o), walk, idle, home: new THREE.Vector3(x, 0, z), roomIdx, state: 'idle', t: rnd(1, 4), speed: 0, dir: o.rotation.y, minDepth: 0 };
   CRIT.list.push(c); return c;
 }
 // the model holds two snakes side by side; `which` picks one of them (0 or 1) and hides the other
+function visibleParts(o) {
+  const parts = [];
+  o.traverseVisible(m => { if (m.isMesh && !m.children.length) parts.push(m); });
+  return parts;
+}
 function snakesAt(parent, x, z, ry, which = 0) {
   const o = cloneSkinned(CRIT.snakes); o.position.set(x, 0, z); o.rotation.y = ry; parent.add(o);
   const bodies = []; o.traverse(m => { if (m.isSkinnedMesh) bodies.push(m); }); bodies.forEach((m, i) => m.visible = i === which);
   const mixer = new THREE.AnimationMixer(o); if (CRIT.snakeClip) { const a = mixer.clipAction(CRIT.snakeClip); a.time = rnd(0, CRIT.snakeClip.duration); a.timeScale = .7; a.play(); }
-  CRIT.list.push({ o, mixer, snake: true });
+  CRIT.list.push({ o, mixer, snake: true, parts: visibleParts(o) });
 }
 function setState(c, st, speed) {
   if (c.state === st) return; c.state = st; c.speed = speed;
   const to = st === 'idle' ? c.idle : c.walk, from = st === 'idle' ? c.walk : c.idle;
   if (to) { to.reset(); to.timeScale = st === 'flee' ? 2.6 : 1; to.fadeIn(.2).play(); } if (from && from !== to) from.fadeOut(.2);
 }
+const creaturePosition = new THREE.Vector3();
 function stepCreatures(dt) {
-  const V2 = new THREE.Vector3();
+  const V2 = creaturePosition;
   for (const c of CRIT.list) {
     if (!c.o.parent || !c.o.parent.visible || !c.o.visible) continue;
-    c.o.getWorldPosition(V2); if (Math.abs(V2.z - camZ) > 26) continue;          // off stage: do not animate
+    c.o.getWorldPosition(V2);
+    // These skinned meshes opt out of Three's bounding-sphere culling.
+    // Leave the animation root active and cull only its renderable children.
+    const depth = camera.position.z - V2.z;
+    for (const mesh of c.parts) mesh.visible = depth > -4 && depth < camera.far + 5;
+    if (Math.abs(V2.z - camZ) > 26) continue;          // off stage: do not animate
     c.mixer.update(dt);
     if (c.snake) continue;
     const dx = V2.x, dz = V2.z - heroZ, near = Math.hypot(dx, dz) < 2.6;
@@ -1663,11 +1718,12 @@ function makePoints(n, size, map, color, opacity, blending = THREE.AdditiveBlend
 function cloud(x, y, z, size, life, vx = 0, vy = .4, vz = 0, opacity = .5, color = 0x8a7458) {
   let c = clouds.find(c => c.t >= c.life);
   if (!c) { if (clouds.length > 40) return; const s = sprite(tex.puff, { blend: THREE.NormalBlending, opacity: 0 }); scene.add(s); c = { s }; clouds.push(c); }
-  c.s.position.set(x, y, z); c.s.material.color.setHex(color); c.s.material.rotation = Math.random() * 6;
+  c.s.visible = true; c.s.position.set(x, y, z); c.s.material.color.setHex(color); c.s.material.rotation = Math.random() * 6;
   Object.assign(c, { t: 0, life, size, vx, vy, vz, op: opacity });
 }
 function dropRock(x, y, z, s, mesh) {
-  const m = mesh || new THREE.Mesh(G.rocks[(Math.random() * G.rocks.length) | 0], mats.rubble);
+  const m = mesh || rubblePool.pop() || new THREE.Mesh(G.rocks[0], mats.rubble);
+  if (!mesh) m.geometry = G.rocks[(Math.random() * G.rocks.length) | 0];
   if (!mesh) m.scale.set(s * rnd(.8, 1.2), s * rnd(.55, 1.0), s * rnd(.8, 1.2));
   m.position.set(x, y, z); m.rotation.set(rnd(0, 6), rnd(0, 6), rnd(0, 6)); m.castShadow = true;
   m.userData = { vy: -rnd(0, 3), spin: rnd(-3, 3), rest: mesh ? mesh.userData.rest : s * .35, big: !!mesh || s > .7 };
@@ -1789,7 +1845,7 @@ const API = {
     cheering = true; eventT = 0; facingT = 0; play('Cheer', { fade: .15 });
     Object.assign(camT, { y: 2.2, z: 4.6, ly: 1.35, lz: 0, fov: 46 });
     for (let i = 0; i < 190; i++) {
-      const late = i >= 100, m = new THREE.Mesh(G.coin, mats.coin), a = Math.random() * 6.28, sp = late ? rnd(2, 5.6) : rnd(1.2, 4.2);
+      const late = i >= 100, m = coinPool.pop() || new THREE.Mesh(G.coin, mats.coin), a = Math.random() * 6.28, sp = late ? rnd(2, 5.6) : rnd(1.2, 4.2);
       m.position.set(Math.cos(a) * .5, rnd(.3, 1.2), heroZ + Math.sin(a) * .5);
       m.rotation.set(rnd(0, 6), rnd(0, 6), rnd(0, 6)); m.scale.setScalar(1.5);
       m.userData = { vx: Math.cos(a) * sp, vy: rnd(6, 12.5), vz: Math.sin(a) * sp, spin: rnd(-12, 12), delay: late ? rnd(.55, 1.3) : rnd(0, .5) };
@@ -1799,9 +1855,13 @@ const API = {
   /** back to the vault entrance for a new round */
   reset() {
     collapsed = false; cheering = false; shake = 0; runTween = null; eventT = 0; nextRumble = 6;
-    for (const r of rocks) scene.remove(r); rocks.length = 0;
-    for (const c of coins) scene.remove(c); coins.length = 0;
-    for (const c of clouds) { c.t = c.life; c.s.material.opacity = 0; }
+    for (const r of rocks) {
+      scene.remove(r);
+      if (!r.userData.settle && rubblePool.length < 128) rubblePool.push(r);
+    }
+    rocks.length = 0;
+    for (const c of coins) { scene.remove(c); coinPool.push(c); } coins.length = 0;
+    for (const c of clouds) { c.t = c.life; c.s.visible = false; c.s.material.opacity = 0; }
     if (torchObj && torchHome) { torchHome.parent.add(torchObj); torchObj.position.copy(torchHome.p); torchObj.quaternion.copy(torchHome.q); torchObj.scale.copy(torchHome.s); torchObj.userData.rec.base = torchHome.base; torchObj.userData.fire.scale.setScalar(1); }
     torchFall = null; fled = 0; if (heroRoot) heroRoot.position.y = 0; if (loot) loot.visible = false; if (renderer) renderer.toneMappingExposure = .9;
     Object.assign(camT, CAM_HOME); Object.assign(cam, CAM_HOME);
@@ -1813,10 +1873,26 @@ const API = {
   _advance(s) { for (let t = 0; t < s; t += 1 / 60) step(1 / 60); draw(); },
 };
 
+let quality, lastWidth, lastHeight, lastRatio, lastProfile, resizePending = false;
 function resize() {
   const r = frame.getBoundingClientRect(); if (!r.width) return;
-  renderer.setSize(r.width, r.height, false);
-  if (composer) { composer.setPixelRatio(renderer.getPixelRatio()); composer.setSize(r.width, r.height); grade.uniforms.aspect.value = r.width / r.height; }
+  const ratio = quality.ratio(devicePixelRatio || 1);
+  const resized = lastWidth !== r.width || lastHeight !== r.height || lastRatio !== ratio;
+  if (!resized && lastProfile === quality.profile) return;
+  lastProfile = quality.profile;
+  lastWidth = r.width; lastHeight = r.height; lastRatio = ratio;
+  if (resized) renderer.setDrawingBufferSize(r.width, r.height, ratio);
+  if (composer) {
+    // Composer uses physical sizes at a fixed pixel ratio of one.
+    if (resized) composer.setSize(canvas.width, canvas.height);
+    grade.uniforms.aspect.value = r.width / r.height;
+    if (!resized || quality.profile !== 'HIGH') {
+      const k = quality.profile === 'LOW' ? .5 : quality.profile === 'MEDIUM' ? .75 : 1;
+      bloom.setSize(Math.ceil(canvas.width * k), Math.ceil(canvas.height * k));
+    }
+  }
+  motes.pts.geometry.setDrawRange(0, quality.profile === 'LOW' ? 160 : motes.n);
+  canvas.dataset.quality = quality.profile;
   camera.aspect = r.width / r.height;
   // an upright phone sees a narrow slice of the corridor, so open the lens up to keep the walls and statues in view
   fovK = camera.aspect < 1 ? Math.min(1.5, 1 + (1 - camera.aspect) * .9) : 1;
@@ -1824,19 +1900,37 @@ function resize() {
 }
 let fovK = 1;
 
-// if the machine cannot keep up, drop the expensive things instead of the frame rate
-let perfN = 0, perfSum = 0, lowQ = false;
-function watchPerf(raw) {
-  if (lowQ || raw > .25 || document.visibilityState !== 'visible') return;
-  perfSum += raw; if (++perfN < 120) return;
-  if (perfSum / perfN > 1 / 38) { lowQ = true; renderer.setPixelRatio(1); key.castShadow = false; motes.pts.visible = false; if (bloom) bloom.strength *= .6; resize(); }
-  perfN = 0; perfSum = 0;
+let lost = false, idleTime = 0, initialFrames = 0, initialTime = 0, peak = 0;
+function resetSampling() {
+  quality.reset();
+  initialFrames = initialTime = peak = idleTime = 0;
 }
-
-function tick() {
+function tick(now = performance.now()) {
   requestAnimationFrame(tick);
   const raw = clock.getDelta();
-  watchPerf(raw); step(Math.min(raw, .05), Math.min(raw, 1)); draw();
+  if (document.hidden || lost) return;
+  if (resizePending) { resizePending = false; resize(); resetSampling(); }
+  const loader = document.getElementById('loader');
+  if (loader && !loader.classList.contains('out')) return;
+  if (quality.auto && initialFrames < 24 && !loader && raw > 0 && raw <= .25) {
+    peak = Math.max(peak, raw); initialTime += raw;
+    if (++initialFrames === 24) {
+      // Discard one isolated first-use stall, retaining sustained pressure.
+      quality.calibrate((initialTime - peak) * 1000 / (initialFrames - 1), devicePixelRatio);
+      resize();
+    }
+  }
+  const idle = !runTween && !collapsed && !cheering && !frame.classList.contains('playing');
+  if (idle && (quality.auto ? initialFrames >= 24 : quality.profile === 'LOW')) {
+    idleTime += raw;
+    if (idleTime < .032) return;
+    step(Math.min(idleTime, .05), Math.min(idleTime, 1)); idleTime = 0;
+  } else {
+    idleTime = 0;
+    if (!loader && initialFrames >= 24 && quality.sample(raw * 1000, now, devicePixelRatio)) resize();
+    step(Math.min(raw, .05), Math.min(raw, 1));
+  }
+  draw();
 }
 // one step of the whole scene; time is the scene's own clock so it can also be stepped by hand (API._advance)
 function step(dt, real = dt) {
@@ -1923,15 +2017,15 @@ function step(dt, real = dt) {
   }
   for (const g of glints) {
     const k = Math.pow(Math.max(0, Math.sin(now * g.rate + g.seed)), 14);
-    g.s.material.opacity = k * .95; g.s.scale.setScalar(g.size * (.5 + k * .7)); g.s.material.rotation = now * .0004 + g.seed;
+    g.s.visible = k > 0; g.s.material.opacity = k * .95; g.s.scale.setScalar(g.size * (.5 + k * .7)); g.s.material.rotation = now * .0004 + g.seed;
   }
 
   stepCreatures(dt);
   for (const m of mists) { const u = m.userData; m.position.x = u.x0 + Math.sin(now * .0002 * u.sp * 3 + u.ph) * .8; m.material.rotation = Math.sin(now * .0001 + u.ph) * .2;
-    u.op0 = u.op0 ?? m.material.opacity; m.getWorldPosition(V); m.material.opacity = u.op0 * THREE.MathUtils.smoothstep(camZ - V.z, 11, 17); }   // only in the rooms ahead
+    u.op0 = u.op0 ?? m.material.opacity; m.getWorldPosition(V); m.material.opacity = u.op0 * THREE.MathUtils.smoothstep(camZ - V.z, 11, 17); m.visible = m.material.opacity > 0; }   // only in the rooms ahead
   // dust motes drifting in the torchlight (they wrap around the camera, so there are always some)
   { const p = motes.pos.array, v = motes.v;
-    for (let i = 0; i < motes.n; i++) { const j = i * 3;
+    for (let i = 0; i < motes.pts.geometry.drawRange.count; i++) { const j = i * 3;
       p[j] += (v[j] + Math.sin(now * .0006 + i) * .08) * dt; p[j + 1] += (v[j + 1] + Math.cos(now * .0005 + i * 1.7) * .06) * dt; p[j + 2] += v[j + 2] * dt;
       if (p[j + 1] > HEIGHT - .2) p[j + 1] = .2; if (p[j + 1] < .1) p[j + 1] = HEIGHT - .3;
       if (p[j + 2] > camZ + 9) p[j + 2] -= 32; else if (p[j + 2] < camZ - 23) p[j + 2] += 32;
@@ -1953,12 +2047,20 @@ function step(dt, real = dt) {
   // dust clouds and footstep puffs
   for (const c of clouds) { if (c.t >= c.life) continue; c.t += dt; const k = c.t / c.life;
     c.s.position.x += c.vx * dt; c.s.position.y += c.vy * dt; c.s.position.z += c.vz * dt; c.vy *= 1 - dt * 1.5;
-    c.s.scale.setScalar(c.size * (.5 + k * 1.3)); c.s.material.opacity = k >= 1 ? 0 : c.op * Math.sin(Math.min(1, k * 4) * Math.PI / 2) * (1 - k); }
+    c.s.visible = k < 1; c.s.scale.setScalar(c.size * (.5 + k * 1.3)); c.s.material.opacity = k >= 1 ? 0 : c.op * Math.sin(Math.min(1, k * 4) * Math.PI / 2) * (1 - k); }
   // the dust wave that rolls up the corridor at him a moment after the ceiling goes
   if (collapsed && eventT > .35 && eventT < 1.5 && Math.random() < dt * 22) cloud(rnd(-3, 3), rnd(.4, 3.4), heroZ - rnd(2, 8), rnd(4, 7), rnd(1.6, 2.6), rnd(-.3, .3), .5, rnd(5, 9), .55);
 
-  for (const r of rocks) {
-    const u = r.userData; if (u.done) continue;
+  for (let i = rocks.length - 1; i >= 0; i--) {
+    const r = rocks[i], u = r.userData;
+    if (u.done) {
+      // After passing the doorway the camera never travels back until reset.
+      if (r.position.z > camera.position.z + 6 && !u.settle) {
+        scene.remove(r); rocks.splice(i, 1);
+        if (rubblePool.length < 128) rubblePool.push(r);
+      }
+      continue;
+    }
     u.vy -= 26 * dt; r.position.y += u.vy * dt; r.rotation.x += u.spin * dt; r.rotation.z += u.spin * .6 * dt;
     if (r.position.y <= u.rest) {
       r.position.y = u.rest;
@@ -1977,9 +2079,29 @@ function step(dt, real = dt) {
 
 const G = {};
 async function init() {
+  const mode = new URLSearchParams(location.search).get('quality')?.toUpperCase();
+  if (mode === 'EMERGENCY') { document.dispatchEvent(new Event('scene3d-failed')); return; }
   await loadHieroglyphs();
   renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-  renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
+  quality = new Quality(mode, { limit: renderer.capabilities.maxTextureSize, pixels: innerWidth * innerHeight,
+    cores: navigator.hardwareConcurrency, memory: navigator.deviceMemory, dpr: devicePixelRatio || 1 });
+  canvas.addEventListener('webglcontextlost', e => {
+    e.preventDefault(); lost = true;
+    if (API.ready) document.dispatchEvent(new Event('scene3d-lost'));
+  });
+  canvas.addEventListener('webglcontextrestored', () => {
+    lost = false; resetSampling(); clock.getDelta();
+    if (API.ready) {
+      const old = tex.env;
+      tex.env = torchlitEnvironment();
+      const restore = m => { if (m?.envMap === old) { m.envMap = tex.env; m.needsUpdate = true; } };
+      const visit = o => Array.isArray(o.material) ? o.material.forEach(restore) : restore(o.material);
+      scene.traverse(visit);
+      for (const s of segs) for (const k of s.userData.kits) k.traverse(visit);
+      Object.values(mats).flat().forEach(restore);
+      draw(); document.dispatchEvent(new Event('scene3d-restored')); }
+  });
+  document.addEventListener('visibilitychange', () => { clock.getDelta(); resetSampling(); });
   renderer.outputColorSpace = THREE.SRGBColorSpace; renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = .9;
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   scene = new THREE.Scene(); scene.background = new THREE.Color(0x0f3436); scene.fog = new THREE.Fog(0x0f3436, 12, 34);
@@ -2138,10 +2260,28 @@ async function init() {
   const loader = new GLTFLoader();
   // download progress for the loading screen: each file counts by its share of the total size (MB)
   const SHARE = { 'Moves.glb': .85, 'StatueBody.web.glb': .6, 'Explorer.web.glb': 1.65, 'anubis.glb': 4.5, 'vases.glb': .7, 'chest.glb': 1.1, 'sarcophagus.glb': 2.8, 'torch.glb': 1.9, 'brazier-snake.glb': 2.3, 'pillar.glb': 2.5, 'scorpion.glb': 3, 'snakes.glb': 4.4, 'udjat.glb': 2.3, 'horus.glb': .5, 'ankh.glb': .3, 'uraeus.glb': .2, 'traveler.glb': .2 }, got = {};
-  const load = url => { const k = url.split('/').pop();
-    const tell = f => { got[k] = f; let s = 0, t = 0; for (const n in SHARE) { s += (got[n] || 0) * SHARE[n]; t += SHARE[n]; } document.dispatchEvent(new CustomEvent('scene3d-progress', { detail: s / t })); };
+  const packed = new Set(['anubis','scorpion','snakes','sarcophagus','Moves','Explorer.web','traveler','chest','horus','uraeus'].map(k => k + '.glb'));
+  // Lossless WebP variants. Keep the previous byte-exact packs and original
+  // models available if the browser cannot decode an extension or pack.
+  const compact = new Set(['torch','udjat','pillar','brazier-snake','scorpion','snakes'].map(k => k + '.glb'));
+  const load = async url => { const k = url.split('/').pop();
+    const tell = f => { if (API.ready || frame.dataset.fallback) return; got[k] = f; let s = 0, t = 0; for (const n in SHARE) { s += (got[n] || 0) * SHARE[n]; t += SHARE[n]; } document.dispatchEvent(new CustomEvent('scene3d-progress', { detail: s / t })); };
+    const variants = [];
+    if (compact.has(k)) variants.push('.compact?v=1');
+    if (packed.has(k)) variants.push('.bin?v=1');
+    if (window.DecompressionStream) for (const suffix of variants) {
+      try {
+        const response = await fetch(url + suffix);
+        if (!response.ok) throw new Error(response.statusText);
+        const stream = response.body.pipeThrough(new DecompressionStream('gzip'));
+        const g = await loader.parseAsync(await new Response(stream).arrayBuffer(), url.slice(0, -k.length));
+        tell(1); return g;
+      } catch { /* Original GLBs remain independently playable. */ }
+    }
     return loader.loadAsync(url, e => { if (e.total) tell(e.loaded / e.total); }).then(g => { tell(1); return g; }); };
-  const [lib, statueBody, anubis, vases, chests, sarcGltf, torchGltf, bTall, bSnake, pillarGltf, scorpGltf, snakeGltf, ...emblemGltfs] = await Promise.all([load('art/3d/explorer/Moves.glb'), load('art/3d/explorer/StatueBody.web.glb').catch(() => null),
+  const packChoice = new URLSearchParams(location.search).get('pack') || 'traveler';
+  const [lib, gltf, backpack, anubis, vases, chests, sarcGltf, torchGltf, bTall, bSnake, pillarGltf, scorpGltf, snakeGltf, ...emblemGltfs] = await Promise.all([load('art/3d/explorer/Moves.glb'), load('art/3d/explorer/Explorer.web.glb'),
+    packChoice === 'traveler' ? load('art/3d/backpack/traveler.glb').catch(() => null) : null,
     load('art/3d/anubis/anubis.glb').catch(() => null), load('art/3d/pottery/vases.glb').catch(() => null), load('art/3d/chest/chest.glb').catch(() => null), load('art/3d/sarcophagus/sarcophagus.glb').catch(() => null), load('art/3d/torch/torch.glb').catch(() => null),
     null, load('art/3d/brazier/brazier-snake.glb').catch(() => null), load('art/3d/column/pillar.glb').catch(() => null),
     load('art/3d/creatures/scorpion.glb').catch(() => null), load('art/3d/creatures/snakes.glb').catch(() => null),
@@ -2186,12 +2326,17 @@ async function init() {
     const tallest = Math.max(...POTS.list.map(m => new THREE.Box3().setFromObject(m).getSize(V).y));
     POTS.list = POTS.list.map(m => { m.parent.remove(m); m.position.set(0, 0, 0); return m; }); POTS.k = POTS.H / tallest;
   }
+  const statueBody = anubis ? null : await load('art/3d/explorer/StatueBody.web.glb').catch(() => null);
   if (statueBody) prepareStatue(statueBody, lib.animations.find(c => c.name === 'Sitting_Idle_Loop'));
   if (anubis) {
     anubis.scene.traverse(o => { if (o.isMesh) { o.castShadow = o.receiveShadow = true; const m = o.material; if (m && m.envMapIntensity !== undefined) m.envMapIntensity = .6; } });
     ANUBIS.src = anubis.scene; mats.plinthText = std({ map: plinthTexture(), bumpMap: tex.wallBump, bumpScale: .4, roughness: .85, color: 0xc4b08c });
   }
-  for (let i = 0; i < SEGMENTS; i++) segs.push(buildSegment());
+  for (let i = 0; i < SEGMENTS; i++) {
+    if (frame.dataset.fallback) { renderer.dispose(); return; }
+    await new Promise(resolve => setTimeout(resolve, 0));
+    segs.push(buildSegment());
+  }
   for (const f of flames) f.wall = true;
 
   farGlow = sprite(tex.far, { fog: false, opacity: .9 }); farGlow.scale.set(30, 22, 1); farGlow.renderOrder = -1; scene.add(farGlow);
@@ -2203,9 +2348,7 @@ async function init() {
   // The explorer: a realistic-proportioned body, outfit, head, hat and pack assembled by
   // tools/build_explorer.py; his movements come from the animation library, which shares the skeleton.
   // (Allyce, setupAllyce below, stood in for him for a while; he is back as the hero)
-  const gltf = await load('art/3d/explorer/Explorer.web.glb');
-  // his rucksack (?pack=built shows the one built to fit instead)
-  { const k = new URLSearchParams(location.search).get('pack') || 'traveler'; if (k === 'traveler') { const p = await load('art/3d/backpack/' + k + '.glb').catch(() => null); if (p) packModel = { name: k, scene: p.scene }; } }
+  if (backpack) packModel = { name: packChoice, scene: backpack.scene };
   hero = gltf.scene; hero.scale.setScalar(HERO_SCALE);
   hero.traverse(o => {
     if (!o.isMesh) return;
@@ -2254,7 +2397,7 @@ async function init() {
   } else { torch.position.set(.3, 1.1, 0); hero.add(torch); }
   API._torch = torch; torchObj = torch; torchHome = { parent: torch.parent, p: torch.position.clone(), q: torch.quaternion.clone(), s: torch.scale.clone(), base: torch.userData.rec.base };
   dressHero();
-  finishHero('hand_r');
+  await finishHero('hand_r');
 }
 // his kit, restyled as a pulp adventurer: the big hiking pack and bedroll give way to a leather satchel on a strap
 // across his body, and a coiled bullwhip hangs at his right hip. Everything is placed in his idle pose and then
@@ -2378,43 +2521,46 @@ function dressHero() {
     const onBack = (x, y) => { const base = chest.clone().addScaledVector(lat, x).setY(y);
       R.set(base.clone().addScaledVector(back, 1), ahead); const h = torso && R.intersectObject(torso, false)[0];
       return h ? h.point : base.addScaledVector(back, .16); };
-    const canvasTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d');
-      g.fillStyle = '#7a6840'; g.fillRect(0, 0, 128, 128);
-      for (let i = 0; i < 128; i += 2) { g.fillStyle = `rgba(40,30,14,${.06 + Math.random() * .06})`; g.fillRect(0, i, 128, 1); g.fillRect(i, 0, 1, 128); }
-      for (let i = 0; i < 40; i++) { g.fillStyle = `rgba(30,20,8,${Math.random() * .12})`; g.beginPath(); g.arc(Math.random() * 128, Math.random() * 128, 4 + Math.random() * 14, 0, 7); g.fill(); }
-      const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(3, 3); return t; })();
-    const canvasM = new THREE.MeshStandardMaterial({ map: canvasTex, roughness: .9, metalness: 0 });
-    const flapM = new THREE.MeshStandardMaterial({ map: canvasTex, color: 0xcfc0a0, roughness: .9, metalness: 0, side: THREE.DoubleSide });
-    // a shell over a grid of points on his back: thickness(u, v) puffs out from the edges (u across, v up, both -1..1)
-    const shell = (nu, nv, rect, thick, mat, closed) => {
-      const pos = [], uv = [], idx = [], row = nu + 1;
-      for (const layer of closed ? [0, 1] : [1]) for (let j = 0; j <= nv; j++) for (let i = 0; i <= nu; i++) {
-        const u = -1 + 2 * i / nu, v = -1 + 2 * j / nv, x = THREE.MathUtils.lerp(rect[0], rect[1], (u + 1) / 2), y = THREE.MathUtils.lerp(rect[2], rect[3], (v + 1) / 2);
-        const p = onBack(x, y).addScaledVector(back, .008 + (layer ? thick(u, v) : 0)); pos.push(p.x, p.y, p.z); uv.push((u + 1) / 2, (v + 1) / 2); }
-      const off = closed ? (nu + 1) * (nv + 1) : 0;
-      for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) { const a = j * row + i, b = a + 1, c = a + row, d = c + 1;
-        idx.push(off + a, off + b, off + d, off + a, off + d, off + c); if (closed) idx.push(a, d, b, a, c, d); }
-      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-      g.setIndex(idx); g.computeVertexNormals(); return new THREE.Mesh(g, mat); };
-    const pillow = (u, v) => DEPTH * Math.pow(Math.max(0, 1 - Math.pow(Math.abs(u), 4)), .45) * Math.pow(Math.max(0, 1 - Math.pow(Math.abs(v), 4)), .45) * (.85 + .15 * (1 - v) / 2);
     const pack = new THREE.Group();
-    pack.add(shell(18, 20, [-HALF, HALF, BOT, TOP], pillow, canvasM, true));
-    // the flap over the top half, a little proud of the pack and hanging over its top edge
-    const fv = v => (v + 1) / 2, flapY0 = THREE.MathUtils.lerp(BOT, TOP, .42);
-    pack.add(shell(18, 10, [-HALF * .97, HALF * .97, flapY0, TOP + .01], (u, v) => pillow(u, THREE.MathUtils.lerp(-.16, .93, fv(v))) + .012 + .02 * Math.pow(fv(v), 6), flapM, false));
-    // two leather straps down the flap with brass buckles, and a carry loop on top
-    for (const k of [-.45, .45]) { const pts = [];
-      for (let t = 0; t <= 8; t++) { const v = THREE.MathUtils.lerp(.98, -.35, t / 8), u = k; const y = THREE.MathUtils.lerp(BOT, TOP, (v + 1) / 2), x = u * HALF;
-        pts.push(onBack(x, y).addScaledVector(back, .008 + pillow(u, v) + (v > -.16 ? .022 : .006))); }
-      pack.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 24, .014, 6), leather));
-      const b = new THREE.Mesh(new THREE.BoxGeometry(.045, .035, .012), brass); b.position.copy(pts[6]).addScaledVector(back, .01); basis(b, lat, up, back); pack.add(b); }
-    pack.traverse(m => { if (m.isMesh) { m.castShadow = true; m.receiveShadow = true; } });
+    // The original custom shape costs over 1,000 skinned raycasts. Only build it as a fallback.
+    if (!packModel) {
+      const canvasTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d');
+        g.fillStyle = '#7a6840'; g.fillRect(0, 0, 128, 128);
+        for (let i = 0; i < 128; i += 2) { g.fillStyle = `rgba(40,30,14,${.06 + Math.random() * .06})`; g.fillRect(0, i, 128, 1); g.fillRect(i, 0, 1, 128); }
+        for (let i = 0; i < 40; i++) { g.fillStyle = `rgba(30,20,8,${Math.random() * .12})`; g.beginPath(); g.arc(Math.random() * 128, Math.random() * 128, 4 + Math.random() * 14, 0, 7); g.fill(); }
+        const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(3, 3); return t; })();
+      const canvasM = new THREE.MeshStandardMaterial({ map: canvasTex, roughness: .9, metalness: 0 });
+      const flapM = new THREE.MeshStandardMaterial({ map: canvasTex, color: 0xcfc0a0, roughness: .9, metalness: 0, side: THREE.DoubleSide });
+      // a shell over a grid of points on his back: thickness(u, v) puffs out from the edges (u across, v up, both -1..1)
+      const shell = (nu, nv, rect, thick, mat, closed) => {
+        const pos = [], uv = [], idx = [], row = nu + 1;
+        for (const layer of closed ? [0, 1] : [1]) for (let j = 0; j <= nv; j++) for (let i = 0; i <= nu; i++) {
+          const u = -1 + 2 * i / nu, v = -1 + 2 * j / nv, x = THREE.MathUtils.lerp(rect[0], rect[1], (u + 1) / 2), y = THREE.MathUtils.lerp(rect[2], rect[3], (v + 1) / 2);
+          const p = onBack(x, y).addScaledVector(back, .008 + (layer ? thick(u, v) : 0)); pos.push(p.x, p.y, p.z); uv.push((u + 1) / 2, (v + 1) / 2); }
+        const off = closed ? (nu + 1) * (nv + 1) : 0;
+        for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) { const a = j * row + i, b = a + 1, c = a + row, d = c + 1;
+          idx.push(off + a, off + b, off + d, off + a, off + d, off + c); if (closed) idx.push(a, d, b, a, c, d); }
+        const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+        g.setIndex(idx); g.computeVertexNormals(); return new THREE.Mesh(g, mat); };
+      const pillow = (u, v) => DEPTH * Math.pow(Math.max(0, 1 - Math.pow(Math.abs(u), 4)), .45) * Math.pow(Math.max(0, 1 - Math.pow(Math.abs(v), 4)), .45) * (.85 + .15 * (1 - v) / 2);
+      pack.add(shell(18, 20, [-HALF, HALF, BOT, TOP], pillow, canvasM, true));
+      // the flap over the top half, a little proud of the pack and hanging over its top edge
+      const fv = v => (v + 1) / 2, flapY0 = THREE.MathUtils.lerp(BOT, TOP, .42);
+      pack.add(shell(18, 10, [-HALF * .97, HALF * .97, flapY0, TOP + .01], (u, v) => pillow(u, THREE.MathUtils.lerp(-.16, .93, fv(v))) + .012 + .02 * Math.pow(fv(v), 6), flapM, false));
+      // two leather straps down the flap with brass buckles, and a carry loop on top
+      for (const k of [-.45, .45]) { const pts = [];
+        for (let t = 0; t <= 8; t++) { const v = THREE.MathUtils.lerp(.98, -.35, t / 8), u = k; const y = THREE.MathUtils.lerp(BOT, TOP, (v + 1) / 2), x = u * HALF;
+          pts.push(onBack(x, y).addScaledVector(back, .008 + pillow(u, v) + (v > -.16 ? .022 : .006))); }
+        pack.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 24, .014, 6), leather));
+        const b = new THREE.Mesh(new THREE.BoxGeometry(.045, .035, .012), brass); b.position.copy(pts[6]).addScaledVector(back, .01); basis(b, lat, up, back); pack.add(b); }
+      pack.traverse(m => { if (m.isMesh) { m.castShadow = true; m.receiveShadow = true; } });
+    }
     // shoulder straps: each point found on the jacket by a ray from outside toward the middle of his chest
     const core = chest.clone(), straps = new THREE.Group();
     const onJacket = (hint, lift = .02) => { const n = hint.clone().sub(core).normalize(); R.set(hint.clone().addScaledVector(n, .8), n.clone().negate());
       const h = R.intersectObjects([torso, shirt].filter(Boolean), false)[0]; return h ? h.point.addScaledVector(n, lift) : hint; };
     const at = (x, y, dir, out) => chest.clone().addScaledVector(lat, x).setY(y).addScaledVector(dir, out);
-    for (const sd of [-1, 1]) {
+    if (!packModel) for (const sd of [-1, 1]) {
       const pts = [onBack(sd * .1, TOP - .02).addScaledVector(back, .022),
         onJacket(at(sd * .1, shoulderY - .02, back, .15)), onJacket(at(sd * .12, shoulderY + .06, up, 0).addScaledVector(up, .05)),
         onJacket(at(sd * .12, shoulderY - .06, ahead, .15)), onJacket(at(sd * .14, chest.y - .14, ahead, .15)),
@@ -2422,7 +2568,7 @@ function dressHero() {
       straps.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, false, 'centripetal'), 60, .02, 6), leather)); }
     straps.traverse(m => { if (m.isMesh) m.castShadow = true; });
     if (packModel) {   // a downloaded rucksack instead: stood upright, its back panel against his back, the size of the built one
-      pack.children.forEach(m => m.visible = false);
+
       const cfg = { traveler: { ry: Math.PI, w: .46, trim: .3 } }[packModel.name];
       const m = packModel.scene; m.rotation.y = cfg.ry; const wrap = new THREE.Group(); wrap.add(m); wrap.updateMatrixWorld(true);
       let b = new THREE.Box3().setFromObject(wrap), sz = b.getSize(new THREE.Vector3()); m.scale.multiplyScalar(cfg.w / sz.x); wrap.updateMatrixWorld(true);
@@ -2531,10 +2677,10 @@ function setupAllyce(source, ally, lib) {
     torch.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), along.clone().lerp(new THREE.Vector3(0, 1, 0), .35).normalize()); hand.attach(torch); actions.Idle.stop();
   } else { torch.position.set(.3, 1.1, 0); hero.add(torch); }
   API._torch = torch; torchObj = torch; torchHome = { parent: torch.parent, p: torch.position.clone(), q: torch.quaternion.clone(), s: torch.scale.clone(), base: torch.userData.rec.base };
-  finishHero('HandR_3');
+  return finishHero('HandR_3');
 }
 // the loot sack, then hand the scene over from the 2D picture scene
-function finishHero(lootBone) {
+async function finishHero(lootBone) {
   // the sack of loot he carries out in his free hand when he escapes
   loot = new THREE.Group(); lootHand = hero.getObjectByName(lootBone);
   { const sackM = new THREE.MeshStandardMaterial({ color: 0x5e4a2c, roughness: 1, metalness: 0 }), sack = put(loot, G.ball, sackM, 0, -.16, 0, true); sack.scale.set(.2, .22, .2);
@@ -2542,12 +2688,46 @@ function finishHero(lootBone) {
     for (let i = 0; i < 5; i++) { const c = put(loot, G.coin, mats.coin, rnd(-.05, .05), .1 + i * .012, rnd(-.05, .05)); c.rotation.set(rnd(-.8, .8), 0, rnd(-.8, .8)); }
     loot.visible = false; scene.add(loot); }
 
-  resize(); addEventListener('resize', resize);
+  resize();
   API.reset();
+  step(0, 0);
+  await new Promise(resolve => setTimeout(resolve, 0));
+  if (renderer.compileAsync && renderer.extensions.has('KHR_parallel_shader_compile')) {
+    // Compile against the actual linear offscreen target to avoid a second
+    // set of tone-mapped screen variants for every scene material.
+    renderer.setRenderTarget(composer?.renderTarget1 ?? null);
+    try { await renderer.compileAsync(scene, camera); }
+    finally { renderer.setRenderTarget(null); }
+  }
+  if (frame.dataset.fallback) { renderer.dispose(); return; }
+  // The next rooms enter the frustum during the first run. Their texture
+  // uploads otherwise land in the middle of the movement. Keep LOW demand-driven.
+  if (quality.profile !== 'LOW') {
+    const textures = new Set();
+    for (const segment of segs) segment.traverseVisible(o => {
+      if (!o.isMesh) return;
+      for (const material of [o.material].flat()) {
+        for (const value of Object.values(material)) {
+          if (value?.isTexture && !value.isRenderTargetTexture && value.image) textures.add(value);
+        }
+      }
+    });
+    let slice = performance.now();
+    for (const texture of textures) {
+      renderer.initTexture(texture);
+      if (performance.now() - slice > 10) {
+        await new Promise(resolve => setTimeout(resolve, 0));
+        slice = performance.now();
+      }
+    }
+  }
+  draw(); // compile and upload before announcing readiness
+  if (lost || frame.dataset.fallback) { renderer.dispose(); document.dispatchEvent(new Event('scene3d-failed')); return; }
+  addEventListener('resize', () => { resizePending = true; });
   // take over from the 2D picture scene
   canvas.style.display = 'block';
   for (const id of ['scenegl', 'scene', 'scene2', 'torch']) { const el = document.getElementById(id); if (el) el.style.display = 'none'; }
   API.ready = true; window.SCENE3D = API; document.dispatchEvent(new Event('scene3d-ready'));
   tick();
 }
-init().catch(e => { console.warn('3D scene unavailable — using the 2D scene', e && (e.stack || e.message || e)); document.dispatchEvent(new Event('scene3d-failed')); });
+init().catch(e => { renderer?.dispose(); console.warn('3D scene unavailable — using the 2D scene', e && (e.stack || e.message || e)); document.dispatchEvent(new Event('scene3d-failed')); });

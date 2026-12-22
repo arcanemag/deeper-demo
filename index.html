@@ -1524,10 +1524,10 @@
   <div class="rgline">DEMO — fun credits only · Provably Fair · 18+ · RTP 98%</div>
 </div>
 
-<script src="desktop-ledger.js"></script>
-<script src="audio.js?v=embers-v001"></script>
+<script src="desktop-ledger.js?v=perf1"></script>
+<script src="audio.js?v=embers-v001-perf1"></script>
 <script type="importmap">{"imports":{"three":"./vendor/three/three.module.min.js"}}</script>
-<script type="module" src="scene3d.js?v=12242040"></script>
+<script type="module" src="scene3d.js?v=perf1"></script>
 <script>
 // true once the 3D scene (scene3d.js) has loaded and taken over from the 2D picture scene
 const S3D = () => !!(window.SCENE3D && window.SCENE3D.ready);
@@ -1556,9 +1556,15 @@ try{ const sv=localStorage.getItem('deeper.level'); if(sv!==null&&VAULTS[+sv]) v
 // taken out at the multiplier of the room it left from, or lost if it is still in when the vault falls.
 // `on` = part of the round, `live` = still inside, `took` = what it was paid, `tookAt` = the room it left from.
 const bets=[{idx:4,on:true,live:false,took:0,tookAt:0},{idx:4,on:false,live:false,took:0,tookAt:0}];   // idx 4 = €10
-const stakeOf=b=>b.custom!=null?b.custom:BETS[b.idx];   // a typed amount, or the bet's step on the ladder
+// One immutable stake per accepted slot, null for a slot that did not enter.
+// Keep it through the result card so the ledger and summary use the debit basis.
+let accepted=null;
+const selectedStake=b=>b.custom!=null?b.custom:BETS[b.idx];
+const stakeOf=b=>accepted?.[bets.indexOf(b)]??selectedStake(b);
+const placed=(b,i)=>accepted ? accepted[i]!=null : b.on;
+const betsLocked=()=>accepted!==null||busy||inRound||ending;
 const stakeText=b=>{const v=stakeOf(b);return '€'+(Number.isInteger(v)?v:v.toFixed(2));};
-const placedBets=()=>bets.filter(b=>b.on);
+const placedBets=()=>bets.filter(placed);
 const liveBets=()=>bets.filter(b=>b.live);
 const liveStake=()=>liveBets().reduce((s,b)=>s+stakeOf(b),0);
 const roundStake=()=>placedBets().reduce((s,b)=>s+stakeOf(b),0);
@@ -1785,6 +1791,13 @@ let camZoom=1.03, camZoomT=1.03, camBlur=0, camBlurT=0, baseShake=0, hitShake=0;
 let running=false, bobPh=0, bobAmp=0;
 const wait = ms => new Promise(r=>setTimeout(r,ms));
 function tick(){
+  if(document.hidden || LOADING){requestAnimationFrame(tick);return;}
+  if(S3D() && !particles.length && !baseShake && hitShake<.01){
+    if(hitShake || $('stage').style.transform!=='translate(0px, 0px)'){
+      hitShake=0; $('stage').style.transform='translate(0px, 0px)'; $('stage').style.filter='none';
+    }
+    requestAnimationFrame(tick);return;
+  }
   // ambient spawns (2D scene only — the 3D scene has its own torches)
   if(S3D()){ /* nothing */ } else if(inRound){
     if(Math.random()<.5) spawnEmber();
@@ -1810,7 +1823,7 @@ function tick(){
     ctx.restore();
   }
 
-  drawSceneGL(); drawHero();
+  if(!S3D()){drawSceneGL(); drawHero();}
   // camera transform
   camZoom=lerp(camZoom,camZoomT,running?.07:.14); camBlur=lerp(camBlur,camBlurT,.18);
   hitShake*=0.88;
@@ -1830,6 +1843,7 @@ function tierScene(){ if(!inRound) return SCENES.entrance; return (heat()>=0.4)?
 let curScene='';
 function setScene(url,fade){
   if(url===curScene) return; curScene=url;
+  if(S3D() && !$("frame").classList.contains("lost")) return;
   if(GLS.ok){ glSetScene(url,fade); return; }
   if(fade){ $('scene2').style.backgroundImage=`url('${url}')`; $('scene2').style.opacity=1;
     setTimeout(()=>{$('scene').style.backgroundImage=`url('${url}')`;$('scene2').style.opacity=0;},340);
@@ -1970,10 +1984,13 @@ function floaty(txt){const el=document.createElement('div');el.className='floaty
 function showWin(text){ $('pwin').textContent=text; $('plaqueAmt').textContent=text; }   // what the bets still inside are worth right now
 function setMult(n,animate){
   const target=n>0?mul(n):1;
+  // Finish the last count-up even though its bets have already been credited.
+  const round=accepted, finalStake=n===VAULTS[vaultIdx].N?liveStake():null;
+  const counting=()=>accepted===round && pos===n && (inRound || (ending && finalStake!=null));
   if(animate){const start=parseFloat($('mult').textContent)||1,t0=performance.now(),dur=420;
-    (function step(t){if(!inRound || pos !== n) return; const k=Math.min(1,(t-t0)/dur);const val=start+(target-start)*k;$('mult').textContent=val.toFixed(2)+'x';showWin(fmt(liveStake()*val));if(k<1)requestAnimationFrame(step);})(t0);
+    (function step(t){if(!counting()) return; const k=Math.min(1,(t-t0)/dur);const val=start+(target-start)*k;$('mult').textContent=val.toFixed(2)+'x';showWin(fmt((finalStake??liveStake())*val));if(k<1)requestAnimationFrame(step);})(t0);
     // the count-up is drawn frame by frame; if the browser is not drawing frames (tab in the background), still land on the exact value
-    setTimeout(()=>{ if(inRound&&pos===n){ $('mult').textContent=target.toFixed(2)+'x'; showWin(fmt(liveStake()*target)); } },dur+80);
+    setTimeout(()=>{ if(counting()){ $('mult').textContent=target.toFixed(2)+'x'; showWin(fmt((finalStake??liveStake())*target)); } },dur+80);
   } else {$('mult').textContent=target.toFixed(2)+'x';showWin(fmt(liveStake()*target));}
 }
 function toast(m){const t=$('toast');t.textContent=m;t.classList.add('show');clearTimeout(t._t);t._t=setTimeout(()=>t.classList.remove('show'),1800);}
@@ -2000,26 +2017,40 @@ function setRoundUI(){
 
 let ending=false;   // from the collapse or the last cash-out until the result card is closed: no new round may start
 async function enterVault(){
-  if(busy||ending)return;
+  if(betsLocked())return;
   const stake=roundStake();
   if(balance<stake){sfx.denied();toast(bets[1].on?'Not enough balance for both bets':'Not enough balance — top up below');return;}
+  accepted=Object.freeze(bets.map(b=>b.on?selectedStake(b):null));
   busy=true; sfx.enter();
-  balance-=stake; $('bal').textContent=fmt(balance);
-  bets.forEach(b=>{b.live=b.on;b.took=0;b.tookAt=0;});
-  nonce++; await newSeeds(); collapseAt=await drawCollapse();
-  inRound=true; pos=0; setRoundUI(); setMult(0,false);
-  setCap('ENTERING'); $('mult').textContent='1.00x'; showWin(fmt(stake));
-  $('deeperBtn').firstChild.textContent='DEEPER'; betAt=performance.now(); $('deeperSub').textContent=`NEXT ROOM · ${mul(1).toFixed(2)}x`;
-  refreshBets();
-  setScene(SCENES.run,true); updateDanger(); hazardText(); refreshDepthBar();
-  // little camera push on entry
-  camZoomT=1.09; camBlurT=1.2; setTimeout(()=>{camZoomT=1.03;camBlurT=0;},350);
-  busy=false;
+  bets.forEach(b=>{b.live=false;b.took=0;b.tookAt=0;});
+  nonce++;
+  try {
+    await newSeeds();
+    collapseAt=await drawCollapse();
+  } catch {
+    accepted=null; busy=false; collapseAt=0;
+    toast('Could not start the round. No credits charged. Please try again.');
+    return;
+  }
+  // Commit once, outside the recovery path. Presentation cannot refund a round.
+  balance-=roundStake();
+  bets.forEach((b,i)=>{b.live=placed(b,i);});
+  inRound=true; pos=0; betAt=performance.now();
+  try {
+    $('bal').textContent=fmt(balance);
+    setRoundUI(); setMult(0,false);
+    setCap('ENTERING'); $('mult').textContent='1.00x'; showWin(fmt(stake));
+    $('deeperBtn').firstChild.textContent='DEEPER'; $('deeperSub').textContent=`NEXT ROOM · ${mul(1).toFixed(2)}x`;
+    refreshBets();
+    setScene(SCENES.run,true); updateDanger(); hazardText(); refreshDepthBar();
+    // little camera push on entry
+    camZoomT=1.09; camBlurT=1.2; setTimeout(()=>{camZoomT=1.03;camBlurT=0;},350);
+  } finally { busy=false; }
 }
 
 let betAt=0;
 async function goDeeper(){
-  if(busy||!inRound||performance.now()-betAt<450)return;
+  if(busy||!inRound||pos>=VAULTS[vaultIdx].N||performance.now()-betAt<450)return;
   busy=true; sfx.deeper();
   const target=pos+1;
   // RUN: the explorer runs away from the camera into the corridor; the camera only drifts after him.
@@ -2051,7 +2082,8 @@ async function goDeeper(){
     inRound=false; ending=true;
     const lost=liveStake(); bets.forEach(b=>b.live=false);
     // in 3D the ceiling really comes down, so give it time to be seen before the card
-    setTimeout(()=>{camBlurT=0;showTrapped(target,lost);},S3D()?1750:560);
+    const round=accepted;
+    setTimeout(()=>{if(accepted!==round||!ending)return;camBlurT=0;showTrapped(target,lost);},S3D()?1750:560);
     busy=false; return;
   }
   // SURVIVED
@@ -2063,7 +2095,7 @@ async function goDeeper(){
   refreshBets();
   $('deeperSub').textContent=(pos+1<=VAULTS[vaultIdx].N)?`NEXT ROOM · ${mul(pos+1).toFixed(2)}x`:'MAX WIN!';
   setScene(tierScene(),true); updateDanger(); hazardText(); refreshDepthBar();
-  if(pos>=VAULTS[vaultIdx].N){setTimeout(()=>doEscape(true),420);}
+  if(pos===VAULTS[vaultIdx].N) return doEscape(true);
   busy=false;
 }
 
@@ -2084,12 +2116,19 @@ async function doEscape(auto,which){
   const win=roundTook(); youFeedAmt=win;
   const perfect=(pos===collapseAt-1);
   inRound=false; ending=true;
+  // The maximum is paid immediately. Only the celebration waits for the HUD.
+  const round=accepted;
+  if(auto){
+    await wait(420);
+    if(accepted!==round||!ending)return;
+  }
   if(perfect)sfx.perfect();else sfx.escape();
   setHero('cheer'); if(S3D()) SCENE3D.cheer();
   if(!S3D()) spawnCoins(Math.round(20+mul(pos)*6)); hitShake=4;
   lastReveal={serverSeed,serverHash,clientSeed,nonce,collapseAt,cleared:pos,vault:VAULTS[vaultIdx].name,p:VAULTS[vaultIdx].p,N:VAULTS[vaultIdx].N};
   pushFeed('YOU',mul(pos),true,perfect);
   if(S3D()){ $('frame').classList.add('over'); await wait(950); }   // let him turn and cheer first
+  if(accepted!==round||!ending)return;
   showEscape(win,perfect,auto);
   busy=false;
 }
@@ -2105,14 +2144,14 @@ function showEscape(win,perfect,auto){
   $('scrim').innerHTML=`
     <div class="banner">${auto?'🏆 MAX WIN!':(perfect?'⚡ PERFECT ESCAPE!':'YOU ESCAPED!')}</div>
     <div class="hugex">${mul(pos).toFixed(2)}x</div>
-    <div class="wonbox"><div class="k">YOU WON</div><div class="v">${fmt(win)}</div><div class="pf">+${fmt(win-roundStake())} profit on your ${fmt(roundStake())} bet${bets[1].on?'s':''}</div></div>
+    <div class="wonbox"><div class="k">YOU WON</div><div class="v">${fmt(win)}</div><div class="pf">+${fmt(win-roundStake())} profit on your ${fmt(roundStake())} bet${placedBets().length>1?'s':''}</div></div>
     ${earlierTakes()}
     <div class="revl">${auto?`You went as deep as the vault goes — <b>${pos} rooms</b>. That is the biggest prize there is!`:perfect?`The very next room fell down — you got out <b>just in time</b>!`:collapseAt>v.N?`You got out after <b>${pos}</b> room${pos>1?'s':''}. This vault would never have fallen!`:`You got out after <b>${pos}</b> room${pos>1?'s':''}. The vault would have fallen in <b>room ${collapseAt}</b>.`}</div>
     ${discovery?`<div class="disc">🏺 <b>ARTIFACT DISCOVERED — ${arts[Math.floor(Math.random()*arts.length)]}</b> · added to your Museum</div>`:''}
     <div class="cbtns"><button class="ghost" onclick="openVerify()">VERIFY</button><button class="cont" onclick="closeOverlay()">CONTINUE</button></div>`;
 }
 // when two bets left from different rooms, say so on the result card
-function earlierTakes(){ const t=bets.map((b,i)=>({b,i})).filter(x=>x.b.on&&x.b.took>0&&x.b.tookAt!==pos);
+function earlierTakes(){ const t=bets.map((b,i)=>({b,i})).filter(x=>placed(x.b,x.i)&&x.b.took>0&&x.b.tookAt!==pos);
   return t.map(x=>`<div class="revl">Bet ${x.i+1} left earlier, in <b>room ${x.b.tookAt}</b>, with <b>${fmt(x.b.took)}</b> (${mul(x.b.tookAt).toFixed(2)}x).</div>`).join(''); }
 function showTrapped(deathChamber,lost){
   $('frame').classList.add('over');
@@ -2129,6 +2168,7 @@ function showTrapped(deathChamber,lost){
   pushFeed('YOU',0,false,false,deathChamber);
 }
 function closeOverlay(){
+  accepted=null;
   sfx.dismiss();
   $('frame').classList.remove('over'); ending=false; if($('feedList').querySelector('.fi.pin')) youPinUntil=performance.now()+6000;   // the feed is visible again: keep the player's line up a while longer
   $('scrim').className='scrim'; pos=0; setMult(0,false); hitShake=0; camBlurT=0; setIdleUI();
@@ -2247,8 +2287,22 @@ function ldEnter(){ if(!ldReady||!LOADING) return; LOADING=false; sfx.card(true)
   $('loader').classList.add('out'); setTimeout(()=>$('loader').remove(),700); }
 document.addEventListener('scene3d-progress',e=>ldSet(e.detail*.96));
 document.addEventListener('scene3d-ready',ldDone);
-document.addEventListener('scene3d-failed',ldDone);
-setTimeout(ldDone,25000);                       // never trap the player behind the loader
+function useFallback(){
+  if(ldReady || $('frame').dataset.fallback)return;
+  $('frame').dataset.fallback='true';
+  initSceneGL();glResize();curScene='';setScene(SCENES.entrance,false);
+  ldDone();
+}
+document.addEventListener('scene3d-lost',()=>{
+  $('frame').classList.add('lost'); $('scene3d').style.display='none';
+  $('scene').style.display='block'; $('scene').style.backgroundImage='url("'+(curScene||SCENES.entrance)+'")';
+});
+document.addEventListener('scene3d-restored',()=>{
+  $('frame').classList.remove('lost'); $('scene3d').style.display='block';
+  $('scene').style.display=$('scene2').style.display='none';
+});
+document.addEventListener('scene3d-failed',useFallback);
+setTimeout(useFallback,25000);                       // never trap the player behind the loader
 $('ldEnter').onclick=ldEnter;
 
 //============ INPUT ============
@@ -2259,15 +2313,15 @@ $('escapeBtn').onclick=()=>{if(!$('escapeBtn').classList.contains('dim'))doEscap
 // the line under the plaque; a long one (HARDCORE with a room number) is flagged so narrow phones can set it a size smaller
 function setCap(t){ $('plaqueCap').textContent=t; $('plaque').dataset.c=t.length>=17?'long':''; }
 function refreshBets(){
-  const dual=bets[1].on, m=pos>0?mul(pos):1;
+  const dual=placed(bets[1],1), m=pos>0?mul(pos):1;
   $('levels').classList.toggle('locked',inRound);
   $('frame').classList.toggle('playing',inRound||ending);   // the level row is hidden and the controls sit lower until the result card is closed
   betIdx=bets[0].idx;
   bets.forEach((b,i)=>{ const el=$('bet'+i);
-    el.classList.toggle('off',!b.on);
+    el.classList.toggle('off',!placed(b,i));
     $('betVal'+i).textContent=stakeText(b);
     el.classList.toggle('live',inRound&&b.live);
-    el.classList.toggle('took',inRound&&b.on&&!b.live);
+    el.classList.toggle('took',inRound&&placed(b,i)&&!b.live);
     $('takeLbl'+i).textContent=dual?'CASH OUT '+(i+1):'CASH OUT';
     $('take'+i).classList.toggle('dim',pos===0);
     $('takeSub'+i).textContent=fmt(stakeOf(b)*m);
@@ -2347,7 +2401,7 @@ drawLevels();
     document.fonts.ready.then(fit);
     fit();
   })();
-function stepBet(i,d){ if(inRound) return sfx.denied(); const b=bets[i]; let was=b.idx; b.lastChip=0;
+function stepBet(i,d){ if(betsLocked()) return sfx.denied(); const b=bets[i]; let was=b.idx; b.lastChip=0;
   if(b.custom!=null){   // from a typed amount, − and + go to the next ladder step below or above it
     const v=b.custom; b.custom=null; const k=d>0?BETS.findIndex(x=>x>v):BETS.map(x=>x<v).lastIndexOf(true); b.idx=k<0?(d>0?BETS.length-1:0):k; was=-1;
   } else b.idx=Math.max(0,Math.min(BETS.length-1,b.idx+d));
@@ -2355,7 +2409,7 @@ function stepBet(i,d){ if(inRound) return sfx.denied(); const b=bets[i]; let was
 document.querySelectorAll('.bstep').forEach(el=>el.onclick=()=>stepBet(+el.dataset.bet,+el.dataset.d));
 // Tap the amount itself to pick any stake in one go: every step of the ladder, plus MIN, half, double and MAX.
 function openBetPicker(i){
-  if(inRound) return sfx.denied();
+  if(betsLocked()) return sfx.denied();
   const b=bets[i]; sfx.card(true); $('modal').classList.add('show');
   $('mcard').innerHTML=`<h2>${bets[1].on?'BET '+(i+1):'YOUR BET'}</h2>
     <div class="chips">${BETS.map((v,k)=>`<button class="chip${b.custom==null&&k===b.idx?' sel':''}" onclick="pickBet(${i},${k})">€${v}</button>`).join('')}</div>
@@ -2368,25 +2422,25 @@ function openBetPicker(i){
 }
 // a typed amount: any value in cents between the smallest and largest step
 const BET_MIN=1, BET_MAX=1000;
-function typeBet(i){ const v=Math.round(parseFloat($('betIn').value)*100)/100;
+function typeBet(i){ if(betsLocked()) return sfx.denied(); const v=Math.round(parseFloat($('betIn').value)*100)/100;
   if(!isFinite(v)||v<BET_MIN||v>BET_MAX){ sfx.denied(); $('betErr').textContent=`Enter an amount from €${BET_MIN} to €${BET_MAX}.`; return; }
   const b=bets[i]; b.lastChip=0; setStake(i,v);
   HAS_AUDIO()?AUDIO.bet(b.idx,BETS.length-1,true):sfx.tap(); refreshBets(); $('modal').classList.remove('show'); }
 // the ladder step closest to an amount (for half and double)
 function nearBet(v){ let best=0; BETS.forEach((x,k)=>{ if(Math.abs(x-v)<Math.abs(BETS[best]-v)) best=k; }); return best; }
-function pickBet(i,k){ const b=bets[i], was=b.idx; b.custom=null; b.lastChip=0; b.idx=Math.max(0,Math.min(BETS.length-1,k));
+function pickBet(i,k){ if(betsLocked()) return sfx.denied(); const b=bets[i], was=b.idx; b.custom=null; b.lastChip=0; b.idx=Math.max(0,Math.min(BETS.length-1,k));
   HAS_AUDIO()?AUDIO.bet(b.idx,BETS.length-1,true):sfx.tap(); refreshBets(); $('modal').classList.remove('show'); }
 // any amount in cents inside the limits: a ladder step if it is one, otherwise a custom stake
-function setStake(i,v){ const b=bets[i]; v=Math.max(BET_MIN,Math.min(BET_MAX,Math.round(v*100)/100)); const k=BETS.indexOf(v);
+function setStake(i,v){ if(betsLocked()) return sfx.denied(); const b=bets[i]; v=Math.max(BET_MIN,Math.min(BET_MAX,Math.round(v*100)/100)); const k=BETS.indexOf(v);
   if(k>=0){ b.custom=null; b.idx=k; } else { b.custom=v; b.idx=nearBet(v); } }
 // quick amounts under the stepper: the first tap sets that amount, tapping the same one again adds it on
-function chipBet(i,v){ if(inRound) return sfx.denied(); const b=bets[i], was=stakeOf(b);
+function chipBet(i,v){ if(betsLocked()) return sfx.denied(); const b=bets[i], was=stakeOf(b);
   setStake(i, b.lastChip===v ? was+v : v); b.lastChip=v;
   if(stakeOf(b)===was&&was>=BET_MAX) sfx.denied(); else HAS_AUDIO()?AUDIO.bet(b.idx,BETS.length-1,true):sfx.tap(); refreshBets(); }
 document.querySelectorAll('.bq button').forEach(el=>el.onclick=()=>chipBet(+el.dataset.bet,+el.dataset.q));
 document.querySelectorAll('.bv[data-pick]').forEach(el=>el.onclick=()=>openBetPicker(+el.dataset.pick));
-$('addBet').onclick=()=>{ if(inRound) return sfx.denied(); bets[1].on=true; bets[1].idx=bets[0].idx; bets[1].custom=bets[0].custom; sfx.toggle(true); refreshBets(); };
-$('delBet').onclick=()=>{ if(inRound) return sfx.denied(); bets[1].on=false; sfx.toggle(false); refreshBets(); };
+$('addBet').onclick=()=>{ if(betsLocked()) return sfx.denied(); bets[1].on=true; bets[1].idx=bets[0].idx; bets[1].custom=bets[0].custom; sfx.toggle(true); refreshBets(); };
+$('delBet').onclick=()=>{ if(betsLocked()) return sfx.denied(); bets[1].on=false; sfx.toggle(false); refreshBets(); };
 [0,1].forEach(i=>$('take'+i).onclick=()=>{ if(!inRound||pos===0||busy) return sfx.denied(); doEscape(false,i); });
 const ledger = document.querySelector('.ledger');
 const desktopLedger = createDesktopLedger(ledger);
@@ -2467,14 +2521,14 @@ document.addEventListener('keydown',e=>{
 });
 
 //============ TIMERS ============
-setInterval(()=>{if(balance<1&&!inRound){balance=100000;$('bal').textContent=fmt(balance);sfx.notify();toast('Demo credits topped up to €100,000');}},1500);
+setInterval(()=>{if(balance<1&&!betsLocked()){balance=100000;$('bal').textContent=fmt(balance);sfx.notify();toast('Demo credits topped up to €100,000');}},1500);
 // live feed: a new result from another player after a random gap of 0.1 to 1.5 seconds
 // live feed: a new result every 0.1 to 1.2 seconds on every screen size
 const calmFeed=matchMedia('(orientation:portrait) and (max-width:700px), (orientation:landscape) and (max-height:500px)');
 (function nextBot(){ setTimeout(()=>{ botFeed(); nextBot(); }, 100+Math.random()*1100); })();
 
 //============ BOOT ============
-(async()=>{initSceneGL();sizeCanvas();await loadHero();await newSeeds();for(let i=0;i<5;i++)botFeed();refreshBet();setIdleUI();requestAnimationFrame(tick);})();
+(async()=>{sizeCanvas();await loadHero();await newSeeds();for(let i=0;i<5;i++)botFeed();refreshBet();setIdleUI();requestAnimationFrame(tick);})();
 </script>
 </body>
 </html>
