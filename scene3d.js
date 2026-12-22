@@ -1957,7 +1957,7 @@ async function init() {
     const tl = new THREE.TextureLoader(), [map, nrm] = await Promise.all(['wall-hieroglyphs.jpg', 'wall-hieroglyphs-normal.jpg'].map(f => tl.loadAsync('art/textures/' + f).catch(() => null)));
     if (map && nrm) {
       map.colorSpace = THREE.SRGBColorSpace; for (const t of [map, nrm]) { t.anisotropy = 8; t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; }
-      const m = std({ map, normalMap: nrm, normalScale: new THREE.Vector2(1.4, 1.4), roughness: .55, metalness: .35, color: 0xd8c8b0 });
+      const m = std({ map, normalMap: nrm, normalScale: new THREE.Vector2(1.4, 1.4), roughness: .55, metalness: .35, color: 0x9a8a78 });
       mats.walls = [m, m, m, m];
     } else mats.walls = [0, 1, 2, 3].map(() => { const { map, nrm } = carvedWall(); return std({ map, normalMap: nrm, normalScale: new THREE.Vector2(1.2, 1.2), roughness: .88 }); });   // fallback: generated carved walls
   }
