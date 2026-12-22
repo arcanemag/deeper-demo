@@ -848,6 +848,20 @@ function flagstoneTextures() {
   for (let i = 0; i < 26; i++) { const bx = rnd(0, S), by = rnd(0, S), r = rnd(40, 150), gr = g.createRadialGradient(bx, by, 1, bx, by, r); gr.addColorStop(0, 'rgba(206,176,122,.2)'); gr.addColorStop(1, 'rgba(206,176,122,0)'); g.fillStyle = gr; g.fillRect(bx - r, by - r, r * 2, r * 2); }   // sand
   const map = finish(cc), bump = finish(hc, 4); bump.colorSpace = THREE.NoColorSpace; return { map, bump };
 }
+// A patch of blown sand for the floor: an irregular soft-edged shape from noise, fine grain and faint wind ripples.
+// Alpha carries the shape, so patches can lie over the slabs and fill their joints.
+function sandPatchTexture(seed) {
+  const S = 256, c = document.createElement('canvas'); c.width = c.height = S; const g = c.getContext('2d'), img = g.createImageData(S, S);
+  const n = tileNoise(S, [[3, 1], [6, .55], [12, .3], [24, .15]]), rip = rnd(0, 6.28);
+  for (let i = 0; i < S * S; i++) {
+    const x = (i % S) / S - .5, y = Math.floor(i / S) / S - .5, r = Math.hypot(x, y) * 2;
+    const shape = THREE.MathUtils.smoothstep(n[i] * 1.1 - r * .9 + .1, .05, .35);                     // blobby edge
+    const ripple = .5 + .5 * Math.sin((x * Math.cos(rip) + y * Math.sin(rip)) * 90 + n[i] * 6);
+    const k = .88 + .1 * ripple + .12 * (n[(i * 7) % (S * S)] - .5);
+    img.data[i * 4] = 236 * k; img.data[i * 4 + 1] = 204 * k; img.data[i * 4 + 2] = 150 * k; img.data[i * 4 + 3] = shape * 255;   // paler than the slabs, so drifts read
+  }
+  g.putImageData(img, 0, 0); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+}
 function sandTexture() {                              // drifted sand along the foot of a wall: thick at one edge, thinning to nothing
   const c = document.createElement('canvas'); c.width = 256; c.height = 512; const g = c.getContext('2d');
   for (let i = 0; i < 260; i++) { const y = rnd(0, 512), x = rnd(-10, 60 + 110 * Math.pow(Math.random(), 3)), r = rnd(18, 60), gr = g.createRadialGradient(x, y, 1, x, y, r); gr.addColorStop(0, `rgba(${200 + rnd(-14, 14) | 0},${170 + rnd(-12, 12) | 0},${118 + rnd(-10, 10) | 0},.5)`); gr.addColorStop(1, 'rgba(205,175,120,0)'); g.fillStyle = gr; g.fillRect(x - r, y - r, r * 2, r * 2); }
@@ -1500,6 +1514,14 @@ function buildSegment() {
     box(g, mats.pillar, .3, .4, ROOM, s * (HALF_W - .15), PLAT_H + .2, -ROOM / 2);
     box(g, mats.gold, .32, .035, ROOM, s * (HALF_W - .15), PLAT_H + .4175, -ROOM / 2);
     const sand = put(g, G.sand, mats.sand, s * (KX - 1.1), .02, -ROOM / 2); sand.rotation.set(-Math.PI / 2, 0, s > 0 ? Math.PI : 0); sand.receiveShadow = true;
+    // sand blown up against the platform step along the walkway: low soft mounds
+    for (let z = -rnd(.5, 1.5); z > -ROOM + 1.6; z -= rnd(1.4, 2.6)) {
+      const m = put(g, G.sandMound, mats.sandMound, s * (KX - rnd(.05, .2)), 0, z); m.scale.set(rnd(.5, .85), rnd(.1, .2), rnd(.8, 1.5)); m.rotation.y = rnd(-.3, .3); m.receiveShadow = true;
+    }
+    // and round the feet of the pillars and pedestals on the platform
+    for (const z of [-1.6, -5.4, -9.2, -3.5, -7.3, -11.1]) if (Math.random() < .75) {
+      const m = put(g, G.sandMound, mats.sandMound, s * (COL_X + rnd(-.7, .7)), PLAT_H, z + rnd(-.6, .6)); m.scale.set(rnd(.4, .7), rnd(.06, .12), rnd(.4, .8)); m.rotation.y = rnd(0, 3); m.receiveShadow = true;
+    }
     // a painted turquoise frieze along the wall above the platform
     { const f = put(g, G.frieze, mats.frieze, s * (HALF_W - .025), PLAT_H + 1.05, -ROOM / 2); f.rotation.y = -s * Math.PI / 2; }
     // the colonnade: great lotus pillars marching toward the doorway, carved torch pedestals between them
@@ -1543,6 +1565,12 @@ function buildSegment() {
     const m = sprite(tex.puff, { blend: THREE.NormalBlending, opacity: rnd(.5, .62), color: 0x1d6b6c });   // dark teal
     m.position.set(rnd(-KX + .5, KX - .5), rnd(.2, .45), -rnd(.5, ROOM - .5)); m.scale.set(rnd(4.5, 7.5), rnd(1, 1.6), 1);
     m.userData = { x0: m.position.x, ph: rnd(0, 6.28), sp: rnd(.15, .3) }; g.add(m); mists.push(m);
+  }
+  // drifts of blown sand across the walkway slabs: heavier toward the sides, lighter in the middle
+  for (let i = 0; i < 7; i++) {
+    const side = Math.random() < .7, x = side ? (Math.random() < .5 ? -1 : 1) * rnd(1.4, KX - .3) : rnd(-1.2, 1.2), size = side ? rnd(1.6, 2.8) : rnd(1, 1.7);
+    const d = new THREE.Mesh(G.pool, mats.sandPatch[i % mats.sandPatch.length]); d.rotation.set(-Math.PI / 2, 0, rnd(0, 6.28)); d.position.set(x, .014 + i * .0006, -rnd(1, ROOM - 1.4));
+    d.scale.set(size * rnd(.9, 1.6), size, 1); d.material.opacity = side ? 1 : .7; d.receiveShadow = true; g.add(d);
   }
   g.userData.kits = []; for (let i = 0; i < KITS; i++) g.userData.kits.push(buildKit(i, g));
   if (CRIT.scorp) { g.userData.scorps = [];                       // up to four per room: the first always, the rest from deeper rooms on
@@ -2022,6 +2050,9 @@ async function init() {
     gems: [0xb3361c, 0x2fb3a5, 0x23439c].map(c => new THREE.MeshStandardMaterial({ color: c, emissive: c, emissiveIntensity: .35, roughness: .15, metalness: .2, flatShading: true })) });
   mats.rubble = std({ map: carved, bumpMap: carved, bumpScale: 1.2, roughness: .95, color: 0xa48a66 });
   mats.rock = mats.rubble;
+  { const grain = normalFromHeight(stoneHeight(128, 128, .2), 128, 128, 10); grain.repeat.set(6, 6);
+    mats.sandMound = std({ color: 0xb48a58, roughness: 1, normalMap: grain, normalScale: new THREE.Vector2(1.4, 1.4) });
+    mats.sandPatch = [0, 1, 2].map(i => new THREE.MeshStandardMaterial({ map: sandPatchTexture(i), transparent: true, roughness: 1, metalness: 0, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3 })); }
   mats.beam = softBeam(0x9ad8d8, .1, true);
   { const pool = (rgb, op) => new THREE.MeshBasicMaterial({ map: radialTexture([[0, `rgba(${rgb},1)`], [.45, `rgba(${rgb},.35)`], [1, `rgba(${rgb},0)`]]), transparent: true, opacity: op,
       blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, fog: true });
@@ -2067,7 +2098,7 @@ async function init() {
     rod: new THREE.CylinderGeometry(.014, .014, .55, 6), chestLid: new THREE.CylinderGeometry(.31, .31, .95, 14, 1, false, 0, Math.PI), sand: new THREE.PlaneGeometry(2.2, ROOM),
     rocks: [rockGeo(1), rockGeo(2.3), rockGeo(4.1)], wallBits: [wallBitGeo(.2, .52), wallBitGeo(.5, .5), wallBitGeo(.78, .55), wallBitGeo(.35, .45)], columnBase: new THREE.CylinderGeometry(.6, .66, .12, 18).translate(0, .06, 0),
     capital: new THREE.LatheGeometry([[.44, 0], [.47, .1], [.62, .42], [.72, .5], [.66, .5], [0, .5]].map(p => new THREE.Vector2(p[0], p[1])), 20),
-    cornice: corniceGeo(HALF_W * 2), pool: new THREE.PlaneGeometry(1, 1), frieze: new THREE.PlaneGeometry(ROOM, .42), ballHi: new THREE.SphereGeometry(1, 32, 24), armCap: new THREE.CapsuleGeometry(.055, .32, 6, 16),
+    cornice: corniceGeo(HALF_W * 2), pool: new THREE.PlaneGeometry(1, 1), sandMound: (() => { const gm = new THREE.SphereGeometry(1, 20, 8, 0, Math.PI * 2, 0, Math.PI / 2); const p = gm.attributes.position, v = new THREE.Vector3(); for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i); const k = 1 + .18 * Math.sin(Math.atan2(v.x, v.z) * 3 + 1) + .1 * Math.sin(Math.atan2(v.x, v.z) * 7); p.setXYZ(i, v.x * k, v.y, v.z * k); } gm.computeVertexNormals(); return gm; })(), frieze: new THREE.PlaneGeometry(ROOM, .42), ballHi: new THREE.SphereGeometry(1, 32, 24), armCap: new THREE.CapsuleGeometry(.055, .32, 6, 16),
     brazierStand: new THREE.LatheGeometry([[0, 0], [.24, 0], [.25, .04], [.2, .07], [.11, .12], [.07, .2], [.065, .6], [.08, .66], [.07, .7], [.09, .8], [.17, .86], [0, .86]].map(p => new THREE.Vector2(p[0], p[1])), 18), wingedSun: new THREE.PlaneGeometry(3.4, .85),
     papBase: lathe([[0, 0], [.56, 0], [.6, .035], [.61, .09], [.57, .14], [.46, .16], [0, .16]], 40),
     papShaft: lobed(lathe([[0, 0], [.34, 0], [.36, .02], [.42, .06], [.46, .14], [.455, .4], [.44, .7], [.42, .92], [.41, 1], [0, 1]], 48)),
