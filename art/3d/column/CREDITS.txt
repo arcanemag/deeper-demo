@@ -1,0 +1,12 @@
+Model Information:
+* title:	Egyptian pillar V2
+* source:	https://sketchfab.com/3d-models/egyptian-pillar-v2-419bd94cc1f8424ea5978dde97bb3b4d
+* author:	Kristiyan Marinov (https://sketchfab.com/kristiyan)
+
+Model License:
+* license type:	CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
+* requirements:	Author must be credited. Commercial use is allowed.
+
+Changes made for DEEPER: converted to GLB; the carved signs, bands, crescents and lozenges in its texture were
+given worn, aged gilding (muted gold, satin metal, partly worn) on softened dark stone; texture 2048 px.
+Used for the colonnade pillars, scaled to the hall height and slimmed slightly. Credited in How to Play.
