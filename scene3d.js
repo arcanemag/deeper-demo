@@ -32,7 +32,7 @@ const HERO_SCALE = 1.28;    // the explorer model is 1.8 tall; the tomb is built
 // the frame falling away into a deep vignette. The grade runs on the linear HDR image before tone mapping:
 // saturation up, shadows pulled toward umber, highlights toward gold.
 const GradeShader = {
-  uniforms: { tDiffuse: { value: null }, vig: { value: .34 }, aspect: { value: 1.6 } },
+  uniforms: { tDiffuse: { value: null }, vig: { value: .46 }, aspect: { value: 1.6 } },
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
   fragmentShader: `uniform sampler2D tDiffuse; uniform float vig, aspect; varying vec2 vUv;
     void main(){
@@ -59,7 +59,7 @@ const LIE = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, .7, Math.PI /
 const Q = new THREE.Quaternion();
 let shake = 0, heat = 0, collapsed = false, cheering = false, eventT = 0, nextRumble = 6, stepT = 0;
 let key, keyTarget, rim, winLight, farGlow, eyeMat, motes, embers, grit, mats, tex = {};
-const segs = [], rocks = [], coins = [], flames = [], glints = [], clouds = [];
+const segs = [], rocks = [], coins = [], flames = [], glints = [], clouds = [], mists = [];
 const cam = { x: 0, lx: 0, y: 3.1, z: 6.2, ly: 1.0, lz: -3.5, fov: 50 }, camT = { ...cam };
 const CAM_HOME = { x: 0, lx: 0, y: 3.1, z: 6.2, ly: 1.0, lz: -3.5, fov: 50 };
 const V = new THREE.Vector3(), C1 = new THREE.Color(), C2 = new THREE.Color();
@@ -565,9 +565,9 @@ function wallReliefNormal() {
 // The floor: stylised stone blocks, the way a painter draws them: soft pillowy edges, irregular sizes with
 // the odd small block tucked in, each its own warm shade from cream to terracotta, laid in warm brown joints.
 // Top faces sit at y = 0, so everything still stands on the floor.
-const SLAB_TONES = [[1, .86, .66], [1, .8, .58], [.96, .7, .48], [.88, .6, .42], [1, .9, .74], [.76, .5, .36], [.92, .74, .56], [.68, .46, .34]];
+const SLAB_TONES = [[.8, .68, .54], [.74, .62, .48], [.7, .56, .42], [.64, .52, .41], [.82, .72, .58], [.58, .46, .36], [.76, .64, .5], [.54, .43, .34]];
 function slabFloorGeo() {
-  const geos = [], GAP = .012, BEV = .11, T = .1;
+  const geos = [], GAP = .014, BEV = .06, T = .1;
   const block = (x0, s0, w, l) => {
     // no two blocks the same: each corner pulled in by its own amount, corners worn round to their own radius,
     // so the joints run uneven the way hand-laid stone does
@@ -575,7 +575,7 @@ function slabFloorGeo() {
       [x + (k === 0 || k === 3 ? 1 : -1) * rnd(0, .035), y + (k < 2 ? 1 : -1) * rnd(0, .035)]);
     const sh = new THREE.Shape(), mid = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
     for (let k = 0; k < 4; k++) {
-      const p = c[k], prev = c[(k + 3) % 4], next = c[(k + 1) % 4], r = rnd(.06, .16);
+      const p = c[k], prev = c[(k + 3) % 4], next = c[(k + 1) % 4], r = rnd(.04, .1);
       const t0 = Math.min(.45, r / Math.hypot(p[0] - prev[0], p[1] - prev[1])), t1 = Math.min(.45, r / Math.hypot(next[0] - p[0], next[1] - p[1]));
       const a = mid(p, prev, t0), b = mid(p, next, t1);
       if (k === 0) sh.moveTo(a[0], a[1]); else sh.lineTo(a[0], a[1]);
@@ -583,18 +583,18 @@ function slabFloorGeo() {
       const e = mid(p, next, .5); sh.lineTo(e[0] + rnd(-.012, .012), e[1] + rnd(-.012, .012));   // a slightly uneven edge
     }
     sh.closePath();
-    const geo = new THREE.ExtrudeGeometry(sh, { depth: T, bevelEnabled: true, bevelThickness: .075, bevelSize: BEV, bevelSegments: 5, curveSegments: 4 });
+    const geo = new THREE.ExtrudeGeometry(sh, { depth: T, bevelEnabled: true, bevelThickness: .04, bevelSize: BEV, bevelSegments: 4, curveSegments: 4 });
     geo.rotateX(-Math.PI / 2);
     // settle it a little unevenly: its own height and a hair of tilt about its centre
-    const cx = x0 + w / 2, cz = -(s0 + l / 2); geo.translate(-cx, 0, -cz); geo.rotateX(rnd(-.018, .018)); geo.rotateZ(rnd(-.018, .018)); geo.translate(cx, -(T + .075) + rnd(-.014, .004), cz);
+    const cx = x0 + w / 2, cz = -(s0 + l / 2); geo.translate(-cx, 0, -cz); geo.rotateX(rnd(-.018, .018)); geo.rotateZ(rnd(-.018, .018)); geo.translate(cx, -(T + .04) + rnd(-.01, .004), cz);
     const [r, g, b] = SLAB_TONES[(Math.random() * SLAB_TONES.length) | 0], k = rnd(.94, 1.04), col = new Float32Array(geo.attributes.position.count * 3);
     for (let q = 0; q < col.length; q += 3) { col[q] = r * k; col[q + 1] = g * k; col[q + 2] = b * k; }
     geo.setAttribute('color', new THREE.BufferAttribute(col, 3)); geos.push(geo);
   };
   for (let s0 = 0; s0 < ROOM - .01;) {
-    let rowL = rnd(.7, 1.1); if (ROOM - (s0 + rowL) < .5) rowL = ROOM - s0;
+    let rowL = rnd(.8, 1.3); if (ROOM - (s0 + rowL) < .55) rowL = ROOM - s0;
     for (let x0 = -HALF_W; x0 < HALF_W - .01;) {
-      let w = rnd(.75, 1.4); if (HALF_W - (x0 + w) < .45) w = HALF_W - x0;
+      let w = rnd(.9, 1.6); if (HALF_W - (x0 + w) < .5) w = HALF_W - x0;
       if (Math.random() < .14 && w > .8) { const a = rnd(.4, .6); block(x0, s0, w, rowL * a); block(x0, s0 + rowL * a, w, rowL * (1 - a)); }   // two small blocks
       else block(x0, s0, w, rowL);
       x0 += w;
@@ -1356,6 +1356,11 @@ function buildSegment() {
   if (Math.random() < .65) {                                   // a shaft of light falling through the haze from a crack above
     const s = Math.random() < .5 ? -1 : 1, sh = new THREE.Mesh(G.shaft, mats.ray); sh.position.set(s * (HALF_W - 1.4), HEIGHT / 2, -ROOM * rnd(.3, .7)); sh.rotation.z = s * .3; g.add(sh);
   }
+  for (let i = 0; i < 10; i++) {                               // low mist lying along the floor, drifting slowly
+    const m = sprite(tex.puff, { blend: THREE.NormalBlending, opacity: rnd(.14, .22), color: 0xc8a882 });
+    m.position.set(rnd(-HALF_W + .8, HALF_W - .8), rnd(.2, .45), -rnd(.5, ROOM - .5)); m.scale.set(rnd(4.5, 7.5), rnd(1, 1.6), 1);
+    m.userData = { x0: m.position.x, ph: rnd(0, 6.28), sp: rnd(.15, .3) }; g.add(m); mists.push(m);
+  }
   g.userData.kits = []; for (let i = 0; i < KITS; i++) g.userData.kits.push(buildKit(i, g));
   scene.add(g); return g;
 }
@@ -1572,16 +1577,16 @@ function step(dt, real = dt) {
 
   // key light with the only real shadow: it follows him
   key.position.set(1.6, HEIGHT - .5, heroZ + 3.2); keyTarget.position.set(0, .6, heroZ - .6);
-  key.intensity = collapsed ? 34 : 10;
+  key.intensity = collapsed ? 34 : 17;                 // he stands in his own pool of light
   winLight.position.set(0, 2.4, heroZ + 1.6);
   winLight.intensity += ((cheering ? 30 + 10 * Math.sin(now * .012) : 0) - winLight.intensity) * Math.min(1, dt * 5);
   farGlow.position.set(0, 2.6, camZ - 43); farGlow.material.opacity = collapsed ? Math.max(0, .75 - eventT) : .75 - heat * .3;
 
   // mood: cool and still at the entrance, hot and dusty the deeper he goes; choking dust when it falls
-  C1.setHex(0x3a1e0a).lerp(C2.setHex(0x4a140a), heat);          // warm amber haze, turning blood-red as the danger grows
+  C1.setHex(0x2e1c12).lerp(C2.setHex(0x4a140a), heat);          // warm amber haze, turning blood-red as the danger grows
   if (collapsed) C1.lerp(C2.setHex(0x4a3a27), Math.min(1, eventT * 1.4));
   scene.fog.color.copy(C1); scene.background.copy(C1);
-  const fogNear = collapsed ? Math.max(6, 12 - eventT * 6) : 12, fogFar = collapsed ? Math.max(30, 46 - eventT * 16) : 46 - heat * 6;
+  const fogNear = collapsed ? Math.max(4, 5 - eventT * 3) : 5, fogFar = collapsed ? Math.max(20, 29 - eventT * 10) : 29 - heat * 4;   // the way ahead half seen in the haze
   scene.fog.near = fogNear; scene.fog.far = fogFar;
   eyeMat.color.setHex(0x40ffd8).lerp(C2.setHex(0xff3a18), heat); if (collapsed) eyeMat.color.setHex(0xff2a10);
   const dim = collapsed ? Math.max(.7, 1 - eventT * .6) : 1;
@@ -1604,6 +1609,7 @@ function step(dt, real = dt) {
     g.s.material.opacity = k * .95; g.s.scale.setScalar(g.size * (.5 + k * .7)); g.s.material.rotation = now * .0004 + g.seed;
   }
 
+  for (const m of mists) { const u = m.userData; m.position.x = u.x0 + Math.sin(now * .0002 * u.sp * 3 + u.ph) * .8; m.material.rotation = Math.sin(now * .0001 + u.ph) * .2; }
   // dust motes drifting in the torchlight (they wrap around the camera, so there are always some)
   { const p = motes.pos.array, v = motes.v;
     for (let i = 0; i < motes.n; i++) { const j = i * 3;
@@ -1657,14 +1663,14 @@ async function init() {
   renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
   renderer.outputColorSpace = THREE.SRGBColorSpace; renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = .9;
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-  scene = new THREE.Scene(); scene.background = new THREE.Color(0x3a1e0a); scene.fog = new THREE.Fog(0x3a1e0a, 12, 50);
+  scene = new THREE.Scene(); scene.background = new THREE.Color(0x2e1c12); scene.fog = new THREE.Fog(0x2e1c12, 5, 29);
   camera = new THREE.PerspectiveCamera(50, 16 / 9, .1, 90); clock = new THREE.Clock();
   try {
     composer = new EffectComposer(renderer); composer.addPass(new RenderPass(scene, camera));
     bloom = new UnrealBloomPass(new THREE.Vector2(512, 512), .45, .55, 1.7); composer.addPass(bloom);
     grade = new ShaderPass(GradeShader); composer.addPass(grade); composer.addPass(new OutputPass());
   } catch (e) { console.warn('post-processing unavailable', e); composer = null; }
-  scene.add(new THREE.HemisphereLight(0xffe2bc, 0x6a4022, .55));            // generous warm fill: the shadows stay readable
+  scene.add(new THREE.HemisphereLight(0xffe2bc, 0x6a4022, .34));             // warm fill: shadows stay readable, the edges sink into gloom
   rim = new THREE.DirectionalLight(0xffc880, 1.1); rim.position.set(-2, 5, -8); scene.add(rim, rim.target);   // warm golden rim light from ahead: backlights him, the statues and the props
 
   // key light: warm, from above and behind the camera, and the one light that casts shadows
@@ -1703,8 +1709,8 @@ async function init() {
     gold: new THREE.MeshStandardMaterial({ color: 0xf5c25a, metalness: 1, roughness: .3 }),
     coin: new THREE.MeshStandardMaterial({ color: 0xf8cf62, metalness: 1, roughness: .36 }), coinPile: new THREE.MeshStandardMaterial({ color: 0xffffff, metalness: 1, roughness: .4 }),     // each coin brings its own shade
   };
-  { const { map, nrm } = paintedStone(); map.repeat.set(.6, .6); nrm.repeat.set(.6, .6);
-    mats.slab = std({ map, normalMap: nrm, normalScale: new THREE.Vector2(.55, .55), roughness: .4, vertexColors: true, color: 0xe2b48a });   // polished stone, a little short of glossy
+  { const { map } = paintedStone(), nrm = normalFromHeight(stoneHeight(512, 512, .8), 512, 512, 14); map.repeat.set(.6, .6); nrm.repeat.set(.6, .6);   // painted blocks, real stone grain
+    mats.slab = std({ map, normalMap: nrm, normalScale: new THREE.Vector2(.7, .7), roughness: .4, vertexColors: true, color: 0xe2c4a4 });   // polished stone, a little short of glossy
     mats.grout = std({ color: 0x8a5630, roughness: 1 }); }        // warm, light mortar: soft joints, not black lines
   mats.walls = [0, 1, 2, 3].map(() => { const { map, nrm } = carvedWall(); return std({ map, normalMap: nrm, normalScale: new THREE.Vector2(1.2, 1.2), roughness: .88 }); });
   { // the architecture in polished black granite inlaid with gold leaf, like the guardians
@@ -1803,7 +1809,7 @@ async function init() {
   for (const f of flames) f.wall = true;
 
   farGlow = sprite(tex.far, { fog: false, opacity: .9 }); farGlow.scale.set(30, 22, 1); farGlow.renderOrder = -1; scene.add(farGlow);
-  motes = makePoints(260, .07, tex.dot, 0xffc890, .6);
+  motes = makePoints(420, .07, tex.dot, 0xffc890, .6);
   for (let i = 0; i < motes.n; i++) { motes.pos.setXYZ(i, rnd(-HALF_W, HALF_W), rnd(.2, HEIGHT - .3), rnd(-23, 9) - STAND); motes.v[i * 3] = rnd(-.06, .06); motes.v[i * 3 + 1] = rnd(-.03, .07); motes.v[i * 3 + 2] = rnd(-.05, .05); }
   embers = makePoints(46, .09, tex.dot, 0xff8a30, 1); for (let i = 0; i < embers.n; i++) { embers.pos.setY(i, -99); embers.life[i] = rnd(0, 2); }
   grit = makePoints(160, .1, tex.dot, 0xb39a78, .8, THREE.NormalBlending); for (let i = 0; i < grit.n; i++) grit.pos.setY(i, -99);
