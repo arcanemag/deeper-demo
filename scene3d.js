@@ -1301,7 +1301,7 @@ function buildKit(i, g) {
     const d1 = put(k, G.column, mats.columnRound, -(X - 1.9), .46, -7.6, true); d1.scale.y = .5; d1.rotation.set(0, .5, Math.PI / 2);
     const d2 = put(k, G.column, mats.columnRound, -(X - 1.2), .46, -3.4, true); d2.scale.y = .3; d2.rotation.set(0, -.3, Math.PI / 2);
     for (let n = 0; n < 9; n++) { const r = put(k, G.rocks[n % 3], mats.rock, (Math.random() < .5 ? -1 : 1) * rnd(X - 1.9, X - .5), .14, rnd(-11.5, -2.5), true); const s = rnd(.18, .5); r.scale.set(s, s * .7, s); r.rotation.set(rnd(0, 6), rnd(0, 6), 0); }
-    const shaft = new THREE.Mesh(G.shaft, softBeam(0x9fe0d0, .17));
+    const shaft = new THREE.Mesh(G.shaft, softBeam(0x9fe0d0, .06));
     shaft.position.set(X - 2.2, HEIGHT / 2, -6.0); shaft.rotation.z = .12; k.add(shaft);
     const pool = sprite(tex.goldGlow, { opacity: .22, color: 0x9fe0d0 }); pool.position.set(X - 2.5, .3, -6.0); pool.scale.set(3.4, 1.2, 1); k.add(pool);
     makeHeap(.4, k, X - 2.4, -6.1);
@@ -1742,7 +1742,7 @@ async function init() {
     gems: [0xb3361c, 0x2fb3a5, 0x23439c].map(c => new THREE.MeshStandardMaterial({ color: c, emissive: c, emissiveIntensity: .35, roughness: .15, metalness: .2, flatShading: true })) });
   mats.rubble = std({ map: carved, bumpMap: carved, bumpScale: 1.2, roughness: .95, color: 0xa48a66 });
   mats.rock = mats.rubble;
-  mats.ray = softBeam(0xffcf8a, .2);
+  mats.ray = softBeam(0xffcf8a, .07);           // faint: a hint of light in the haze
   const corTex = corniceTexture(); corTex.repeat.set(1, 1.4);
   Object.assign(mats, { cornice: (() => { const mr = goldLeaf(corTex.image, .8); mr.repeat.copy(corTex.repeat); return std({ map: corTex, roughnessMap: mr, metalnessMap: mr, roughness: 1, metalness: 1, color: 0xc8b494 }); })(), chest: (() => { const c = chestTexture(), map = finish(c, 4), mr = goldLeaf(c, .34); return new THREE.MeshStandardMaterial({ map, roughnessMap: mr, metalnessMap: mr, roughness: 1, metalness: 1 }); })(), ebony: std({ color: 0x141210, roughness: .35 }),
     wingedSun: new THREE.MeshStandardMaterial({ map: wingedSunTexture(), transparent: true, alphaTest: .4, roughness: .38, metalness: .45, color: 0xe6d6c0, side: THREE.DoubleSide }) });
