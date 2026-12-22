@@ -715,8 +715,8 @@ function bindingCanvas() {
 
 // A soft beam of light: brightest along its core as seen from the camera, melting away toward its edges and
 // toward both ends, so a shaft reads as a gradient in the dusty air rather than a hard-edged cone.
-function softBeam(color, opacity) {
-  return new THREE.ShaderMaterial({
+function softBeam(color, opacity, screen = false) {
+  const m = new THREE.ShaderMaterial({
     uniforms: { color: { value: new THREE.Color(color) }, opacity: { value: opacity } },
     vertexShader: `varying vec3 vN; varying vec3 vV; varying float vY;
       void main(){ vec4 mv = modelViewMatrix * vec4(position, 1.); vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); vY = uv.y; gl_Position = projectionMatrix * mv; }`,
@@ -726,6 +726,10 @@ function softBeam(color, opacity) {
         gl_FragColor = vec4(color * opacity * edge * ends, 1.); }`,
     transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
   });
+  if (screen) {                     // screen blend: lightens what is behind without flattening it into a solid colour
+    m.blending = THREE.CustomBlending; m.blendEquation = THREE.AddEquation; m.blendSrc = THREE.OneMinusDstColorFactor; m.blendDst = THREE.OneFactor;
+  }
+  return m;
 }
 
 // ---------- building blocks ----------
@@ -1523,13 +1527,11 @@ function buildSegment() {
   put(g, G.wingedSun, mats.wingedSun, 0, 5.2, -ROOM + 1.215);                                     // and the winged sun under it
   addGlint(g, 0, 5.16, -ROOM + 1.4, .9);
   { // a cool beam from a gap in the roof: a real light making a pool on the floor, and its shaft in the haze
-    const z = -ROOM * .58, x = rnd(-1.2, 1.2), sp = new THREE.SpotLight(0x7fe0e0, 60, 9, .32, .7, 1.2);
+    const z = -ROOM * .58, x = 0, sp = new THREE.SpotLight(0x7fe0e0, 45, 9, .32, .8, 1.2);   // centred over the walkway
     sp.position.set(x, HEIGHT - .1, z); sp.target.position.set(x, 0, z); g.add(sp, sp.target);
     const beam = new THREE.Mesh(G.shaft, mats.beam); beam.position.set(x, HEIGHT / 2, z); beam.scale.set(.9, 1, .9); g.add(beam);
   }
-  if (Math.random() < .65) {                                   // a shaft of light falling through the haze from a crack above
-    const s = Math.random() < .5 ? -1 : 1, sh = new THREE.Mesh(G.shaft, mats.ray); sh.position.set(s * (HALF_W - 1.4), HEIGHT / 2, -ROOM * rnd(.3, .7)); sh.rotation.z = s * .3; g.add(sh);
-  }
+
   for (let i = 0; i < 10; i++) {                               // low mist lying along the floor, drifting slowly
     const m = sprite(tex.puff, { blend: THREE.NormalBlending, opacity: rnd(.5, .62), color: 0x1d6b6c });   // dark teal
     m.position.set(rnd(-KX + .5, KX - .5), rnd(.2, .45), -rnd(.5, ROOM - .5)); m.scale.set(rnd(4.5, 7.5), rnd(1, 1.6), 1);
@@ -2013,7 +2015,7 @@ async function init() {
     gems: [0xb3361c, 0x2fb3a5, 0x23439c].map(c => new THREE.MeshStandardMaterial({ color: c, emissive: c, emissiveIntensity: .35, roughness: .15, metalness: .2, flatShading: true })) });
   mats.rubble = std({ map: carved, bumpMap: carved, bumpScale: 1.2, roughness: .95, color: 0xa48a66 });
   mats.rock = mats.rubble;
-  mats.beam = softBeam(0x8fe6e6, .16);
+  mats.beam = softBeam(0x9ad8d8, .09, true);
   mats.tealPaint = std({ color: 0x16aaa6, roughness: .8 });
   { // the turquoise frieze: gold rules, a row of lotus flowers and buds in cream and gold on turquoise
     const W = 1024, H = 64, c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d');
