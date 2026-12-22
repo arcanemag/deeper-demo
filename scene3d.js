@@ -1357,6 +1357,20 @@ function makeSconce(intensity = 12) {
 // "Egyptian pillar V2" by Kristiyan Marinov (Sketchfab, CC BY 4.0 — art/3d/column/CREDITS.txt), its carved signs and
 // bands gilded. Fitted on load to stand from the platform to the ceiling, a little slimmer than modelled.
 const COLUMN = { src: null };
+// painted turquoise bands on the pillar, edged in gold: one under the capital, one above the base ring
+function tealBands(mat) {
+  mat.onBeforeCompile = sh => {
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vBand;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvBand = position;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
+      varying vec3 vBand;
+      float bandK(float y0, float y1) { return step(y0, vBand.y) * step(vBand.y, y1); }`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+      { float shaft = 1. - step(1.02, length(vBand.xz));
+        float teal = (bandK(3.62, 4.02) + bandK(.62, 1.0)) * shaft, gold = (bandK(3.56, 3.62) + bandK(4.02, 4.08) + bandK(.56, .62) + bandK(1.0, 1.06)) * shaft;
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.05, .62, .66), teal); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.78, .56, .2), gold); }`);
+  };
+  mat.customProgramCacheKey = () => 'tealBands'; mat.needsUpdate = true;
+}
 // the pillar's wide flared foot in solid satin gold, so it stands out against the platform: picked in the shader by
 // the model's own coordinates (wider than the shaft, in its lower part), with a soft edge where it meets the shaft
 function goldFoot(mat) {
@@ -1376,6 +1390,7 @@ function makePedestal() {
   put(g, bevelSlab(.8, .14, .8), mats.pedCap, 0, 0, 0, true);                         // base slab
   box(g, mats.pedStone, .6, H, .6, 0, .14 + H / 2, 0, true);                          // the shaft, carved on all four faces
   put(g, bevelSlab(.76, .13, .76), mats.pedCap, 0, .14 + H, 0, true);                 // capping slab
+  box(g, mats.tealPaint, .62, .07, .62, 0, .14 + H - .06, 0);                            // a painted turquoise band under it
   const top = .14 + H + .13;
   if (BRAZ.snake) { const b = BRAZ.snake.g.clone(true); b.scale.setScalar(.8); b.position.y = top; g.add(b);
     const coals = put(g, G.ball, mats.coal, 0, top + BRAZ.snake.top * .8 - .1, 0); coals.scale.set(.2, .04, .2);
@@ -1476,6 +1491,8 @@ function buildSegment() {
     box(g, mats.pillar, .3, .4, ROOM, s * (HALF_W - .15), PLAT_H + .2, -ROOM / 2);
     box(g, mats.gold, .32, .035, ROOM, s * (HALF_W - .15), PLAT_H + .4175, -ROOM / 2);
     const sand = put(g, G.sand, mats.sand, s * (KX - 1.1), .02, -ROOM / 2); sand.rotation.set(-Math.PI / 2, 0, s > 0 ? Math.PI : 0); sand.receiveShadow = true;
+    // a painted turquoise frieze along the wall above the platform
+    { const f = put(g, G.frieze, mats.frieze, s * (HALF_W - .025), PLAT_H + 1.05, -ROOM / 2); f.rotation.y = -s * Math.PI / 2; }
     // the colonnade: great lotus pillars marching toward the doorway, carved torch pedestals between them
     for (const z of [-1.6, -5.4, -9.2]) {
       const c = COLUMN.src ? COLUMN.src.clone(true) : makePapyrus(HEIGHT - PLAT_H - .01 - (PAP.BASE + PAP.CAP + PAP.ABACUS) * 1.15); if (!COLUMN.src) c.scale.setScalar(1.15);
@@ -1991,6 +2008,13 @@ async function init() {
     gems: [0xb3361c, 0x2fb3a5, 0x23439c].map(c => new THREE.MeshStandardMaterial({ color: c, emissive: c, emissiveIntensity: .35, roughness: .15, metalness: .2, flatShading: true })) });
   mats.rubble = std({ map: carved, bumpMap: carved, bumpScale: 1.2, roughness: .95, color: 0xa48a66 });
   mats.rock = mats.rubble;
+  mats.tealPaint = std({ color: 0x16aaa6, roughness: .8 });
+  { // the turquoise frieze: gold rules, a row of lotus flowers and buds in cream and gold on turquoise
+    const W = 1024, H = 64, c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d');
+    g.fillStyle = '#16aaa6'; g.fillRect(0, 0, W, H); g.fillStyle = '#c9963a'; g.fillRect(0, 0, W, 5); g.fillRect(0, H - 5, W, 5);
+    for (let x = 16, k = 0; x < W; x += 32, k++) { if (k % 2) { poly(g, [[x - 9, 52], [x, 14], [x + 9, 52]], '#e8dcc0'); poly(g, [[x - 4, 52], [x, 26], [x + 4, 52]], '#c9963a'); } else { g.fillStyle = '#e8dcc0'; g.beginPath(); g.ellipse(x, 40, 5, 10, 0, 0, 7); g.fill(); } }
+    for (let i = 0; i < 900; i++) { g.fillStyle = `rgba(${Math.random() < .6 ? '20,12,6' : '255,240,210'},${rnd(.05, .2)})`; g.fillRect(rnd(0, W), rnd(0, H), rnd(1, 3), rnd(1, 2)); }   // worn paint
+    const t = finish(c, 8); t.repeat.set(2, 1); mats.frieze = std({ map: t, roughness: .85 }); }
   { const shaft = pedestalStone(true), cap = pedestalStone(false); cap.map.wrapS = cap.map.wrapT = cap.nrm.wrapS = cap.nrm.wrapT = THREE.RepeatWrapping;
     mats.pedStone = std({ map: shaft.map, normalMap: shaft.nrm, normalScale: new THREE.Vector2(1.6, 1.6), roughness: .9, color: 0xd8c4a8 });
     mats.pedCap = std({ map: cap.map, normalMap: cap.nrm, normalScale: new THREE.Vector2(1.6, 1.6), roughness: .9, color: 0xb8a488 }); }
@@ -2025,7 +2049,7 @@ async function init() {
     rod: new THREE.CylinderGeometry(.014, .014, .55, 6), chestLid: new THREE.CylinderGeometry(.31, .31, .95, 14, 1, false, 0, Math.PI), sand: new THREE.PlaneGeometry(2.2, ROOM),
     rocks: [rockGeo(1), rockGeo(2.3), rockGeo(4.1)], wallBits: [wallBitGeo(.2, .52), wallBitGeo(.5, .5), wallBitGeo(.78, .55), wallBitGeo(.35, .45)], columnBase: new THREE.CylinderGeometry(.6, .66, .12, 18).translate(0, .06, 0),
     capital: new THREE.LatheGeometry([[.44, 0], [.47, .1], [.62, .42], [.72, .5], [.66, .5], [0, .5]].map(p => new THREE.Vector2(p[0], p[1])), 20),
-    cornice: corniceGeo(HALF_W * 2), ballHi: new THREE.SphereGeometry(1, 32, 24), armCap: new THREE.CapsuleGeometry(.055, .32, 6, 16),
+    cornice: corniceGeo(HALF_W * 2), frieze: new THREE.PlaneGeometry(ROOM, .42), ballHi: new THREE.SphereGeometry(1, 32, 24), armCap: new THREE.CapsuleGeometry(.055, .32, 6, 16),
     brazierStand: new THREE.LatheGeometry([[0, 0], [.24, 0], [.25, .04], [.2, .07], [.11, .12], [.07, .2], [.065, .6], [.08, .66], [.07, .7], [.09, .8], [.17, .86], [0, .86]].map(p => new THREE.Vector2(p[0], p[1])), 18), wingedSun: new THREE.PlaneGeometry(3.4, .85),
     papBase: lathe([[0, 0], [.56, 0], [.6, .035], [.61, .09], [.57, .14], [.46, .16], [0, .16]], 40),
     papShaft: lobed(lathe([[0, 0], [.34, 0], [.36, .02], [.42, .06], [.46, .14], [.455, .4], [.44, .7], [.42, .92], [.41, 1], [0, 1]], 48)),
@@ -2052,7 +2076,7 @@ async function init() {
   if (bTall) BRAZ.tall = fitModel(bTall.scene, 1.7);
   if (bSnake) BRAZ.snake = fitModel(bSnake.scene, .55);
   if (pillarGltf) { const f = fitModel(pillarGltf.scene, HEIGHT - PLAT_H - .01); f.g.scale.set(.78, 1, .78); COLUMN.src = f.g;
-    f.g.traverse(m => { if (m.isMesh) { m.material.envMap = tex.env; m.material.envMapIntensity = .1; } }); }
+    f.g.traverse(m => { if (m.isMesh) { m.material.envMap = tex.env; m.material.envMapIntensity = .1; tealBands(m.material); } }); }
   const fitSkinned = (gltf, size, byLength) => {          // scale a skinned scene to size (length along x/z, or height), base on the ground, centred
     const o = gltf.scene; o.updateMatrixWorld(true); const b = new THREE.Box3().setFromObject(o), sz = b.getSize(new THREE.Vector3());
     const k = size / (byLength ? Math.max(sz.x, sz.z) : sz.y), w = new THREE.Group(); w.add(o); o.scale.multiplyScalar(k); w.updateMatrixWorld(true);
