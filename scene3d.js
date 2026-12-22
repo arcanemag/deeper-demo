@@ -13,6 +13,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from './vendor/three/loaders/GLTFLoader.js';
 import { mergeVertices, mergeGeometries } from './vendor/three/utils/BufferGeometryUtils.js';
 import { clone as cloneSkinned } from './vendor/three/utils/SkeletonUtils.js';
+import { bakeRetarget } from './retarget.js';
 import { EffectComposer } from './vendor/three/postprocessing/EffectComposer.js';
 import { RenderPass } from './vendor/three/postprocessing/RenderPass.js';
 import { ShaderPass } from './vendor/three/postprocessing/ShaderPass.js';
@@ -37,7 +38,7 @@ const HERO_SCALE = 1.28;    // the explorer model is 1.8 tall; the tomb is built
 // the frame falling away into a deep vignette. The grade runs on the linear HDR image before tone mapping:
 // saturation up, shadows pulled toward umber, highlights toward gold.
 const GradeShader = {
-  uniforms: { tDiffuse: { value: null }, vig: { value: .46 }, aspect: { value: 1.6 } },
+  uniforms: { tDiffuse: { value: null }, vig: { value: .62 }, aspect: { value: 1.6 } },
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
   fragmentShader: `uniform sampler2D tDiffuse; uniform float vig, aspect; varying vec2 vUv;
     void main(){
@@ -714,17 +715,26 @@ function bindingCanvas() {
 
 // A soft beam of light: brightest along its core as seen from the camera, melting away toward its edges and
 // toward both ends, so a shaft reads as a gradient in the dusty air rather than a hard-edged cone.
-function softBeam(color, opacity) {
-  return new THREE.ShaderMaterial({
+function softBeam(color, opacity, screen = false) {
+  const m = new THREE.ShaderMaterial({
     uniforms: { color: { value: new THREE.Color(color) }, opacity: { value: opacity } },
-    vertexShader: `varying vec3 vN; varying vec3 vV; varying float vY;
-      void main(){ vec4 mv = modelViewMatrix * vec4(position, 1.); vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); vY = uv.y; gl_Position = projectionMatrix * mv; }`,
-    fragmentShader: `uniform vec3 color; uniform float opacity; varying vec3 vN; varying vec3 vV; varying float vY;
-      void main(){ float edge = pow(abs(dot(normalize(vN), normalize(vV))), 2.2);
+    vertexShader: `varying vec3 vN; varying vec3 vV; varying float vY; varying float vD;
+      void main(){ vec4 mv = modelViewMatrix * vec4(position, 1.); vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); vY = uv.y; vD = -mv.z; gl_Position = projectionMatrix * mv; }`,
+    fragmentShader: `uniform vec3 color; uniform float opacity; varying vec3 vN; varying vec3 vV; varying float vY; varying float vD;
+      void main(){ float edge = pow(abs(dot(normalize(vN), normalize(vV))), 3.2) * (1. - smoothstep(15., 22., vD));   // softer edges; far beams fade so they never stack
         float ends = smoothstep(0., .35, vY) * smoothstep(1., .55, vY);
         gl_FragColor = vec4(color * opacity * edge * ends, 1.); }`,
     transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
   });
+  if (screen) {                     // screen blend: lightens what is behind without flattening it into a solid colour
+    m.blending = THREE.CustomBlending; m.blendEquation = THREE.AddEquation; m.blendSrc = THREE.OneMinusDstColorFactor; m.blendDst = THREE.OneFactor;
+  }
+  return m;
+}
+
+// a soft pool of light painted on the ground under a light source: a radial glow, blended, no real light cost
+function floorPool(parent, x, y, z, size, mat) {
+  const m = new THREE.Mesh(G.pool, mat); m.rotation.x = -Math.PI / 2; m.position.set(x, y, z); m.scale.setScalar(size); m.renderOrder = 1; parent.add(m); return m;
 }
 
 // ---------- building blocks ----------
@@ -1356,6 +1366,20 @@ function makeSconce(intensity = 12) {
 // "Egyptian pillar V2" by Kristiyan Marinov (Sketchfab, CC BY 4.0 — art/3d/column/CREDITS.txt), its carved signs and
 // bands gilded. Fitted on load to stand from the platform to the ceiling, a little slimmer than modelled.
 const COLUMN = { src: null };
+// painted turquoise bands on the pillar, edged in gold: one under the capital, one above the base ring
+function tealBands(mat) {
+  mat.onBeforeCompile = sh => {
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vBand;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvBand = position;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
+      varying vec3 vBand;
+      float bandK(float y0, float y1) { return step(y0, vBand.y) * step(vBand.y, y1); }`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+      { float shaft = 1. - step(1.02, length(vBand.xz));
+        float teal = (bandK(3.62, 4.02) + bandK(.62, 1.0)) * shaft, gold = (bandK(3.56, 3.62) + bandK(4.02, 4.08) + bandK(.56, .62) + bandK(1.0, 1.06)) * shaft;
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.05, .62, .66), teal); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.78, .56, .2), gold); }`);
+  };
+  mat.customProgramCacheKey = () => 'tealBands'; mat.needsUpdate = true;
+}
 // the pillar's wide flared foot in solid satin gold, so it stands out against the platform: picked in the shader by
 // the model's own coordinates (wider than the shaft, in its lower part), with a soft edge where it meets the shaft
 function goldFoot(mat) {
@@ -1375,6 +1399,7 @@ function makePedestal() {
   put(g, bevelSlab(.8, .14, .8), mats.pedCap, 0, 0, 0, true);                         // base slab
   box(g, mats.pedStone, .6, H, .6, 0, .14 + H / 2, 0, true);                          // the shaft, carved on all four faces
   put(g, bevelSlab(.76, .13, .76), mats.pedCap, 0, .14 + H, 0, true);                 // capping slab
+  box(g, mats.tealPaint, .62, .07, .62, 0, .14 + H - .06, 0);                            // a painted turquoise band under it
   const top = .14 + H + .13;
   if (BRAZ.snake) { const b = BRAZ.snake.g.clone(true); b.scale.setScalar(.8); b.position.y = top; g.add(b);
     const coals = put(g, G.ball, mats.coal, 0, top + BRAZ.snake.top * .8 - .1, 0); coals.scale.set(.2, .04, .2);
@@ -1475,12 +1500,15 @@ function buildSegment() {
     box(g, mats.pillar, .3, .4, ROOM, s * (HALF_W - .15), PLAT_H + .2, -ROOM / 2);
     box(g, mats.gold, .32, .035, ROOM, s * (HALF_W - .15), PLAT_H + .4175, -ROOM / 2);
     const sand = put(g, G.sand, mats.sand, s * (KX - 1.1), .02, -ROOM / 2); sand.rotation.set(-Math.PI / 2, 0, s > 0 ? Math.PI : 0); sand.receiveShadow = true;
+    // a painted turquoise frieze along the wall above the platform
+    { const f = put(g, G.frieze, mats.frieze, s * (HALF_W - .025), PLAT_H + 1.05, -ROOM / 2); f.rotation.y = -s * Math.PI / 2; }
     // the colonnade: great lotus pillars marching toward the doorway, carved torch pedestals between them
     for (const z of [-1.6, -5.4, -9.2]) {
       const c = COLUMN.src ? COLUMN.src.clone(true) : makePapyrus(HEIGHT - PLAT_H - .01 - (PAP.BASE + PAP.CAP + PAP.ABACUS) * 1.15); if (!COLUMN.src) c.scale.setScalar(1.15);
       c.position.set(s * COL_X, PLAT_H + .004, z); noShadow(c); g.add(c);
     }
-    for (const z of [-3.5, -7.3, -11.1]) { const p = makePedestal(); p.position.set(s * COL_X, PLAT_H + .004, z); noShadow(p); g.add(p); }
+    for (const z of [-3.5, -7.3, -11.1]) { const p = makePedestal(); p.position.set(s * COL_X, PLAT_H + .004, z); noShadow(p); g.add(p);
+      floorPool(g, s * COL_X, PLAT_H + .012, z, 3.4, mats.firePool); }                    // the fire bowl's warm light on the platform round it
     // doorway at the far end of the room
     // the jambs stop under the lintel: running them to the ceiling put their faces in exactly the same plane as the
     // lintel's, and the two flickered through each other in the top corners whenever the camera moved a hair
@@ -1504,11 +1532,15 @@ function buildSegment() {
   put(g, G.cornice, mats.cornice, 0, HEIGHT - .52, -ROOM + 1.2, true);                          // gorge cornice over the doorway
   put(g, G.wingedSun, mats.wingedSun, 0, 5.2, -ROOM + 1.215);                                     // and the winged sun under it
   addGlint(g, 0, 5.16, -ROOM + 1.4, .9);
-  if (Math.random() < .65) {                                   // a shaft of light falling through the haze from a crack above
-    const s = Math.random() < .5 ? -1 : 1, sh = new THREE.Mesh(G.shaft, mats.ray); sh.position.set(s * (HALF_W - 1.4), HEIGHT / 2, -ROOM * rnd(.3, .7)); sh.rotation.z = s * .3; g.add(sh);
+  { // a cool beam from a gap in the roof: a real light making a pool on the floor, and its shaft in the haze
+    const z = -ROOM * .58, x = 0, sp = new THREE.SpotLight(0x7fe0e0, 22, 9, .38, .9, 1.2);   // centred over the walkway
+    sp.position.set(x, HEIGHT - .1, z); sp.target.position.set(x, 0, z); g.add(sp, sp.target);
+    const beam = new THREE.Mesh(G.shaft, mats.beam); beam.position.set(x, HEIGHT / 2, z); beam.scale.set(.9, 1, .9); g.add(beam);
+    floorPool(g, x, .012, z, 3.2, mats.beamPool);                                         // and where it lands
   }
+
   for (let i = 0; i < 10; i++) {                               // low mist lying along the floor, drifting slowly
-    const m = sprite(tex.puff, { blend: THREE.NormalBlending, opacity: rnd(.14, .22), color: 0xc8a882 });
+    const m = sprite(tex.puff, { blend: THREE.NormalBlending, opacity: rnd(.5, .62), color: 0x1d6b6c });   // dark teal
     m.position.set(rnd(-KX + .5, KX - .5), rnd(.2, .45), -rnd(.5, ROOM - .5)); m.scale.set(rnd(4.5, 7.5), rnd(1, 1.6), 1);
     m.userData = { x0: m.position.x, ph: rnd(0, 6.28), sp: rnd(.15, .3) }; g.add(m); mists.push(m);
   }
@@ -1815,16 +1847,16 @@ function step(dt, real = dt) {
 
   // key light with the only real shadow: it follows him
   key.position.set(1.6, HEIGHT - .5, heroZ + 3.2); keyTarget.position.set(0, .6, heroZ - .6);
-  key.intensity = collapsed ? 34 : 17;                 // he stands in his own pool of light
+  key.intensity = collapsed ? 34 : 26;                 // he stands in his own pool of light
   winLight.position.set(0, 2.4, heroZ + 1.6);
   winLight.intensity += ((cheering ? 30 + 10 * Math.sin(now * .012) : 0) - winLight.intensity) * Math.min(1, dt * 5);
   farGlow.position.set(0, 2.6, camZ - 33); farGlow.material.opacity = collapsed ? Math.max(0, .75 - eventT) : .75 - heat * .3;
 
   // mood: cool and still at the entrance, hot and dusty the deeper he goes; choking dust when it falls
-  C1.setHex(0x34204e).lerp(C2.setHex(0x4a140a), heat);   // the depths ahead dissolve into violet haze; danger still turns it red          // warm amber haze, turning blood-red as the danger grows
+  C1.setHex(0x0f3436).lerp(C2.setHex(0x4a140a), heat);   // the depths ahead dissolve into dark teal haze; danger still turns it red          // warm amber haze, turning blood-red as the danger grows
   if (collapsed) C1.lerp(C2.setHex(0x4a3a27), Math.min(1, eventT * 1.4));
   scene.fog.color.copy(C1); scene.background.copy(C1);
-  const fogNear = collapsed ? Math.max(4, 5 - eventT * 3) : 5, fogFar = collapsed ? Math.max(20, 29 - eventT * 10) : 29 - heat * 4;   // the way ahead half seen in the haze
+  const fogNear = collapsed ? Math.max(4, 12 - eventT * 8) : 12, fogFar = collapsed ? Math.max(20, 34 - eventT * 10) : 34 - heat * 4;   // clear in the room he stands in; the haze starts past it   // the way ahead half seen in the haze
   scene.fog.near = fogNear; scene.fog.far = fogFar;
   eyeMat.color.setHex(0x40ffd8).lerp(C2.setHex(0xff3a18), heat); if (collapsed) eyeMat.color.setHex(0xff2a10);
   const dim = collapsed ? Math.max(.7, 1 - eventT * .6) : 1;
@@ -1848,7 +1880,8 @@ function step(dt, real = dt) {
   }
 
   stepCreatures(dt);
-  for (const m of mists) { const u = m.userData; m.position.x = u.x0 + Math.sin(now * .0002 * u.sp * 3 + u.ph) * .8; m.material.rotation = Math.sin(now * .0001 + u.ph) * .2; }
+  for (const m of mists) { const u = m.userData; m.position.x = u.x0 + Math.sin(now * .0002 * u.sp * 3 + u.ph) * .8; m.material.rotation = Math.sin(now * .0001 + u.ph) * .2;
+    u.op0 = u.op0 ?? m.material.opacity; m.getWorldPosition(V); m.material.opacity = u.op0 * THREE.MathUtils.smoothstep(camZ - V.z, 11, 17); }   // only in the rooms ahead
   // dust motes drifting in the torchlight (they wrap around the camera, so there are always some)
   { const p = motes.pos.array, v = motes.v;
     for (let i = 0; i < motes.n; i++) { const j = i * 3;
@@ -1902,18 +1935,18 @@ async function init() {
   renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
   renderer.outputColorSpace = THREE.SRGBColorSpace; renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = .9;
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-  scene = new THREE.Scene(); scene.background = new THREE.Color(0x34204e); scene.fog = new THREE.Fog(0x34204e, 5, 29);
+  scene = new THREE.Scene(); scene.background = new THREE.Color(0x0f3436); scene.fog = new THREE.Fog(0x0f3436, 12, 34);
   camera = new THREE.PerspectiveCamera(50, 16 / 9, .1, 36); clock = new THREE.Clock();
   try {
     composer = new EffectComposer(renderer); composer.addPass(new RenderPass(scene, camera));
     bloom = new UnrealBloomPass(new THREE.Vector2(512, 512), .45, .55, 1.7); composer.addPass(bloom);
     grade = new ShaderPass(GradeShader); composer.addPass(grade); composer.addPass(new OutputPass());
   } catch (e) { console.warn('post-processing unavailable', e); composer = null; }
-  scene.add(new THREE.HemisphereLight(0xece4dc, 0x5a3c2c, .34));             // warm fill: shadows stay readable, the edges sink into gloom
-  rim = new THREE.DirectionalLight(0xffc880, 1.1); rim.position.set(-2, 5, -8); scene.add(rim, rim.target);   // warm golden rim light from ahead: backlights him, the statues and the props
+  scene.add(new THREE.HemisphereLight(0xece4dc, 0x5a3c2c, .17));             // warm fill: shadows stay readable, the edges sink into gloom
+  rim = new THREE.DirectionalLight(0xffc880, 2.0); rim.position.set(-2, 5, -8); scene.add(rim, rim.target);   // warm golden rim light from ahead: backlights him, the statues and the props
 
   // key light: warm, from above and behind the camera, and the one light that casts shadows
-  key = new THREE.SpotLight(0xffe4c8, 42, 22, .5, .8, 1.4); key.castShadow = true;
+  key = new THREE.SpotLight(0xffe4c8, 42, 22, .42, .6, 1.4);   // a tighter pool on the explorer key.castShadow = true;
   key.shadow.mapSize.set(1024, 1024); key.shadow.camera.near = 1; key.shadow.camera.far = 20; key.shadow.bias = -.0015; key.shadow.normalBias = .03; key.shadow.radius = 9;
   keyTarget = new THREE.Object3D(); key.target = keyTarget; scene.add(key, keyTarget);
   winLight = new THREE.PointLight(0xffd870, 0, 14, 1.6); scene.add(winLight);
@@ -1923,7 +1956,7 @@ async function init() {
   tex.goldGlow = radialTexture([[0, 'rgba(255,205,110,.9)'], [.5, 'rgba(255,170,60,.25)'], [1, 'rgba(255,150,40,0)']]);
   tex.dot = radialTexture([[0, 'rgba(255,255,255,1)'], [.4, 'rgba(255,255,255,.5)'], [1, 'rgba(255,255,255,0)']], 32);
   tex.puff = radialTexture([[0, 'rgba(255,255,255,.95)'], [.45, 'rgba(255,255,255,.5)'], [1, 'rgba(255,255,255,0)']]);
-  tex.far = radialTexture([[0, 'rgba(196,150,255,.85)'], [.35, 'rgba(120,70,200,.35)'], [1, 'rgba(50,20,90,0)']]);     // firelight from the rooms ahead
+  tex.far = radialTexture([[0, 'rgba(110,200,196,.7)'], [.35, 'rgba(40,120,120,.32)'], [1, 'rgba(10,50,52,0)']]);     // firelight from the rooms ahead
   tex.glint = glintTexture(); tex.shaft = shaftTexture(); tex.tongue = tongueTexture();
 
   const wallTex = stoneTexture('wall'); wallTex.repeat.set(3, 1.5);
@@ -1956,7 +1989,7 @@ async function init() {
     const tl = new THREE.TextureLoader(), [map, nrm] = await Promise.all(['wall-hieroglyphs.jpg', 'wall-hieroglyphs-normal.jpg'].map(f => tl.loadAsync('art/textures/' + f).catch(() => null)));
     if (map && nrm) {
       map.colorSpace = THREE.SRGBColorSpace; for (const t of [map, nrm]) { t.anisotropy = 8; t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; }
-      const m = std({ map, normalMap: nrm, normalScale: new THREE.Vector2(1.4, 1.4), roughness: .55, metalness: .35, color: 0xd8c8b0 });
+      const m = std({ map, normalMap: nrm, normalScale: new THREE.Vector2(1.4, 1.4), roughness: .55, metalness: .35, color: 0x5e5246 });
       mats.walls = [m, m, m, m];
     } else mats.walls = [0, 1, 2, 3].map(() => { const { map, nrm } = carvedWall(); return std({ map, normalMap: nrm, normalScale: new THREE.Vector2(1.2, 1.2), roughness: .88 }); });   // fallback: generated carved walls
   }
@@ -1989,6 +2022,17 @@ async function init() {
     gems: [0xb3361c, 0x2fb3a5, 0x23439c].map(c => new THREE.MeshStandardMaterial({ color: c, emissive: c, emissiveIntensity: .35, roughness: .15, metalness: .2, flatShading: true })) });
   mats.rubble = std({ map: carved, bumpMap: carved, bumpScale: 1.2, roughness: .95, color: 0xa48a66 });
   mats.rock = mats.rubble;
+  mats.beam = softBeam(0x9ad8d8, .1, true);
+  { const pool = (rgb, op) => new THREE.MeshBasicMaterial({ map: radialTexture([[0, `rgba(${rgb},1)`], [.45, `rgba(${rgb},.35)`], [1, `rgba(${rgb},0)`]]), transparent: true, opacity: op,
+      blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, fog: true });
+    mats.firePool = pool('255,140,60', .55); mats.beamPool = pool('120,220,215', .28); }
+  mats.tealPaint = std({ color: 0x16aaa6, roughness: .8 });
+  { // the turquoise frieze: gold rules, a row of lotus flowers and buds in cream and gold on turquoise
+    const W = 1024, H = 64, c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d');
+    g.fillStyle = '#16aaa6'; g.fillRect(0, 0, W, H); g.fillStyle = '#c9963a'; g.fillRect(0, 0, W, 5); g.fillRect(0, H - 5, W, 5);
+    for (let x = 16, k = 0; x < W; x += 32, k++) { if (k % 2) { poly(g, [[x - 9, 52], [x, 14], [x + 9, 52]], '#e8dcc0'); poly(g, [[x - 4, 52], [x, 26], [x + 4, 52]], '#c9963a'); } else { g.fillStyle = '#e8dcc0'; g.beginPath(); g.ellipse(x, 40, 5, 10, 0, 0, 7); g.fill(); } }
+    for (let i = 0; i < 900; i++) { g.fillStyle = `rgba(${Math.random() < .6 ? '20,12,6' : '255,240,210'},${rnd(.05, .2)})`; g.fillRect(rnd(0, W), rnd(0, H), rnd(1, 3), rnd(1, 2)); }   // worn paint
+    const t = finish(c, 8); t.repeat.set(2, 1); mats.frieze = std({ map: t, roughness: .85 }); }
   { const shaft = pedestalStone(true), cap = pedestalStone(false); cap.map.wrapS = cap.map.wrapT = cap.nrm.wrapS = cap.nrm.wrapT = THREE.RepeatWrapping;
     mats.pedStone = std({ map: shaft.map, normalMap: shaft.nrm, normalScale: new THREE.Vector2(1.6, 1.6), roughness: .9, color: 0xd8c4a8 });
     mats.pedCap = std({ map: cap.map, normalMap: cap.nrm, normalScale: new THREE.Vector2(1.6, 1.6), roughness: .9, color: 0xb8a488 }); }
@@ -2023,7 +2067,7 @@ async function init() {
     rod: new THREE.CylinderGeometry(.014, .014, .55, 6), chestLid: new THREE.CylinderGeometry(.31, .31, .95, 14, 1, false, 0, Math.PI), sand: new THREE.PlaneGeometry(2.2, ROOM),
     rocks: [rockGeo(1), rockGeo(2.3), rockGeo(4.1)], wallBits: [wallBitGeo(.2, .52), wallBitGeo(.5, .5), wallBitGeo(.78, .55), wallBitGeo(.35, .45)], columnBase: new THREE.CylinderGeometry(.6, .66, .12, 18).translate(0, .06, 0),
     capital: new THREE.LatheGeometry([[.44, 0], [.47, .1], [.62, .42], [.72, .5], [.66, .5], [0, .5]].map(p => new THREE.Vector2(p[0], p[1])), 20),
-    cornice: corniceGeo(HALF_W * 2), ballHi: new THREE.SphereGeometry(1, 32, 24), armCap: new THREE.CapsuleGeometry(.055, .32, 6, 16),
+    cornice: corniceGeo(HALF_W * 2), pool: new THREE.PlaneGeometry(1, 1), frieze: new THREE.PlaneGeometry(ROOM, .42), ballHi: new THREE.SphereGeometry(1, 32, 24), armCap: new THREE.CapsuleGeometry(.055, .32, 6, 16),
     brazierStand: new THREE.LatheGeometry([[0, 0], [.24, 0], [.25, .04], [.2, .07], [.11, .12], [.07, .2], [.065, .6], [.08, .66], [.07, .7], [.09, .8], [.17, .86], [0, .86]].map(p => new THREE.Vector2(p[0], p[1])), 18), wingedSun: new THREE.PlaneGeometry(3.4, .85),
     papBase: lathe([[0, 0], [.56, 0], [.6, .035], [.61, .09], [.57, .14], [.46, .16], [0, .16]], 40),
     papShaft: lobed(lathe([[0, 0], [.34, 0], [.36, .02], [.42, .06], [.46, .14], [.455, .4], [.44, .7], [.42, .92], [.41, 1], [0, 1]], 48)),
@@ -2050,7 +2094,7 @@ async function init() {
   if (bTall) BRAZ.tall = fitModel(bTall.scene, 1.7);
   if (bSnake) BRAZ.snake = fitModel(bSnake.scene, .55);
   if (pillarGltf) { const f = fitModel(pillarGltf.scene, HEIGHT - PLAT_H - .01); f.g.scale.set(.78, 1, .78); COLUMN.src = f.g;
-    f.g.traverse(m => { if (m.isMesh) { m.material.envMap = tex.env; m.material.envMapIntensity = .1; } }); }
+    f.g.traverse(m => { if (m.isMesh) { m.material.envMap = tex.env; m.material.envMapIntensity = .1; tealBands(m.material); } }); }
   const fitSkinned = (gltf, size, byLength) => {          // scale a skinned scene to size (length along x/z, or height), base on the ground, centred
     const o = gltf.scene; o.updateMatrixWorld(true); const b = new THREE.Box3().setFromObject(o), sz = b.getSize(new THREE.Vector3());
     const k = size / (byLength ? Math.max(sz.x, sz.z) : sz.y), w = new THREE.Group(); w.add(o); o.scale.multiplyScalar(k); w.updateMatrixWorld(true);
@@ -2102,7 +2146,8 @@ async function init() {
 
   // The explorer: a realistic-proportioned body, outfit, head, hat and pack assembled by
   // tools/build_explorer.py; his movements come from the animation library, which shares the skeleton.
-  const gltf = await load('art/3d/explorer/Explorer.web.glb');
+  const [gltf, ally] = await Promise.all([load('art/3d/explorer/Explorer.web.glb'), load('art/3d/allyce/allyce.glb').catch(() => null)]);
+  if (ally) return setupAllyce(gltf, ally, lib);
   hero = gltf.scene; hero.scale.setScalar(HERO_SCALE);
   hero.traverse(o => {
     if (!o.isMesh) return;
@@ -2149,9 +2194,71 @@ async function init() {
     hand.add(torch);
   } else { torch.position.set(.3, 1.1, 0); hero.add(torch); }
   API._torch = torch; torchObj = torch; torchHome = { parent: torch.parent, p: torch.position.clone(), q: torch.quaternion.clone(), s: torch.scale.clone(), base: torch.userData.rec.base };
+  finishHero('hand_r');
+}
+// Allyce ("Allyce - Tomb Explorer" by bbbaby999, Sketchfab, CC BY 4.0 — art/3d/allyce/CREDITS.txt) as the explorer.
+// Her own clips are pistol locomotion only, so the game's five moves are baked onto her skeleton from the animation
+// library (retarget.js), using the old explorer's rig as the source. While she stands or runs, her torch arm keeps the
+// torch-carrying pose, as his did. The torch sits in her left hand, upright in her idle pose.
+const ALLY_MAP = { Hips_19: ['pelvis', 'spine_01', 'Spine_12'], Spine_12: ['spine_02', 'spine_03', 'Chest_11'], Chest_11: ['spine_03', 'neck_01', 'Neck_10'], Neck_10: ['neck_01', 'Head', 'Head_9'], Head_9: ['Head', null, null],
+  ArmL_2: ['upperarm_l', 'lowerarm_l', 'ForeL_1'], ForeL_1: ['lowerarm_l', 'hand_l', 'HandL_0'], HandL_0: ['hand_l', null, null],
+  ArmR_5: ['upperarm_r', 'lowerarm_r', 'ForeR_4'], ForeR_4: ['lowerarm_r', 'hand_r', 'HandR_3'], HandR_3: ['hand_r', null, null],
+  ThighL_15: ['thigh_l', 'calf_l', 'ShinL_14'], ShinL_14: ['calf_l', 'foot_l', 'FootL_13'], FootL_13: ['foot_l', null, null],
+  ThighR_18: ['thigh_r', 'calf_r', 'ShinR_17'], ShinR_17: ['calf_r', 'foot_r', 'FootR_16'], FootR_16: ['foot_r', null, null] };
+// Her hair shares a texture atlas with her top, skin and gear, so it is picked by colour in the shader: strongly
+// saturated orange (ginger) shifts toward a deep copper red. Skin (less saturated) and the crimson top (already red) stay.
+function redderHair(mat) {
+  mat.onBeforeCompile = sh => {
+    sh.fragmentShader = sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+      { vec3 c = diffuseColor.rgb; float mx = max(c.r, max(c.g, c.b)), mn = min(c.r, min(c.g, c.b)), sat = (mx - mn) / max(mx, 1e-4);
+        float hue = (c.g - c.b) / max(mx - mn, 1e-4) / 6.;                             // red is the max channel for these colours
+        float ginger = smoothstep(.03, .05, hue) * (1. - smoothstep(.09, .11, hue)) * smoothstep(.62, .75, sat) * step(c.g, c.r) * step(c.b, c.g);   // khaki and skin are less saturated
+        vec3 red = vec3(mx, mn + (mx - mn) * .12, mn) * vec3(1., .9, .9);            // same brightness, hue pulled to red
+        diffuseColor.rgb = mix(c, red, ginger * .85); }`);
+  };
+  mat.customProgramCacheKey = () => 'redderHair'; mat.needsUpdate = true;
+}
+function setupAllyce(source, ally, lib) {
+  const src = source.scene, body = ally.scene;
+  body.rotation.y = Math.PI;                                      // she is modelled facing -z; turn her to face +z like the old explorer
+  hero = new THREE.Group(); hero.add(body);
+  hero.updateMatrixWorld(true); const h = new THREE.Box3().setFromObject(body).getSize(new THREE.Vector3()).y;
+  hero.scale.setScalar(2.3 / h);                                  // the tomb is built for a 2.3-tall hero
+  body.traverse(o => {
+    if (!o.isMesh) return;
+    o.frustumCulled = false; o.castShadow = true; o.receiveShadow = true;
+    const m = o.material;                                          // her materials were unlit: give them a lit, matte finish
+    o.material = new THREE.MeshStandardMaterial({ map: m.map, color: 0xffffff, roughness: .78, metalness: 0, transparent: m.transparent, alphaTest: m.alphaTest || 0, side: m.side });
+    redderHair(o.material);
+  });
+  heroRoot = new THREE.Group(); heroRoot.add(hero); scene.add(heroRoot);
+  const blob = new THREE.Mesh(new THREE.CircleGeometry(.55, 20), new THREE.MeshBasicMaterial({ color: 0, transparent: true, opacity: .16, depthWrite: false }));
+  blob.rotation.x = -Math.PI / 2; blob.position.y = .02; heroRoot.add(blob);
+  const clip = n => lib.animations.find(c => c.name === n), ARM = /^(clavicle_r|upperarm_r|lowerarm_r|hand_r)\./;
+  const MOVES = { Idle: ['Idle_Torch_Loop', true], Running_A: ['Sprint_Loop', true], Hit_B: ['Hit_Head', false], Death_A: ['Death01', false], Cheer: ['Dance_Loop', false] };
+  mixer = new THREE.AnimationMixer(body);
+  for (const [name, [n, carries]] of Object.entries(MOVES)) {
+    const c = clip(n); if (!c) { console.warn('animation missing:', n); continue; }
+    const layers = carries ? [{ clip: c, keep: t => !ARM.test(t) }, { clip: clip('Idle_Torch_Loop'), keep: t => ARM.test(t) }] : [{ clip: c }];
+    actions[name] = mixer.clipAction(bakeRetarget(src, body, ALLY_MAP, layers, c.duration, 30, name));
+  }
+  // the torch, upright in her left fist in the idle pose
+  const torch = makeHandTorch(), hand = body.getObjectByName('HandL_0'), fore = body.getObjectByName('ForeL_1');
+  if (hand && fore) {
+    actions.Idle.play(); mixer.update(0); heroRoot.updateMatrixWorld(true);
+    const hp = hand.getWorldPosition(new THREE.Vector3()), along = hp.clone().sub(fore.getWorldPosition(new THREE.Vector3())).normalize();
+    scene.add(torch); torch.scale.setScalar(1.28); torch.position.copy(hp).addScaledVector(along, .07);   // the same size in the world as the old explorer's torch
+    // the handle carries on from her forearm (tipped a little toward upright), so the flame stays clear of her face in every move
+    torch.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), along.clone().lerp(new THREE.Vector3(0, 1, 0), .35).normalize()); hand.attach(torch); actions.Idle.stop();
+  } else { torch.position.set(.3, 1.1, 0); hero.add(torch); }
+  API._torch = torch; torchObj = torch; torchHome = { parent: torch.parent, p: torch.position.clone(), q: torch.quaternion.clone(), s: torch.scale.clone(), base: torch.userData.rec.base };
+  finishHero('HandR_3');
+}
+// the loot sack, then hand the scene over from the 2D picture scene
+function finishHero(lootBone) {
   // the sack of loot he carries out in his free hand when he escapes
-  loot = new THREE.Group(); lootHand = hero.getObjectByName('hand_r');
-  { const sackM = std({ color: 0x5e4a2c, roughness: 1 }), sack = put(loot, G.ball, sackM, 0, -.16, 0, true); sack.scale.set(.2, .22, .2);
+  loot = new THREE.Group(); lootHand = hero.getObjectByName(lootBone);
+  { const sackM = new THREE.MeshStandardMaterial({ color: 0x5e4a2c, roughness: 1, metalness: 0 }), sack = put(loot, G.ball, sackM, 0, -.16, 0, true); sack.scale.set(.2, .22, .2);
     const neck = put(loot, G.cup, sackM, 0, .06, 0, true); neck.scale.set(.5, .6, .5); const tie = put(loot, G.holderRing, mats.cord, 0, .04, 0); tie.rotation.x = Math.PI / 2; tie.scale.setScalar(.55);
     for (let i = 0; i < 5; i++) { const c = put(loot, G.coin, mats.coin, rnd(-.05, .05), .1 + i * .012, rnd(-.05, .05)); c.rotation.set(rnd(-.8, .8), 0, rnd(-.8, .8)); }
     loot.visible = false; scene.add(loot); }
@@ -2164,4 +2271,4 @@ async function init() {
   API.ready = true; window.SCENE3D = API; document.dispatchEvent(new Event('scene3d-ready'));
   tick();
 }
-init().catch(e => { console.warn('3D scene unavailable — using the 2D scene', e); document.dispatchEvent(new Event('scene3d-failed')); });
+init().catch(e => { console.warn('3D scene unavailable — using the 2D scene', e && (e.stack || e.message || e)); document.dispatchEvent(new Event('scene3d-failed')); });
