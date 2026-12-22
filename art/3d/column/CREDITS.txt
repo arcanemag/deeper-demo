@@ -8,5 +8,5 @@ Model License:
 * requirements:	Author must be credited. Commercial use is allowed.
 
 Changes made for DEEPER: converted to GLB; the carved signs, bands, crescents and lozenges in its texture were
-gilded (gold base colour, polished metal) and the stone darkened to a warm charcoal; texture 2048 px.
+given worn, aged gilding (muted gold, satin metal, partly worn) on softened dark stone; texture 2048 px.
 Used for the colonnade pillars, scaled to the hall height and slimmed slightly. Credited in How to Play.
