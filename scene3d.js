@@ -1083,10 +1083,10 @@ function lobed(geo, lobes = 8, depth = .07) {
 const PAP = { BASE: .16, CAP: .9, ABACUS: .2 };      // heights of the parts that are not the shaft
 function makePapyrus(shaftH, broken = false) {
   const g = new THREE.Group(), top = PAP.BASE + shaftH;
-  put(g, G.papBase, mats.gold, 0, 0, 0, true);
+  put(g, G.papBase, mats.pillarGold, 0, 0, 0, true);
   const shaft = put(g, G.marbleShaft, mats.marble, 0, PAP.BASE, 0, true); shaft.scale.y = shaftH;
   if (broken) { const r = put(g, G.rocks[1], mats.rock, 0, top, 0, true); r.scale.set(.42, .22, .42); return g; }
-  for (const f of [.02, .05, .13, .87, .91, .95]) { const b = put(g, G.papBand, mats.gold, 0, PAP.BASE + shaftH * f, 0); b.rotation.x = Math.PI / 2; }   // gold rings at foot and head
+  for (const f of [.12, .87, .91, .95]) { const b = put(g, G.papBand, mats.pillarGold, 0, PAP.BASE + shaftH * f, 0); b.rotation.x = Math.PI / 2; }   // gold rings at foot and head
   put(g, G.papCap, mats.capital, 0, top, 0, true);
   box(g, mats.pillar, .8, PAP.ABACUS, .8, 0, top + PAP.CAP + PAP.ABACUS / 2, 0, true);
   return g;
@@ -1345,7 +1345,7 @@ function makeSconce(intensity = 12) {
 // A torch pedestal: a square carved stone pillar with gold bands and a panel of signs, burning a fire bowl on top
 // (the cobra brazier when downloaded). No light of its own: the flame and its glow carry it.
 // the colonnade stands outside the explorer's pool of light: it need not draw itself into the shadow map
-function noShadow(o) { o.traverse(m => { if (m.isMesh) m.castShadow = false; }); }
+function noShadow(o) { o.traverse(m => { if (m.isMesh) m.castShadow = m.receiveShadow = false; }); }   // nor take his shadow: at that grazing angle it only crawls
 function makePedestal() {
   const g = new THREE.Group(), H = 1.05;
   box(g, mats.pillar, .78, .12, .78, 0, .06, 0, true);
@@ -1383,8 +1383,8 @@ function buildKit(i, g) {
     }
     makeHeap(.5, k, X - .9, -3.1);
   } else if (i === 3) {     // ruin: broken columns, rubble, a shaft of cool light from a crack above
-    const c1 = makeColumn(2.4, true); c1.position.set(-(X - 1.1), 0, -9.6); k.add(c1);
-    const c2 = makeColumn(4.3, false); c2.position.set(X - 1.1, 0, -9.6); k.add(c2);
+    // no standing columns here any more (next to the colonnade they read as a second, inner row): only what has fallen
+    const d0 = put(k, G.column, mats.columnRound, X - 1.3, .46, -9.4, true); d0.scale.y = .45; d0.rotation.set(0, -.4, Math.PI / 2);
     const d1 = put(k, G.column, mats.columnRound, -(X - 1.9), .46, -7.6, true); d1.scale.y = .5; d1.rotation.set(0, .5, Math.PI / 2);
     const d2 = put(k, G.column, mats.columnRound, -(X - 1.2), .46, -3.4, true); d2.scale.y = .3; d2.rotation.set(0, -.3, Math.PI / 2);
     for (let n = 0; n < 9; n++) { const r = put(k, G.rocks[n % 3], mats.rock, (Math.random() < .5 ? -1 : 1) * rnd(X - 1.9, X - .5), .14, rnd(-11.5, -2.5), true); const s = rnd(.18, .5); r.scale.set(s, s * .7, s); r.rotation.set(rnd(0, 6), rnd(0, 6), 0); }
@@ -1418,16 +1418,16 @@ function buildSegment() {
   for (const s of [-1, 1]) {
     const wall = put(g, G.wall, mats.walls[wallN++ % mats.walls.length], s * HALF_W, HEIGHT / 2, -ROOM / 2); wall.rotation.y = -s * Math.PI / 2;
     // the raised platform along this side, a gold edge where it meets the walkway, the skirting at the wall
-    box(g, mats.platform, HALF_W - KX, PLAT_H, ROOM, s * (KX + HALF_W) / 2, PLAT_H / 2, -ROOM / 2, true);
-    box(g, mats.gold, .05, .04, ROOM, s * (KX + .025), PLAT_H - .02, -ROOM / 2);
+    noShadow(box(g, mats.platform, HALF_W - KX, PLAT_H, ROOM, s * (KX + HALF_W) / 2, PLAT_H / 2, -ROOM / 2, true));
+    box(g, mats.gold, .05, .05, ROOM, s * (KX + .02), PLAT_H - .02, -ROOM / 2);   // its top 5 mm above the platform's, so they never share a plane
     box(g, mats.pillar, .3, .4, ROOM, s * (HALF_W - .15), PLAT_H + .2, -ROOM / 2);
     box(g, mats.gold, .32, .035, ROOM, s * (HALF_W - .15), PLAT_H + .4175, -ROOM / 2);
     const sand = put(g, G.sand, mats.sand, s * (KX - 1.1), .02, -ROOM / 2); sand.rotation.set(-Math.PI / 2, 0, s > 0 ? Math.PI : 0); sand.receiveShadow = true;
     // the colonnade: great lotus pillars marching toward the doorway, carved torch pedestals between them
     for (const z of [-1.6, -5.4, -9.2]) {
-      const c = makePapyrus(HEIGHT - PLAT_H - .01 - (PAP.BASE + PAP.CAP + PAP.ABACUS) * 1.15); c.scale.setScalar(1.15); c.position.set(s * COL_X, PLAT_H, z); noShadow(c); g.add(c);
+      const c = makePapyrus(HEIGHT - PLAT_H - .01 - (PAP.BASE + PAP.CAP + PAP.ABACUS) * 1.15); c.scale.setScalar(1.15); c.position.set(s * COL_X, PLAT_H + .004, z); noShadow(c); g.add(c);
     }
-    for (const z of [-3.5, -7.3, -11.1]) { const p = makePedestal(); p.position.set(s * COL_X, PLAT_H, z); noShadow(p); g.add(p); }
+    for (const z of [-3.5, -7.3, -11.1]) { const p = makePedestal(); p.position.set(s * COL_X, PLAT_H + .004, z); noShadow(p); g.add(p); }
     // doorway at the far end of the room
     // the jambs stop under the lintel: running them to the ceiling put their faces in exactly the same plane as the
     // lintel's, and the two flickered through each other in the top corners whenever the camera moved a hair
@@ -1862,8 +1862,8 @@ async function init() {
     const lux = (c, rough, rx = 1, ry = 1) => { const map = finish(c), mr = goldLeaf(c, rough); map.repeat.set(rx, ry); mr.repeat.set(rx, ry);
       return new THREE.MeshStandardMaterial({ map, roughnessMap: mr, metalnessMap: mr, roughness: 1, metalness: 1, normalMap: grain, normalScale: new THREE.Vector2(.9, .9) }); };
     mats.column = lux(col, .72); mats.lintel = lux(lin, .72);              // honed, not polished
-    mats.papyrus = lux(col, .72, 2, 1); mats.marble = lux(marbleCanvas(), .34, 2, 1);       // polished black marble, veined with gold                        // the glyph column twice round the shaft: one faces the corridor
-    mats.capital = lux(capitalCanvas(), .68); mats.binding = lux(bindingCanvas(), .68, 1, 6);
+    mats.papyrus = lux(col, .72, 2, 1); mats.marble = lux(marbleCanvas(), .5, 2, 1); mats.marble.normalMap = null;   // polished: a fine bump under a gloss only sparkles as the camera moves       // polished black marble, veined with gold                        // the glyph column twice round the shaft: one faces the corridor
+    mats.capital = lux(capitalCanvas(), .68); mats.capital.normalMap = null; mats.binding = lux(bindingCanvas(), .68, 1, 6);
     const gr = document.createElement('canvas'); gr.width = gr.height = 256; granite(gr.getContext('2d'), 256, 256);
     mats.pillar = lux(gr, .78);
   }
@@ -1885,6 +1885,7 @@ async function init() {
     gems: [0xb3361c, 0x2fb3a5, 0x23439c].map(c => new THREE.MeshStandardMaterial({ color: c, emissive: c, emissiveIntensity: .35, roughness: .15, metalness: .2, flatShading: true })) });
   mats.rubble = std({ map: carved, bumpMap: carved, bumpScale: 1.2, roughness: .95, color: 0xa48a66 });
   mats.rock = mats.rubble;
+  mats.pillarGold = new THREE.MeshStandardMaterial({ color: 0xe8b450, metalness: 1, roughness: .48 });   // satin gold: thin polished rings sparkle in motion
   mats.platform = std({ map: carved, bumpMap: carved, bumpScale: .5, roughness: .7, color: 0xa88c68 });
   { const gl = (o) => new THREE.MeshPhysicalMaterial({ roughness: .3, metalness: 0, clearcoat: 1, clearcoatRoughness: .1, ...o });   // glossy lacquer
     Object.assign(mats, { lapis: gl({ color: 0x2552b8 }), turq: gl({ color: 0x22b3a8 }), carnelian: gl({ color: 0xc03a1c }), eyeWhite: gl({ color: 0xf2ece0 }), lips: gl({ color: 0x7a2a18 }),
@@ -1927,8 +1928,8 @@ async function init() {
   });
 
   { const envTex = tex.env = torchlitEnvironment();
-    for (const [m, k] of [[mats.gold, .8], [mats.goldSmooth, .9], [mats.coin, 1.2], [mats.coinPile, 1.1], [mats.heap, 1], [mats.heapCore, .5], [mats.brass, .9], [mats.bronze, .8],
-      [mats.column, .3], [mats.lintel, .3], [mats.columnRound, .06], [mats.papyrus, .3], [mats.coffin, .8], [mats.nemes, .6], [mats.lapis, .6], [mats.turq, .6], [mats.carnelian, .6], [mats.lapisGold, .6], [mats.eyeWhite, .4], [mats.marble, .7], [mats.chest, .6], [mats.capital, .35], [mats.binding, .35], [mats.pillar, .3], [mats.cornice, .35], [mats.ceil, .35], [mats.slab, .42], ...mats.walls.map(w => [w, .5])]) { m.envMap = envTex; m.envMapIntensity = k; m.needsUpdate = true; } }
+    for (const [m, k] of [[mats.gold, .8], [mats.goldSmooth, .9], [mats.pillarGold, .55], [mats.coin, 1.2], [mats.coinPile, 1.1], [mats.heap, 1], [mats.heapCore, .5], [mats.brass, .9], [mats.bronze, .8],
+      [mats.column, .3], [mats.lintel, .3], [mats.columnRound, .06], [mats.papyrus, .3], [mats.coffin, .8], [mats.nemes, .6], [mats.lapis, .6], [mats.turq, .6], [mats.carnelian, .6], [mats.lapisGold, .6], [mats.eyeWhite, .4], [mats.marble, .4], [mats.chest, .6], [mats.capital, .35], [mats.binding, .35], [mats.pillar, .3], [mats.cornice, .35], [mats.ceil, .35], [mats.slab, .42], ...mats.walls.map(w => [w, .5])]) { m.envMap = envTex; m.envMapIntensity = k; m.needsUpdate = true; } }
   const loader = new GLTFLoader();
   // download progress for the loading screen: each file counts by its share of the total size (MB)
   const SHARE = { 'Moves.glb': .85, 'StatueBody.web.glb': .6, 'Explorer.web.glb': 1.65, 'anubis.glb': 4.5, 'vases.glb': .7, 'chest.glb': 1.1, 'sarcophagus.glb': 2.8, 'torch.glb': 1.9, 'brazier-tall.glb': 1.9, 'brazier-snake.glb': 2.3 }, got = {};
