@@ -1379,16 +1379,16 @@
   .mcard p b {color:#f4e2b8}
   .mcard .keys {color:#8adfff}
   .mcard .note {color:rgba(244,226,184,.62)}
-  .mcard .credits {margin-top:10px;border-top:1px solid rgba(202,166,74,.25);padding-top:8px;color:rgba(244,226,184,.62);font-size:.8rem}
-  .mcard .credits summary {cursor:pointer;list-style:none;display:flex;align-items:center;gap:8px;color:var(--gold-dim);letter-spacing:1px;text-transform:uppercase;font-size:.75rem;padding:6px 0}
+  .mcard .credits {margin-top:8px;border-top:1px solid rgba(202,166,74,.14);padding-top:4px;color:rgba(244,226,184,.42);font-size:.72rem}
+  .mcard .credits summary {cursor:pointer;list-style:none;display:flex;align-items:center;gap:7px;color:rgba(202,166,74,.55);letter-spacing:.8px;text-transform:uppercase;font-size:.66rem;padding:5px 0}
   .mcard .credits summary::-webkit-details-marker {display:none}
-  .mcard .credits summary::before {content:'';width:7px;height:7px;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(-45deg);transition:transform .2s}
+  .mcard .credits summary::before {content:'';width:5px;height:5px;border-right:1.5px solid currentColor;border-bottom:1.5px solid currentColor;transform:rotate(-45deg);transition:transform .2s}
   .mcard .credits[open] summary::before {transform:rotate(45deg)}
   .mcard .credits summary:hover, .mcard .credits summary:focus-visible {color:var(--gold)}
   .mcard .credits summary:focus-visible {outline:2px solid var(--gold);outline-offset:3px;border-radius:3px}
   .mcard .credits ul {margin:4px 0 6px;padding-left:18px;display:grid;gap:3px}
   .mcard .credits p {margin:4px 0 0}
-  .mcard .credits a {color:var(--gold-dim)}
+  .mcard .credits a {color:rgba(202,166,74,.7)}
   @media (pointer:coarse) { .mcard .keys {display:none} }
   /* ---------- UI/UX pass · plaque: the money is the headline, the multiplier the line under it ----------
      The rows keep their own colours (money green, multiplier gold) and trade places and sizes.
@@ -1515,7 +1515,7 @@
 <script src="desktop-ledger.js"></script>
 <script src="audio.js?v=12011400"></script>
 <script type="importmap">{"imports":{"three":"./vendor/three/three.module.min.js"}}</script>
-<script type="module" src="scene3d.js?v=12232200"></script>
+<script type="module" src="scene3d.js?v=12232330"></script>
 <script>
 // true once the 3D scene (scene3d.js) has loaded and taken over from the 2D picture scene
 const S3D = () => !!(window.SCENE3D && window.SCENE3D.ready);
@@ -2157,6 +2157,7 @@ function openHelp(){
     <details class="credits">
       <summary>3D model credits</summary>
       <ul>
+        <li>Explorer: <a href="https://sketchfab.com/3d-models/allyce-tomb-explorer-tomb-survivors-eb0d9a77208d4b06ac8f27a641c36d9f" target="_blank" rel="noopener">"Allyce - Tomb Explorer"</a> by bbbaby999</li>
         <li>Anubis statue: <a href="https://sketchfab.com/3d-models/anubis-like-humanoid-statue-d130e6442f1343b3b413dfb831bf6415" target="_blank" rel="noopener">"Anubis-like humanoid statue"</a> by haidermughal12</li>
         <li>Vases: <a href="https://sketchfab.com/3d-models/egyptian-pottery-f53afbe2077a4c12bc7e13dffeac11f1" target="_blank" rel="noopener">"Egyptian pottery"</a> by Kristiyan Marinov</li>
         <li>Chests: <a href="https://sketchfab.com/3d-models/chest-11mb-c02f78ad216f47859d3438d158de80d8" target="_blank" rel="noopener">"Chest_11MB"</a> by Mehdi Shahsavan</li>

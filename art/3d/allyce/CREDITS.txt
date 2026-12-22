@@ -1,0 +1,12 @@
+Model Information:
+* title:	Allyce - Tomb Explorer (Tomb Survivors)
+* source:	https://sketchfab.com/3d-models/allyce-tomb-explorer-tomb-survivors-eb0d9a77208d4b06ac8f27a641c36d9f
+* author:	bbbaby999 (https://sketchfab.com/aspilizinhosolol)
+
+Model License:
+* license type:	CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
+* requirements:	Author must be credited. Commercial use is allowed.
+
+Changes made for DEEPER: converted to GLB; her unlit materials replaced with lit matte ones; scaled to the
+game's hero height. Her own pistol clips are not used: the game's five moves (idle with torch, sprint, hit,
+death, celebrate) are retargeted onto her skeleton at load (retarget.js). Credited in How to Play.

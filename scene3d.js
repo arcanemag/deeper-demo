@@ -13,6 +13,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from './vendor/three/loaders/GLTFLoader.js';
 import { mergeVertices, mergeGeometries } from './vendor/three/utils/BufferGeometryUtils.js';
 import { clone as cloneSkinned } from './vendor/three/utils/SkeletonUtils.js';
+import { bakeRetarget } from './retarget.js';
 import { EffectComposer } from './vendor/three/postprocessing/EffectComposer.js';
 import { RenderPass } from './vendor/three/postprocessing/RenderPass.js';
 import { ShaderPass } from './vendor/three/postprocessing/ShaderPass.js';
@@ -2102,7 +2103,8 @@ async function init() {
 
   // The explorer: a realistic-proportioned body, outfit, head, hat and pack assembled by
   // tools/build_explorer.py; his movements come from the animation library, which shares the skeleton.
-  const gltf = await load('art/3d/explorer/Explorer.web.glb');
+  const [gltf, ally] = await Promise.all([load('art/3d/explorer/Explorer.web.glb'), load('art/3d/allyce/allyce.glb').catch(() => null)]);
+  if (ally) return setupAllyce(gltf, ally, lib);
   hero = gltf.scene; hero.scale.setScalar(HERO_SCALE);
   hero.traverse(o => {
     if (!o.isMesh) return;
@@ -2149,9 +2151,57 @@ async function init() {
     hand.add(torch);
   } else { torch.position.set(.3, 1.1, 0); hero.add(torch); }
   API._torch = torch; torchObj = torch; torchHome = { parent: torch.parent, p: torch.position.clone(), q: torch.quaternion.clone(), s: torch.scale.clone(), base: torch.userData.rec.base };
+  finishHero('hand_r');
+}
+// Allyce ("Allyce - Tomb Explorer" by bbbaby999, Sketchfab, CC BY 4.0 — art/3d/allyce/CREDITS.txt) as the explorer.
+// Her own clips are pistol locomotion only, so the game's five moves are baked onto her skeleton from the animation
+// library (retarget.js), using the old explorer's rig as the source. While she stands or runs, her torch arm keeps the
+// torch-carrying pose, as his did. The torch sits in her left hand, upright in her idle pose.
+const ALLY_MAP = { Hips_19: ['pelvis', 'spine_01', 'Spine_12'], Spine_12: ['spine_02', 'spine_03', 'Chest_11'], Chest_11: ['spine_03', 'neck_01', 'Neck_10'], Neck_10: ['neck_01', 'Head', 'Head_9'], Head_9: ['Head', null, null],
+  ArmL_2: ['upperarm_l', 'lowerarm_l', 'ForeL_1'], ForeL_1: ['lowerarm_l', 'hand_l', 'HandL_0'], HandL_0: ['hand_l', null, null],
+  ArmR_5: ['upperarm_r', 'lowerarm_r', 'ForeR_4'], ForeR_4: ['lowerarm_r', 'hand_r', 'HandR_3'], HandR_3: ['hand_r', null, null],
+  ThighL_15: ['thigh_l', 'calf_l', 'ShinL_14'], ShinL_14: ['calf_l', 'foot_l', 'FootL_13'], FootL_13: ['foot_l', null, null],
+  ThighR_18: ['thigh_r', 'calf_r', 'ShinR_17'], ShinR_17: ['calf_r', 'foot_r', 'FootR_16'], FootR_16: ['foot_r', null, null] };
+function setupAllyce(source, ally, lib) {
+  const src = source.scene, body = ally.scene;
+  body.rotation.y = Math.PI;                                      // she is modelled facing -z; turn her to face +z like the old explorer
+  hero = new THREE.Group(); hero.add(body);
+  hero.updateMatrixWorld(true); const h = new THREE.Box3().setFromObject(body).getSize(new THREE.Vector3()).y;
+  hero.scale.setScalar(2.3 / h);                                  // the tomb is built for a 2.3-tall hero
+  body.traverse(o => {
+    if (!o.isMesh) return;
+    o.frustumCulled = false; o.castShadow = true; o.receiveShadow = true;
+    const m = o.material;                                          // her materials were unlit: give them a lit, matte finish
+    o.material = new THREE.MeshStandardMaterial({ map: m.map, color: 0xffffff, roughness: .78, metalness: 0, transparent: m.transparent, alphaTest: m.alphaTest || 0, side: m.side });
+  });
+  heroRoot = new THREE.Group(); heroRoot.add(hero); scene.add(heroRoot);
+  const blob = new THREE.Mesh(new THREE.CircleGeometry(.55, 20), new THREE.MeshBasicMaterial({ color: 0, transparent: true, opacity: .16, depthWrite: false }));
+  blob.rotation.x = -Math.PI / 2; blob.position.y = .02; heroRoot.add(blob);
+  const clip = n => lib.animations.find(c => c.name === n), ARM = /^(clavicle_r|upperarm_r|lowerarm_r|hand_r)\./;
+  const MOVES = { Idle: ['Idle_Torch_Loop', true], Running_A: ['Sprint_Loop', true], Hit_B: ['Hit_Head', false], Death_A: ['Death01', false], Cheer: ['Dance_Loop', false] };
+  mixer = new THREE.AnimationMixer(body);
+  for (const [name, [n, carries]] of Object.entries(MOVES)) {
+    const c = clip(n); if (!c) { console.warn('animation missing:', n); continue; }
+    const layers = carries ? [{ clip: c, keep: t => !ARM.test(t) }, { clip: clip('Idle_Torch_Loop'), keep: t => ARM.test(t) }] : [{ clip: c }];
+    actions[name] = mixer.clipAction(bakeRetarget(src, body, ALLY_MAP, layers, c.duration, 30, name));
+  }
+  // the torch, upright in her left fist in the idle pose
+  const torch = makeHandTorch(), hand = body.getObjectByName('HandL_0'), fore = body.getObjectByName('ForeL_1');
+  if (hand && fore) {
+    actions.Idle.play(); mixer.update(0); heroRoot.updateMatrixWorld(true);
+    const hp = hand.getWorldPosition(new THREE.Vector3()), along = hp.clone().sub(fore.getWorldPosition(new THREE.Vector3())).normalize();
+    scene.add(torch); torch.scale.setScalar(1.28); torch.position.copy(hp).addScaledVector(along, .07);   // the same size in the world as the old explorer's torch
+    // the handle carries on from her forearm (tipped a little toward upright), so the flame stays clear of her face in every move
+    torch.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), along.clone().lerp(new THREE.Vector3(0, 1, 0), .35).normalize()); hand.attach(torch); actions.Idle.stop();
+  } else { torch.position.set(.3, 1.1, 0); hero.add(torch); }
+  API._torch = torch; torchObj = torch; torchHome = { parent: torch.parent, p: torch.position.clone(), q: torch.quaternion.clone(), s: torch.scale.clone(), base: torch.userData.rec.base };
+  finishHero('HandR_3');
+}
+// the loot sack, then hand the scene over from the 2D picture scene
+function finishHero(lootBone) {
   // the sack of loot he carries out in his free hand when he escapes
-  loot = new THREE.Group(); lootHand = hero.getObjectByName('hand_r');
-  { const sackM = std({ color: 0x5e4a2c, roughness: 1 }), sack = put(loot, G.ball, sackM, 0, -.16, 0, true); sack.scale.set(.2, .22, .2);
+  loot = new THREE.Group(); lootHand = hero.getObjectByName(lootBone);
+  { const sackM = new THREE.MeshStandardMaterial({ color: 0x5e4a2c, roughness: 1, metalness: 0 }), sack = put(loot, G.ball, sackM, 0, -.16, 0, true); sack.scale.set(.2, .22, .2);
     const neck = put(loot, G.cup, sackM, 0, .06, 0, true); neck.scale.set(.5, .6, .5); const tie = put(loot, G.holderRing, mats.cord, 0, .04, 0); tie.rotation.x = Math.PI / 2; tie.scale.setScalar(.55);
     for (let i = 0; i < 5; i++) { const c = put(loot, G.coin, mats.coin, rnd(-.05, .05), .1 + i * .012, rnd(-.05, .05)); c.rotation.set(rnd(-.8, .8), 0, rnd(-.8, .8)); }
     loot.visible = false; scene.add(loot); }
@@ -2164,4 +2214,4 @@ async function init() {
   API.ready = true; window.SCENE3D = API; document.dispatchEvent(new Event('scene3d-ready'));
   tick();
 }
-init().catch(e => { console.warn('3D scene unavailable — using the 2D scene', e); document.dispatchEvent(new Event('scene3d-failed')); });
+init().catch(e => { console.warn('3D scene unavailable — using the 2D scene', e && (e.stack || e.message || e)); document.dispatchEvent(new Event('scene3d-failed')); });
