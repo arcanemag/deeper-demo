@@ -1561,8 +1561,15 @@ function buildSegment() {
   { const th = put(g, G.torusRod, mats.binding, 0, 4.75, -ROOM + 1.22, true); th.scale.y = 4.4; th.rotation.z = Math.PI / 2; }   // and across the top
   box(g, mats.gold, DOOR * 2, .2, 1.3, 0, 4.6, -ROOM + .6);
   put(g, G.cornice, mats.cornice, 0, HEIGHT - .52, -ROOM + 1.2, true);                          // gorge cornice over the doorway
-  // on the lintel this room's emblem, one of them shown per room
-  g.userData.emblems = EMBLEMS.list.map(e => { const o = e.clone(true); o.position.set(0, 5.2, -ROOM + 1.22); o.visible = false; g.add(o); return o; });
+  // on the lintel this room's emblem, one of them shown per room, on a dark turquoise plaque rimmed in gold so the
+  // bronze symbol reads against the carved stone
+  if (!G.plaque) { const oval = (rx, ry) => { const sh = new THREE.Shape(); sh.absellipse(0, 0, rx, ry, 0, Math.PI * 2); return sh; };
+    const ex = { depth: .03, bevelEnabled: true, bevelThickness: .015, bevelSize: .015, bevelSegments: 3, curveSegments: 48 };
+    G.plaque = new THREE.ExtrudeGeometry(oval(.8, .44), ex); G.plaqueRim = new THREE.ExtrudeGeometry(oval(.86, .5), { ...ex, depth: .02 });
+    mats.plaque = new THREE.MeshStandardMaterial({ color: 0x0c2a2b, roughness: .55, metalness: .1 });
+    mats.plaqueRim = new THREE.MeshStandardMaterial({ color: 0xc99a44, roughness: .35, metalness: .85, envMap: tex.env, envMapIntensity: .6 }); }
+  put(g, G.plaqueRim, mats.plaqueRim, 0, 5.2, -ROOM + 1.2); put(g, G.plaque, mats.plaque, 0, 5.2, -ROOM + 1.215);
+  g.userData.emblems = EMBLEMS.list.map(e => { const o = e.clone(true); o.position.set(0, 5.2, -ROOM + 1.265); o.visible = false; g.add(o); return o; });
   addGlint(g, 0, 5.16, -ROOM + 1.4, .9);
   { // a cool beam from a gap in the roof: a real light making a pool on the floor, and its shaft in the haze
     const z = -ROOM * .58, x = 0, sp = new THREE.SpotLight(0x7fe0e0, 22, 9, .38, .9, 1.2);   // centred over the walkway
