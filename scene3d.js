@@ -1362,9 +1362,9 @@ function goldFoot(mat) {
   mat.onBeforeCompile = sh => {
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vFoot;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvFoot = position;');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vFoot;\nfloat footK(){ return smoothstep(1.12, 1.22, length(vFoot.xz)) * (1. - step(1.2, vFoot.y)); }')
-      .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb = mix(diffuseColor.rgb, vec3(.86, .66, .3), footK());')
-      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, .38, footK());')
-      .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = mix(metalnessFactor, 1., footK());');
+      .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb = mix(diffuseColor.rgb, vec3(.72, .5, .22), footK());   // painted ochre foot')
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, .8, footK());')
+      .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = mix(metalnessFactor, 0., footK());');
   };
   mat.customProgramCacheKey = () => 'goldFoot'; mat.needsUpdate = true;
 }
@@ -1985,7 +1985,7 @@ async function init() {
     goldSmooth: new THREE.MeshStandardMaterial({ color: 0xf0bd58, metalness: 1, roughness: .26 }), dark: std({ color: 0x14100c, roughness: .5 }),
     // the drums: honed, grainy stone, not plastic
     columnRound: (() => { const c = drumCanvas(), map = finish(c), mr = goldLeaf(c, .86), grain = normalFromHeight(stoneHeight(256, 256, 1.2), 256, 256, 16); map.repeat.set(2, 1); mr.repeat.set(2, 1); grain.repeat.set(3, 4);
-      return new THREE.MeshStandardMaterial({ map, roughnessMap: mr, metalnessMap: mr, roughness: 1, metalness: 1, normalMap: grain, normalScale: new THREE.Vector2(1.2, 1.2), color: 0xf0e8dc }); })(), sand: new THREE.MeshStandardMaterial({ map: sandTex, transparent: true, opacity: .75, color: 0xcbb590, depthWrite: false, roughness: 1, polygonOffset: true, polygonOffsetFactor: -2 }),
+      return new THREE.MeshStandardMaterial({ map, roughnessMap: mr, metalnessMap: mr, roughness: 1, metalness: 1, normalMap: grain, normalScale: new THREE.Vector2(1.2, 1.2), color: 0xf0e8dc, metalnessMap: null, metalness: 0 }); })(), sand: new THREE.MeshStandardMaterial({ map: sandTex, transparent: true, opacity: .75, color: 0xcbb590, depthWrite: false, roughness: 1, polygonOffset: true, polygonOffsetFactor: -2 }),
     gems: [0xb3361c, 0x2fb3a5, 0x23439c].map(c => new THREE.MeshStandardMaterial({ color: c, emissive: c, emissiveIntensity: .35, roughness: .15, metalness: .2, flatShading: true })) });
   mats.rubble = std({ map: carved, bumpMap: carved, bumpScale: 1.2, roughness: .95, color: 0xa48a66 });
   mats.rock = mats.rubble;
@@ -2050,7 +2050,7 @@ async function init() {
   if (bTall) BRAZ.tall = fitModel(bTall.scene, 1.7);
   if (bSnake) BRAZ.snake = fitModel(bSnake.scene, .55);
   if (pillarGltf) { const f = fitModel(pillarGltf.scene, HEIGHT - PLAT_H - .01); f.g.scale.set(.78, 1, .78); COLUMN.src = f.g;
-    f.g.traverse(m => { if (m.isMesh) { m.material.envMap = tex.env; m.material.envMapIntensity = .3; goldFoot(m.material); } }); }
+    f.g.traverse(m => { if (m.isMesh) { m.material.envMap = tex.env; m.material.envMapIntensity = .1; goldFoot(m.material); } }); }
   const fitSkinned = (gltf, size, byLength) => {          // scale a skinned scene to size (length along x/z, or height), base on the ground, centred
     const o = gltf.scene; o.updateMatrixWorld(true); const b = new THREE.Box3().setFromObject(o), sz = b.getSize(new THREE.Vector3());
     const k = size / (byLength ? Math.max(sz.x, sz.z) : sz.y), w = new THREE.Group(); w.add(o); o.scale.multiplyScalar(k); w.updateMatrixWorld(true);
