@@ -42,8 +42,12 @@ const GradeShader = {
     void main(){
       vec4 t = texture2D(tDiffuse, vUv); vec3 c = t.rgb;
       float l = dot(c, vec3(.2126, .7152, .0722));
-      c = max(mix(vec3(l), c, 1.06), 0.);                                       // rich colour, with the fire and gold as the accents
-      c *= mix(vec3(1.0, .88, .78), vec3(1.04, 1.0, .9), smoothstep(.0, .6, l));   // umber shadows, golden highlights
+      // vibrance: muted colours gain the most saturation, already-strong ones little; yellow-orange is held back so the
+      // reds, teals, blues and greens come forward instead of the whole frame turning gold
+      { float mx = max(c.r, max(c.g, c.b)), mn = min(c.r, min(c.g, c.b)), sat = (mx - mn) / max(mx, 1e-4);
+        float yel = smoothstep(.04, .0, abs(c.g / max(c.r, 1e-4) - .72)) * step(c.b, c.g);   // how close the hue is to amber
+        c = max(mix(vec3(l), c, 1. + .5 * (1. - sat) * (1. - .7 * yel)), 0.); }                                       // rich colour, with the fire and gold as the accents
+      c *= mix(vec3(1.0, .9, .84), vec3(1.0, .99, .95), smoothstep(.0, .6, l));     // warm shadows, near-neutral highlights: less yellow wash   // umber shadows, golden highlights
       c += vec3(.04, .028, .018);                                               // shadows lift to warm brown, never dead black
       vec2 d = (vUv - .5) * vec2(aspect, 1.); float r = length(d) / length(vec2(aspect, 1.) * .5);
       c *= mix(1., smoothstep(1.05, .32, r), vig);
@@ -1485,7 +1489,7 @@ function buildSegment() {
     // a little spilled gold in every room
     makeHeap(rnd(.28, .4), g, s * (KX - rnd(.7, 1.2)), -ROOM + rnd(1.8, 2.6));
   }
-  const doorLight = new THREE.PointLight(0xffb870, 22, 11, 2); doorLight.position.set(0, 1.7, -ROOM + 2.1); g.add(doorLight);
+  const doorLight = new THREE.PointLight(0xffa060, 22, 11, 2); doorLight.position.set(0, 1.7, -ROOM + 2.1); g.add(doorLight);
   // (no standing braziers at the doorway any more: the snake fire bowls on the pedestals light the hall)
   box(g, mats.lintel, HALF_W * 2, HEIGHT - 4.7, 1.2, 0, 4.7 + (HEIGHT - 4.7) / 2, -ROOM + .6);       // lintel
   { const th = put(g, G.torusRod, mats.binding, 0, 4.75, -ROOM + 1.22, true); th.scale.y = 4.4; th.rotation.z = Math.PI / 2; }   // and across the top
@@ -1767,7 +1771,7 @@ function step(dt, real = dt) {
   scene.fog.near = fogNear; scene.fog.far = fogFar;
   eyeMat.color.setHex(0x40ffd8).lerp(C2.setHex(0xff3a18), heat); if (collapsed) eyeMat.color.setHex(0xff2a10);
   const dim = collapsed ? Math.max(.7, 1 - eventT * .6) : 1;
-  C1.setHex(0xffbe86).lerp(C2.setHex(0xff6a34), collapsed ? .6 : heat * .8);
+  C1.setHex(0xffa26a).lerp(C2.setHex(0xff6a34), collapsed ? .6 : heat * .8);   // wall fires: orange, not yellow
   for (const f of flames) {
     // torch flicker: smooth waves that get livelier with depth. No frame-by-frame random jump, which strobed the light
     // on the walls beside each torch; that is kept for the collapse alone.
@@ -1847,11 +1851,11 @@ async function init() {
     bloom = new UnrealBloomPass(new THREE.Vector2(512, 512), .45, .55, 1.7); composer.addPass(bloom);
     grade = new ShaderPass(GradeShader); composer.addPass(grade); composer.addPass(new OutputPass());
   } catch (e) { console.warn('post-processing unavailable', e); composer = null; }
-  scene.add(new THREE.HemisphereLight(0xffe2bc, 0x6a4022, .34));             // warm fill: shadows stay readable, the edges sink into gloom
+  scene.add(new THREE.HemisphereLight(0xece4dc, 0x5a3c2c, .34));             // warm fill: shadows stay readable, the edges sink into gloom
   rim = new THREE.DirectionalLight(0xffc880, 1.1); rim.position.set(-2, 5, -8); scene.add(rim, rim.target);   // warm golden rim light from ahead: backlights him, the statues and the props
 
   // key light: warm, from above and behind the camera, and the one light that casts shadows
-  key = new THREE.SpotLight(0xffd6a0, 42, 22, .5, .8, 1.4); key.castShadow = true;
+  key = new THREE.SpotLight(0xffe4c8, 42, 22, .5, .8, 1.4); key.castShadow = true;
   key.shadow.mapSize.set(1024, 1024); key.shadow.camera.near = 1; key.shadow.camera.far = 20; key.shadow.bias = -.0015; key.shadow.normalBias = .03; key.shadow.radius = 9;
   keyTarget = new THREE.Object3D(); key.target = keyTarget; scene.add(key, keyTarget);
   winLight = new THREE.PointLight(0xffd870, 0, 14, 1.6); scene.add(winLight);
