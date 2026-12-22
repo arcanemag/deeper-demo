@@ -732,6 +732,11 @@ function softBeam(color, opacity, screen = false) {
   return m;
 }
 
+// a soft pool of light painted on the ground under a light source: a radial glow, blended, no real light cost
+function floorPool(parent, x, y, z, size, mat) {
+  const m = new THREE.Mesh(G.pool, mat); m.rotation.x = -Math.PI / 2; m.position.set(x, y, z); m.scale.setScalar(size); m.renderOrder = 1; parent.add(m); return m;
+}
+
 // ---------- building blocks ----------
 const BOX = new THREE.BoxGeometry(1, 1, 1);
 function put(parent, geo, mat, x = 0, y = 0, z = 0, cast = false) {
@@ -1502,7 +1507,8 @@ function buildSegment() {
       const c = COLUMN.src ? COLUMN.src.clone(true) : makePapyrus(HEIGHT - PLAT_H - .01 - (PAP.BASE + PAP.CAP + PAP.ABACUS) * 1.15); if (!COLUMN.src) c.scale.setScalar(1.15);
       c.position.set(s * COL_X, PLAT_H + .004, z); noShadow(c); g.add(c);
     }
-    for (const z of [-3.5, -7.3, -11.1]) { const p = makePedestal(); p.position.set(s * COL_X, PLAT_H + .004, z); noShadow(p); g.add(p); }
+    for (const z of [-3.5, -7.3, -11.1]) { const p = makePedestal(); p.position.set(s * COL_X, PLAT_H + .004, z); noShadow(p); g.add(p);
+      floorPool(g, s * COL_X, PLAT_H + .012, z, 3.4, mats.firePool); }                    // the fire bowl's warm light on the platform round it
     // doorway at the far end of the room
     // the jambs stop under the lintel: running them to the ceiling put their faces in exactly the same plane as the
     // lintel's, and the two flickered through each other in the top corners whenever the camera moved a hair
@@ -1527,9 +1533,10 @@ function buildSegment() {
   put(g, G.wingedSun, mats.wingedSun, 0, 5.2, -ROOM + 1.215);                                     // and the winged sun under it
   addGlint(g, 0, 5.16, -ROOM + 1.4, .9);
   { // a cool beam from a gap in the roof: a real light making a pool on the floor, and its shaft in the haze
-    const z = -ROOM * .58, x = 0, sp = new THREE.SpotLight(0x7fe0e0, 45, 9, .32, .8, 1.2);   // centred over the walkway
+    const z = -ROOM * .58, x = 0, sp = new THREE.SpotLight(0x7fe0e0, 22, 9, .38, .9, 1.2);   // centred over the walkway
     sp.position.set(x, HEIGHT - .1, z); sp.target.position.set(x, 0, z); g.add(sp, sp.target);
     const beam = new THREE.Mesh(G.shaft, mats.beam); beam.position.set(x, HEIGHT / 2, z); beam.scale.set(.9, 1, .9); g.add(beam);
+    floorPool(g, x, .012, z, 3.2, mats.beamPool);                                         // and where it lands
   }
 
   for (let i = 0; i < 10; i++) {                               // low mist lying along the floor, drifting slowly
@@ -2016,6 +2023,9 @@ async function init() {
   mats.rubble = std({ map: carved, bumpMap: carved, bumpScale: 1.2, roughness: .95, color: 0xa48a66 });
   mats.rock = mats.rubble;
   mats.beam = softBeam(0x9ad8d8, .1, true);
+  { const pool = (rgb, op) => new THREE.MeshBasicMaterial({ map: radialTexture([[0, `rgba(${rgb},1)`], [.45, `rgba(${rgb},.35)`], [1, `rgba(${rgb},0)`]]), transparent: true, opacity: op,
+      blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, fog: true });
+    mats.firePool = pool('255,140,60', .55); mats.beamPool = pool('120,220,215', .28); }
   mats.tealPaint = std({ color: 0x16aaa6, roughness: .8 });
   { // the turquoise frieze: gold rules, a row of lotus flowers and buds in cream and gold on turquoise
     const W = 1024, H = 64, c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d');
@@ -2057,7 +2067,7 @@ async function init() {
     rod: new THREE.CylinderGeometry(.014, .014, .55, 6), chestLid: new THREE.CylinderGeometry(.31, .31, .95, 14, 1, false, 0, Math.PI), sand: new THREE.PlaneGeometry(2.2, ROOM),
     rocks: [rockGeo(1), rockGeo(2.3), rockGeo(4.1)], wallBits: [wallBitGeo(.2, .52), wallBitGeo(.5, .5), wallBitGeo(.78, .55), wallBitGeo(.35, .45)], columnBase: new THREE.CylinderGeometry(.6, .66, .12, 18).translate(0, .06, 0),
     capital: new THREE.LatheGeometry([[.44, 0], [.47, .1], [.62, .42], [.72, .5], [.66, .5], [0, .5]].map(p => new THREE.Vector2(p[0], p[1])), 20),
-    cornice: corniceGeo(HALF_W * 2), frieze: new THREE.PlaneGeometry(ROOM, .42), ballHi: new THREE.SphereGeometry(1, 32, 24), armCap: new THREE.CapsuleGeometry(.055, .32, 6, 16),
+    cornice: corniceGeo(HALF_W * 2), pool: new THREE.PlaneGeometry(1, 1), frieze: new THREE.PlaneGeometry(ROOM, .42), ballHi: new THREE.SphereGeometry(1, 32, 24), armCap: new THREE.CapsuleGeometry(.055, .32, 6, 16),
     brazierStand: new THREE.LatheGeometry([[0, 0], [.24, 0], [.25, .04], [.2, .07], [.11, .12], [.07, .2], [.065, .6], [.08, .66], [.07, .7], [.09, .8], [.17, .86], [0, .86]].map(p => new THREE.Vector2(p[0], p[1])), 18), wingedSun: new THREE.PlaneGeometry(3.4, .85),
     papBase: lathe([[0, 0], [.56, 0], [.6, .035], [.61, .09], [.57, .14], [.46, .16], [0, .16]], 40),
     papShaft: lobed(lathe([[0, 0], [.34, 0], [.36, .02], [.42, .06], [.46, .14], [.455, .4], [.44, .7], [.42, .92], [.41, 1], [0, 1]], 48)),
