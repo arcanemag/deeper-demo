@@ -1444,7 +1444,7 @@ function buildSegment() {
     makeHeap(rnd(.28, .4), g, s * (KX - rnd(.7, 1.2)), -ROOM + rnd(1.8, 2.6));
   }
   const doorLight = new THREE.PointLight(0xffb870, 22, 11, 2); doorLight.position.set(0, 1.7, -ROOM + 2.1); g.add(doorLight);
-  for (const s of [-1, 1]) { const b = makeBrazier(s < 0 ? doorLight : null); b.position.set(s * 1.55, 0, -ROOM + 1.95); g.add(b); }
+  // (no standing braziers at the doorway any more: the snake fire bowls on the pedestals light the hall)
   box(g, mats.lintel, HALF_W * 2, HEIGHT - 4.7, 1.2, 0, 4.7 + (HEIGHT - 4.7) / 2, -ROOM + .6);       // lintel
   { const th = put(g, G.torusRod, mats.binding, 0, 4.75, -ROOM + 1.22, true); th.scale.y = 4.4; th.rotation.z = Math.PI / 2; }   // and across the top
   box(g, mats.gold, DOOR * 2, .2, 1.3, 0, 4.6, -ROOM + .6);
@@ -1932,13 +1932,13 @@ async function init() {
       [mats.column, .3], [mats.lintel, .3], [mats.columnRound, .06], [mats.papyrus, .3], [mats.coffin, .8], [mats.nemes, .6], [mats.lapis, .6], [mats.turq, .6], [mats.carnelian, .6], [mats.lapisGold, .6], [mats.eyeWhite, .4], [mats.marble, .4], [mats.chest, .6], [mats.capital, .35], [mats.binding, .35], [mats.pillar, .3], [mats.cornice, .35], [mats.ceil, .35], [mats.slab, .42], ...mats.walls.map(w => [w, .5])]) { m.envMap = envTex; m.envMapIntensity = k; m.needsUpdate = true; } }
   const loader = new GLTFLoader();
   // download progress for the loading screen: each file counts by its share of the total size (MB)
-  const SHARE = { 'Moves.glb': .85, 'StatueBody.web.glb': .6, 'Explorer.web.glb': 1.65, 'anubis.glb': 4.5, 'vases.glb': .7, 'chest.glb': 1.1, 'sarcophagus.glb': 2.8, 'torch.glb': 1.9, 'brazier-tall.glb': 1.9, 'brazier-snake.glb': 2.3 }, got = {};
+  const SHARE = { 'Moves.glb': .85, 'StatueBody.web.glb': .6, 'Explorer.web.glb': 1.65, 'anubis.glb': 4.5, 'vases.glb': .7, 'chest.glb': 1.1, 'sarcophagus.glb': 2.8, 'torch.glb': 1.9, 'brazier-snake.glb': 2.3 }, got = {};
   const load = url => { const k = url.split('/').pop();
     const tell = f => { got[k] = f; let s = 0, t = 0; for (const n in SHARE) { s += (got[n] || 0) * SHARE[n]; t += SHARE[n]; } document.dispatchEvent(new CustomEvent('scene3d-progress', { detail: s / t })); };
     return loader.loadAsync(url, e => { if (e.total) tell(e.loaded / e.total); }).then(g => { tell(1); return g; }); };
   const [lib, statueBody, anubis, vases, chests, sarcGltf, torchGltf, bTall, bSnake] = await Promise.all([load('art/3d/explorer/Moves.glb'), load('art/3d/explorer/StatueBody.web.glb').catch(() => null),
     load('art/3d/anubis/anubis.glb').catch(() => null), load('art/3d/pottery/vases.glb').catch(() => null), load('art/3d/chest/chest.glb').catch(() => null), load('art/3d/sarcophagus/sarcophagus.glb').catch(() => null), load('art/3d/torch/torch.glb').catch(() => null),
-    load('art/3d/brazier/brazier-tall.glb').catch(() => null), load('art/3d/brazier/brazier-snake.glb').catch(() => null)]);
+    null, load('art/3d/brazier/brazier-snake.glb').catch(() => null)]);
   if (bTall) BRAZ.tall = fitModel(bTall.scene, 1.7);
   if (bSnake) BRAZ.snake = fitModel(bSnake.scene, .55);
   if (sarcGltf) {      // lie it along z, SARC.L long, base on the ground, centred
