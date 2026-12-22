@@ -2194,17 +2194,18 @@ async function init() {
 
   // The explorer: a realistic-proportioned body, outfit, head, hat and pack assembled by
   // tools/build_explorer.py; his movements come from the animation library, which shares the skeleton.
-  const [gltf, ally] = await Promise.all([load('art/3d/explorer/Explorer.web.glb'), load('art/3d/allyce/allyce.glb').catch(() => null)]);
-  if (ally) return setupAllyce(gltf, ally, lib);
+  // (Allyce, setupAllyce below, stood in for him for a while; he is back as the hero)
+  const gltf = await load('art/3d/explorer/Explorer.web.glb');
   hero = gltf.scene; hero.scale.setScalar(HERO_SCALE);
   hero.traverse(o => {
     if (!o.isMesh) return;
     o.frustumCulled = false; o.castShadow = true;
     const m = o.material;
     if (/Hair/i.test(m.name)) { m.color.setHex(0x4a2e18); m.transparent = false; m.alphaTest = .35; m.side = THREE.DoubleSide; m.depthWrite = true; }   // the pack's hair is grey, made to be tinted
+    if (m.name === 'MI_Peasant') m.color.setHex(0xd8b88c);       // the cream shirt goes khaki, the trousers a warmer brown
     if (m.normalScale) m.normalScale.multiplyScalar(.8);
     if (DETAIL_OF[m.name]) surfaceDetail(m, DETAIL_OF[m.name]);
-    const tint = { Canvas: 0x6b5a34, CanvasDark: 0x4f4226, Bedroll: 0x7a3526, Leather: 0x4a2a13, Brass: 0xb58d3c, Rope: 0xa58c58, Canteen: 0x3f4d3c, Felt: 0x553a1c, Band: 0x1c1108 }[m.name]; if (tint) m.color.setHex(tint);
+    const tint = { Canvas: 0x6b5a34, CanvasDark: 0x4f4226, Bedroll: 0x7a3526, Leather: 0x4a2a13, Brass: 0xb58d3c, Rope: 0xa58c58, Canteen: 0x3f4d3c, Felt: 0x3a2614, Band: 0x120904 }[m.name]; if (tint) m.color.setHex(tint);
   });
   heroRoot = new THREE.Group(); heroRoot.add(hero); scene.add(heroRoot);
   const blob = new THREE.Mesh(new THREE.CircleGeometry(.55, 20), new THREE.MeshBasicMaterial({ color: 0, transparent: true, opacity: .16, depthWrite: false }));
@@ -2242,7 +2243,52 @@ async function init() {
     hand.add(torch);
   } else { torch.position.set(.3, 1.1, 0); hero.add(torch); }
   API._torch = torch; torchObj = torch; torchHome = { parent: torch.parent, p: torch.position.clone(), q: torch.quaternion.clone(), s: torch.scale.clone(), base: torch.userData.rec.base };
+  dressHero();
   finishHero('hand_r');
+}
+// his kit, restyled as a pulp adventurer: the big hiking pack and bedroll give way to a leather satchel on a strap
+// across his body, and a coiled bullwhip hangs at his right hip. Everything is placed in his idle pose and then
+// handed to a bone (pelvis or chest), so it moves with him.
+function dressHero() {
+  const HIDE = /^Explorer_(Pack|PackBrass|PackFlap|PackLeather|Bedroll|Canteen|Rope)$/;
+  hero.traverse(o => { if (o.isMesh && HIDE.test(o.name)) o.visible = false; });
+  actions.Idle.play(); mixer.update(0); heroRoot.updateMatrixWorld(true);
+  const W = n => hero.getObjectByName(n).getWorldPosition(new THREE.Vector3());
+  const tr = W('thigh_r'), tl = W('thigh_l'), cr = W('clavicle_r'), chest = W('spine_03');
+  const up = new THREE.Vector3(0, 1, 0), side = tr.clone().sub(tl).setY(0).normalize(), fwd = new THREE.Vector3().crossVectors(up, side);
+  const basis = (o, x, y, z) => o.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, y, z));
+  const leather = new THREE.MeshStandardMaterial({ color: 0x4a2a16, roughness: .55, metalness: 0 });
+  const brass = new THREE.MeshStandardMaterial({ color: 0xc89a48, roughness: .35, metalness: .9 });
+  // the whip: braided leather, so stripes run diagonally round the coil
+  const braid = (() => { const c = document.createElement('canvas'); c.width = 64; c.height = 16; const g = c.getContext('2d');
+    g.fillStyle = '#5a3419'; g.fillRect(0, 0, 64, 16); g.strokeStyle = '#2a160a'; g.lineWidth = 2.2;
+    for (let x = -16; x < 80; x += 8) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x + 16, 16); g.stroke(); }
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(36, 1); return t; })();
+  const whipM = new THREE.MeshStandardMaterial({ map: braid, color: 0xffffff, roughness: .5, metalness: 0 });
+  const whip = new THREE.Group();
+  [[.125, 0, 0, 0], [.118, .018, .01, .12], [.122, .034, -.008, -.08], [.112, .05, .006, .2]].forEach(([r, dz, dy, tilt]) => {
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(r, .014, 8, 40), whipM); ring.position.set(dy * .5, dy, dz); ring.rotation.set(tilt * .4, tilt, 0); whip.add(ring); });
+  const grip = new THREE.Mesh(new THREE.CylinderGeometry(.02, .024, .3, 10), leather); grip.position.set(.07, .15, .03); grip.rotation.z = -.5; whip.add(grip);
+  const knob = new THREE.Mesh(new THREE.SphereGeometry(.026, 10, 8), brass); knob.position.set(.145, .28, .03); whip.add(knob);
+  basis(whip, fwd, up, side); whip.position.copy(tr).addScaledVector(side, .15).addScaledVector(up, -.06).addScaledVector(fwd, -.02);
+  // the satchel on his left hip, its flap and buckle facing out
+  const out = side.clone().negate(), satchel = new THREE.Group();
+  const bagGeo = new THREE.BoxGeometry(.28, .22, .08, 6, 6, 2), bp = bagGeo.attributes.position;   // stuffed: the faces bulge and the edges round off
+  for (let i = 0; i < bp.count; i++) { const x = bp.getX(i) / .14, y = bp.getY(i) / .11, z = bp.getZ(i); bp.setZ(i, z * (1 + .5 * (1 - x * x) * (1 - y * y)) * (1 - .25 * x * x * y * y)); bp.setX(i, bp.getX(i) * (1 - .06 * y * y)); }
+  bagGeo.computeVertexNormals(); const bag = new THREE.Mesh(bagGeo, leather); satchel.add(bag);
+  const flap = new THREE.Mesh(new THREE.BoxGeometry(.27, .14, .012), new THREE.MeshStandardMaterial({ color: 0x3a2010, roughness: .6 })); flap.position.set(0, .045, .063); satchel.add(flap);
+  const buckle = new THREE.Mesh(new THREE.BoxGeometry(.05, .04, .01), brass); buckle.position.set(0, -.02, .071); satchel.add(buckle);
+  basis(satchel, fwd.clone().negate(), up, out); satchel.position.copy(tl).addScaledVector(out, .16).addScaledVector(up, -.1).addScaledVector(fwd, -.02);
+  // its strap: from the right shoulder, down across his back and his chest to the bag
+  const top = satchel.position.clone().addScaledVector(up, .12), sh = cr.clone().addScaledVector(up, .1).addScaledVector(side, .02);
+  const strap = new THREE.Group();
+  for (const k of [-1, 1]) { const d = fwd.clone().multiplyScalar(k);
+    const curve = new THREE.CatmullRomCurve3([sh.clone().addScaledVector(d, .02), sh.clone().addScaledVector(d, .1).addScaledVector(up, -.06), chest.clone().addScaledVector(d, .17), top.clone().addScaledVector(d, .03)]);
+    strap.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 24, .014, 6), leather)); }
+  for (const o of [whip, satchel, strap]) o.traverse(m => { if (m.isMesh) m.castShadow = true; });
+  scene.add(whip, satchel, strap);
+  hero.getObjectByName('pelvis').attach(whip); hero.getObjectByName('pelvis').attach(satchel); hero.getObjectByName('spine_03').attach(strap);
+  actions.Idle.stop();
 }
 // Allyce ("Allyce - Tomb Explorer" by bbbaby999, Sketchfab, CC BY 4.0 — art/3d/allyce/CREDITS.txt) as the explorer.
 // Her own clips are pistol locomotion only, so the game's five moves are baked onto her skeleton from the animation
