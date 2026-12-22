@@ -47,7 +47,7 @@ const GradeShader = {
       { float mx = max(c.r, max(c.g, c.b)), mn = min(c.r, min(c.g, c.b)), sat = (mx - mn) / max(mx, 1e-4);
         float yel = smoothstep(.04, .0, abs(c.g / max(c.r, 1e-4) - .72)) * step(c.b, c.g);   // how close the hue is to amber
         c = max(mix(vec3(l), c, 1. + .5 * (1. - sat) * (1. - .7 * yel)), 0.); }                                       // rich colour, with the fire and gold as the accents
-      c *= mix(vec3(1.0, .9, .84), vec3(1.0, .99, .95), smoothstep(.0, .6, l));     // warm shadows, near-neutral highlights: less yellow wash   // umber shadows, golden highlights
+      c *= mix(vec3(.86, .9, 1.18), vec3(1.06, .98, .9), smoothstep(.0, .6, l));     // warm shadows, near-neutral highlights: less yellow wash   // umber shadows, golden highlights
       c += vec3(.04, .028, .018);                                               // shadows lift to warm brown, never dead black
       vec2 d = (vUv - .5) * vec2(aspect, 1.); float r = length(d) / length(vec2(aspect, 1.) * .5);
       c *= mix(1., smoothstep(1.05, .32, r), vig);
@@ -1329,7 +1329,7 @@ function makeSconce(intensity = 12) {
     const grp = new THREE.Group(); grp.add(TORCH.src.clone(true));
     const coals = put(grp, G.ball, mats.coal, TORCH.fire.x, TORCH.fire.y - .04, TORCH.fire.z); coals.scale.set(.06, .03, .06);
     const fire = new THREE.Group(); fire.position.copy(TORCH.fire); grp.add(fire);
-    const light = new THREE.PointLight(0xffc080, intensity * .8, 16, 2); light.position.set(.25, .3, 0); fire.add(light);   // a little clear of the wall
+    const light = new THREE.PointLight(0xff8a3a, intensity * 1.5, 9, 2); light.position.set(.25, .3, 0); fire.add(light);   // a little clear of the wall
     addFlame(fire, 0, .4, light, intensity * .8);
     return grp;
   }
@@ -1764,14 +1764,14 @@ function step(dt, real = dt) {
   farGlow.position.set(0, 2.6, camZ - 33); farGlow.material.opacity = collapsed ? Math.max(0, .75 - eventT) : .75 - heat * .3;
 
   // mood: cool and still at the entrance, hot and dusty the deeper he goes; choking dust when it falls
-  C1.setHex(0x34204e).lerp(C2.setHex(0x4a140a), heat);   // the depths ahead dissolve into violet haze; danger still turns it red          // warm amber haze, turning blood-red as the danger grows
+  C1.setHex(0x1c2058).lerp(C2.setHex(0x4a140a), heat);   // the depths ahead dissolve into violet haze; danger still turns it red          // warm amber haze, turning blood-red as the danger grows
   if (collapsed) C1.lerp(C2.setHex(0x4a3a27), Math.min(1, eventT * 1.4));
   scene.fog.color.copy(C1); scene.background.copy(C1);
   const fogNear = collapsed ? Math.max(4, 5 - eventT * 3) : 5, fogFar = collapsed ? Math.max(20, 29 - eventT * 10) : 29 - heat * 4;   // the way ahead half seen in the haze
   scene.fog.near = fogNear; scene.fog.far = fogFar;
   eyeMat.color.setHex(0x40ffd8).lerp(C2.setHex(0xff3a18), heat); if (collapsed) eyeMat.color.setHex(0xff2a10);
   const dim = collapsed ? Math.max(.7, 1 - eventT * .6) : 1;
-  C1.setHex(0xffa26a).lerp(C2.setHex(0xff6a34), collapsed ? .6 : heat * .8);   // wall fires: orange, not yellow
+  C1.setHex(0xff7a32).lerp(C2.setHex(0xff4a20), collapsed ? .6 : heat * .8);   // wall fires: orange, not yellow
   for (const f of flames) {
     // torch flicker: smooth waves that get livelier with depth. No frame-by-frame random jump, which strobed the light
     // on the walls beside each torch; that is kept for the collapse alone.
@@ -1844,18 +1844,18 @@ async function init() {
   renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
   renderer.outputColorSpace = THREE.SRGBColorSpace; renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = .9;
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-  scene = new THREE.Scene(); scene.background = new THREE.Color(0x34204e); scene.fog = new THREE.Fog(0x34204e, 5, 29);
+  scene = new THREE.Scene(); scene.background = new THREE.Color(0x1c2058); scene.fog = new THREE.Fog(0x1c2058, 5, 29);
   camera = new THREE.PerspectiveCamera(50, 16 / 9, .1, 36); clock = new THREE.Clock();
   try {
     composer = new EffectComposer(renderer); composer.addPass(new RenderPass(scene, camera));
     bloom = new UnrealBloomPass(new THREE.Vector2(512, 512), .45, .55, 1.7); composer.addPass(bloom);
     grade = new ShaderPass(GradeShader); composer.addPass(grade); composer.addPass(new OutputPass());
   } catch (e) { console.warn('post-processing unavailable', e); composer = null; }
-  scene.add(new THREE.HemisphereLight(0xece4dc, 0x5a3c2c, .34));             // warm fill: shadows stay readable, the edges sink into gloom
-  rim = new THREE.DirectionalLight(0xffc880, 1.1); rim.position.set(-2, 5, -8); scene.add(rim, rim.target);   // warm golden rim light from ahead: backlights him, the statues and the props
+  scene.add(new THREE.HemisphereLight(0x5a6ef0, 0x241c48, .85));               // mood: indigo light fills the halls             // warm fill: shadows stay readable, the edges sink into gloom
+  rim = new THREE.DirectionalLight(0x8a7cff, 1.0); rim.position.set(-2, 5, -8); scene.add(rim, rim.target);   // warm golden rim light from ahead: backlights him, the statues and the props
 
   // key light: warm, from above and behind the camera, and the one light that casts shadows
-  key = new THREE.SpotLight(0xffe4c8, 42, 22, .5, .8, 1.4); key.castShadow = true;
+  key = new THREE.SpotLight(0xa8b4ff, 42, 22, .5, .8, 1.4); key.castShadow = true;
   key.shadow.mapSize.set(1024, 1024); key.shadow.camera.near = 1; key.shadow.camera.far = 20; key.shadow.bias = -.0015; key.shadow.normalBias = .03; key.shadow.radius = 9;
   keyTarget = new THREE.Object3D(); key.target = keyTarget; scene.add(key, keyTarget);
   winLight = new THREE.PointLight(0xffd870, 0, 14, 1.6); scene.add(winLight);
