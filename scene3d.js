@@ -1819,7 +1819,15 @@ async function init() {
   { const { map } = paintedStone(), nrm = normalFromHeight(stoneHeight(512, 512, .8), 512, 512, 14); map.repeat.set(.6, .6); nrm.repeat.set(.6, .6);   // painted blocks, real stone grain
     mats.slab = std({ map, normalMap: nrm, normalScale: new THREE.Vector2(.7, .7), roughness: .4, vertexColors: true, color: 0xe2c4a4 });   // polished stone, a little short of glossy
     mats.grout = std({ color: 0x8a5630, roughness: 1 }); }        // warm, light mortar: soft joints, not black lines
-  mats.walls = [0, 1, 2, 3].map(() => { const { map, nrm } = carvedWall(); return std({ map, normalMap: nrm, normalScale: new THREE.Vector2(1.2, 1.2), roughness: .88 }); });
+  { // the walls' own texture (art/textures/wall-hieroglyphs.jpg): gilded stone carved with rows of hieroglyphs,
+    // one image per room wall, with a relief map made from it so the carving catches the torchlight
+    const tl = new THREE.TextureLoader(), [map, nrm] = await Promise.all(['wall-hieroglyphs.jpg', 'wall-hieroglyphs-normal.jpg'].map(f => tl.loadAsync('art/textures/' + f).catch(() => null)));
+    if (map && nrm) {
+      map.colorSpace = THREE.SRGBColorSpace; for (const t of [map, nrm]) { t.anisotropy = 8; t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; }
+      const m = std({ map, normalMap: nrm, normalScale: new THREE.Vector2(1.4, 1.4), roughness: .55, metalness: .35, color: 0xd8c8b0 });
+      mats.walls = [m, m, m, m];
+    } else mats.walls = [0, 1, 2, 3].map(() => { const { map, nrm } = carvedWall(); return std({ map, normalMap: nrm, normalScale: new THREE.Vector2(1.2, 1.2), roughness: .88 }); });   // fallback: generated carved walls
+  }
   { // the architecture in polished black granite inlaid with gold leaf, like the guardians
     const col = graniteColumnCanvas(), lin = graniteLintelCanvas();
     const grain = normalFromHeight(stoneHeight(256, 256, .5), 256, 256, 14); grain.repeat.set(2, 3);
@@ -1891,7 +1899,7 @@ async function init() {
 
   { const envTex = tex.env = torchlitEnvironment();
     for (const [m, k] of [[mats.gold, .8], [mats.goldSmooth, .9], [mats.coin, 1.2], [mats.coinPile, 1.1], [mats.heap, 1], [mats.heapCore, .5], [mats.brass, .9], [mats.bronze, .8],
-      [mats.column, .3], [mats.lintel, .3], [mats.columnRound, .06], [mats.papyrus, .3], [mats.coffin, .8], [mats.nemes, .6], [mats.lapis, .6], [mats.turq, .6], [mats.carnelian, .6], [mats.lapisGold, .6], [mats.eyeWhite, .4], [mats.marble, .7], [mats.chest, .6], [mats.capital, .35], [mats.binding, .35], [mats.pillar, .3], [mats.cornice, .35], [mats.ceil, .35], [mats.slab, .42], ...mats.walls.map(w => [w, .3])]) { m.envMap = envTex; m.envMapIntensity = k; m.needsUpdate = true; } }
+      [mats.column, .3], [mats.lintel, .3], [mats.columnRound, .06], [mats.papyrus, .3], [mats.coffin, .8], [mats.nemes, .6], [mats.lapis, .6], [mats.turq, .6], [mats.carnelian, .6], [mats.lapisGold, .6], [mats.eyeWhite, .4], [mats.marble, .7], [mats.chest, .6], [mats.capital, .35], [mats.binding, .35], [mats.pillar, .3], [mats.cornice, .35], [mats.ceil, .35], [mats.slab, .42], ...mats.walls.map(w => [w, .5])]) { m.envMap = envTex; m.envMapIntensity = k; m.needsUpdate = true; } }
   const loader = new GLTFLoader();
   // download progress for the loading screen: each file counts by its share of the total size (MB)
   const SHARE = { 'Moves.glb': .85, 'StatueBody.web.glb': .6, 'Explorer.web.glb': 1.65, 'anubis.glb': 4.5, 'vases.glb': .7, 'chest.glb': 1.1, 'sarcophagus.glb': 2.8, 'torch.glb': 1.9, 'brazier-tall.glb': 1.9, 'brazier-snake.glb': 2.3 }, got = {};
