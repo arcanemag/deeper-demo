@@ -1395,6 +1395,43 @@ function dropRock(x, y, z, s, mesh) {
 }
 
 // ---------- explorer ----------
+// Surface detail for his outfit and gear, generated in the shader from each surface's own (bind-pose) position,
+// since most of the gear has no texture coordinates: a weave and uneven tone for canvas, a fuzzy mottle for felt,
+// grain and scuffs for leather, twisted fibres for rope, fine scratches for brass. It bumps the normal (so the
+// light catches it), varies the colour and varies the shine, so nothing reads as smooth rubber.
+const DETAIL = {    // octave frequencies (per metre), bump, colour variation, roughness range, weave frequency and weight
+  canvas:  { f: [9, 26, 70], bump: .32, col: .12, rough: [.8, .97], weave: [0, 0] },
+  felt:    { f: [8, 30, 90], bump: .28, col: .1, rough: [.9, 1], weave: [0, 0] },
+  leather: { f: [7, 34, 110], bump: .35, col: .18, rough: [.4, .8], weave: [0, 0] },
+  rope:    { f: [10, 30, 80], bump: .45, col: .14, rough: [.85, 1], weave: [0, 0] },
+  brass:   { f: [5, 20, 120], bump: .12, col: .1, rough: [.22, .55], weave: [0, 0] },
+};
+function surfaceDetail(mat, kind) {
+  const d = DETAIL[kind]; if (!d || mat.userData.detail) return; mat.userData.detail = kind;
+  mat.onBeforeCompile = sh => {
+    Object.assign(sh.uniforms, { dF: { value: new THREE.Vector3(...d.f) }, dBump: { value: d.bump }, dCol: { value: d.col }, dRough: { value: new THREE.Vector2(...d.rough) }, dWeave: { value: new THREE.Vector2(...d.weave) } });
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vDP;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvDP = position;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
+      varying vec3 vDP; uniform vec3 dF; uniform float dBump, dCol; uniform vec2 dRough, dWeave;
+      float dh(vec3 p){ p = fract(p * .3183099 + .1); p *= 17.; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+      float dn(vec3 x){ vec3 i = floor(x), f = fract(x); f = f * f * (3. - 2. * f);
+        return mix(mix(mix(dh(i), dh(i + vec3(1,0,0)), f.x), mix(dh(i + vec3(0,1,0)), dh(i + vec3(1,1,0)), f.x), f.y),
+                   mix(mix(dh(i + vec3(0,0,1)), dh(i + vec3(1,0,1)), f.x), mix(dh(i + vec3(0,1,1)), dh(i + vec3(1,1,1)), f.x), f.y), f.z); }
+      float dHeight(){ vec3 p = vDP; float h = dn(p * dF.x) * .5 + dn(p * dF.y) * .32 + dn(p * dF.z) * .18;
+        if (dWeave.y > 0.) h += (sin(p.x * dWeave.x) * sin(p.y * dWeave.x) + sin(p.z * dWeave.x) * sin(p.y * dWeave.x * 1.03)) * .25 * dWeave.y;
+        return h; }`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+      float dTone = dn(vDP * dF.x * .6) * .7 + dn(vDP * dF.y) * .3; diffuseColor.rgb *= 1. + (dTone - .5) * dCol * 2.;`)
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+      roughnessFactor = mix(dRough.x, dRough.y, clamp(dn(vDP * dF.y * .5) * 1.2 - .1, 0., 1.)) * (roughnessFactor > .01 ? 1. : 0.) + (roughnessFactor > .01 ? 0. : roughnessFactor);`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+      { float h = dHeight(); vec3 dpx = dFdx(-vViewPosition), dpy = dFdy(-vViewPosition); float hx = dFdx(h), hy = dFdy(h);
+        vec3 r1 = cross(dpy, normal), r2 = cross(normal, dpx); float det = dot(dpx, r1);
+        vec3 grad = sign(det) * (hx * r1 + hy * r2) * dBump * .06; normal = normalize(abs(det) * normal - grad); }`);
+  };
+  mat.customProgramCacheKey = () => 'detail-' + kind; mat.needsUpdate = true;
+}
+const DETAIL_OF = { Canvas: 'canvas', CanvasDark: 'canvas', Bedroll: 'canvas', MI_Peasant: 'canvas', Felt: 'felt', Leather: 'leather', Band: 'leather', Canteen: 'canvas', Rope: 'rope', Brass: 'brass' };
 function play(name, { once = false, fade = .18, speed = 1 } = {}) {
   if (current === name || !actions[name]) return;
   const next = actions[name];
@@ -1824,6 +1861,7 @@ async function init() {
     const m = o.material;
     if (/Hair/i.test(m.name)) { m.color.setHex(0x4a2e18); m.transparent = false; m.alphaTest = .35; m.side = THREE.DoubleSide; m.depthWrite = true; }   // the pack's hair is grey, made to be tinted
     if (m.normalScale) m.normalScale.multiplyScalar(.8);
+    if (DETAIL_OF[m.name]) surfaceDetail(m, DETAIL_OF[m.name]);
     const tint = { Canvas: 0x6b5a34, CanvasDark: 0x4f4226, Bedroll: 0x7a3526, Leather: 0x4a2a13, Brass: 0xb58d3c, Rope: 0xa58c58, Canteen: 0x3f4d3c, Felt: 0x553a1c, Band: 0x1c1108 }[m.name]; if (tint) m.color.setHex(tint);
   });
   heroRoot = new THREE.Group(); heroRoot.add(hero); scene.add(heroRoot);
