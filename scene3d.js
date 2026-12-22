@@ -928,13 +928,13 @@ function torchlitEnvironment() {
 // big kohl-lined eyes, a striped lapis-and-gold headcloth with lappets, a cobra at the brow, a broad jewelled
 // collar, and the arms crossed over the chest holding the crook and flail. Built facing +z on a low plinth.
 // "Sarcophagus, 21st Dyn. Chest E.05884" by the Royal Museums of Art and History (Sketchfab, CC BY 4.0 —
-// art/3d/sarcophagus/CREDITS.txt): a long painted coffin box. Normalised on load to lie along z, SARC.L long, base at 0.
-const SARC = { src: null, L: 2.4 };
+// art/3d/sarcophagus/CREDITS.txt): an open, empty coffin trough painted all round with scenes and text. Normalised on load to lie along z, SARC.L long, base at 0.
+const SARC = { src: null, L: 2.6 };
 function makeSarcophagus() {
   if (SARC.src) {
     const g = new THREE.Group();
-    box(g, mats.pillar, .9, .36, SARC.L + .2, 0, .18, 0, true); box(g, mats.gold, .94, .03, SARC.L + .24, 0, .36, 0);
-    const c = SARC.src.clone(true); c.position.y = .375; g.add(c);
+    box(g, mats.pillar, 1.0, .2, SARC.L + .2, 0, .1, 0, true); box(g, mats.gold, 1.04, .03, SARC.L + .24, 0, .2, 0);
+    const c = SARC.src.clone(true); c.position.y = .215; g.add(c);
     return g;
   }
   const g = new THREE.Group();
@@ -1868,12 +1868,12 @@ async function init() {
       [mats.column, .3], [mats.lintel, .3], [mats.columnRound, .06], [mats.papyrus, .3], [mats.coffin, .8], [mats.nemes, .6], [mats.lapis, .6], [mats.turq, .6], [mats.carnelian, .6], [mats.lapisGold, .6], [mats.eyeWhite, .4], [mats.marble, .7], [mats.chest, .6], [mats.capital, .35], [mats.binding, .35], [mats.pillar, .3], [mats.cornice, .35], [mats.ceil, .35], [mats.slab, .42], ...mats.walls.map(w => [w, .3])]) { m.envMap = envTex; m.envMapIntensity = k; m.needsUpdate = true; } }
   const loader = new GLTFLoader();
   // download progress for the loading screen: each file counts by its share of the total size (MB)
-  const SHARE = { 'Moves.glb': .85, 'StatueBody.web.glb': .6, 'Explorer.web.glb': 1.65, 'anubis.glb': 4.5, 'vases.glb': .7, 'chest.glb': 1.1, 'torch.glb': 1.9 }, got = {};
+  const SHARE = { 'Moves.glb': .85, 'StatueBody.web.glb': .6, 'Explorer.web.glb': 1.65, 'anubis.glb': 4.5, 'vases.glb': .7, 'chest.glb': 1.1, 'sarcophagus.glb': 2.8, 'torch.glb': 1.9 }, got = {};
   const load = url => { const k = url.split('/').pop();
     const tell = f => { got[k] = f; let s = 0, t = 0; for (const n in SHARE) { s += (got[n] || 0) * SHARE[n]; t += SHARE[n]; } document.dispatchEvent(new CustomEvent('scene3d-progress', { detail: s / t })); };
     return loader.loadAsync(url, e => { if (e.total) tell(e.loaded / e.total); }).then(g => { tell(1); return g; }); };
   const [lib, statueBody, anubis, vases, chests, sarcGltf, torchGltf] = await Promise.all([load('art/3d/explorer/Moves.glb'), load('art/3d/explorer/StatueBody.web.glb').catch(() => null),
-    load('art/3d/anubis/anubis.glb').catch(() => null), load('art/3d/pottery/vases.glb').catch(() => null), load('art/3d/chest/chest.glb').catch(() => null), null, load('art/3d/torch/torch.glb').catch(() => null)]);
+    load('art/3d/anubis/anubis.glb').catch(() => null), load('art/3d/pottery/vases.glb').catch(() => null), load('art/3d/chest/chest.glb').catch(() => null), load('art/3d/sarcophagus/sarcophagus.glb').catch(() => null), load('art/3d/torch/torch.glb').catch(() => null)]);
   if (sarcGltf) {      // lie it along z, SARC.L long, base on the ground, centred
     const o = sarcGltf.scene, b = new THREE.Box3().setFromObject(o), sz = b.getSize(new THREE.Vector3());
     if (sz.x > sz.z) o.rotation.y = Math.PI / 2;
