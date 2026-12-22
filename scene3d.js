@@ -2250,8 +2250,12 @@ async function init() {
 // across his body, and a coiled bullwhip hangs at his right hip. Everything is placed in his idle pose and then
 // handed to a bone (pelvis or chest), so it moves with him.
 function dressHero() {
-  const HIDE = /^Explorer_(Pack|PackBrass|PackFlap|PackLeather|Bedroll|Canteen|Rope)$/;
+  const HIDE = /^Explorer_(Bedroll|Canteen|Rope)$/;          // his backpack stays; its bedroll, canteen and rope go
   hero.traverse(o => { if (o.isMesh && HIDE.test(o.name)) o.visible = false; });
+  // the pack's shoulder straps were fitted to his shirt: lift them out over the jacket's thickness
+  hero.traverse(o => { if (!o.isMesh || o.name !== 'Explorer_PackLeather') return; const a = o.geometry.attributes.position;
+    for (let i = 0; i < a.count; i++) { const x = a.getX(i), y = a.getY(i), z = a.getZ(i), d = Math.hypot(x, z + .03) || 1;   // moved out from his spine as a whole, so they keep their thickness
+      a.setXYZ(i, x + x / d * .02, y + (y > 1.5 ? .006 : 0), z + (z + .03) / d * .02); } a.needsUpdate = true; });
   // the hat sat high and wide: shrink it round the base of its crown and seat it lower on his head (bind-pose units, metres)
   hero.traverse(o => { if (!o.isMesh || !/^Explorer_Hat/.test(o.name)) return; const a = o.geometry.attributes.position;
     for (let i = 0; i < a.count; i++) a.setXYZ(i, a.getX(i) * .84, 1.725 + (a.getY(i) - 1.76) * .84, -.03 + (a.getZ(i) + .03) * .84);
@@ -2285,7 +2289,7 @@ function dressHero() {
     g.strokeStyle = 'rgba(20,10,4,.35)'; g.lineWidth = 1;
     for (let i = 0; i < 60; i++) { const x = Math.random() * 256, y = Math.random() * 256; g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo(x + rnd(-20, 20), y + rnd(-6, 6), x + rnd(-30, 30), y + rnd(-10, 10)); g.stroke(); }
     const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; return t; })();
-  const jacketM = new THREE.MeshStandardMaterial({ map: hide, color: 0xffffff, roughness: .42, metalness: 0 }), jackets = [];
+  const jacketM = new THREE.MeshStandardMaterial({ map: hide, color: 0xffffff, roughness: .66, metalness: 0 }), jackets = [];
   hero.traverse(o => { if (o.isSkinnedMesh && /Male_Peasant_(Body|Arms)/.test(o.name + ' ' + o.parent.name)) jackets.push(o); });
   // his arm bones in the bind pose (arms straight out along x), measured from the model: shoulder, elbow, wrist
   const ARM_X = [.192, .443, .683], ARM_Y = 1.456, ARM_Z = -.068;
@@ -2352,7 +2356,7 @@ function dressHero() {
     pts.unshift(sh.clone().addScaledVector(up, .02)); pts.push(top.clone().addScaledVector(d, .02));
     strap.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 40, .016, 6), leather)); }
   // the jacket's collar, turned up round the back of his neck
-  const neck = W('neck_01'), collar = new THREE.Mesh(new THREE.CylinderGeometry(.115, .13, .09, 20, 1, true, Math.PI * .2, Math.PI * 1.6), new THREE.MeshStandardMaterial({ map: hide, roughness: .45, side: THREE.DoubleSide }));
+  const neck = W('neck_01'), collar = new THREE.Mesh(new THREE.CylinderGeometry(.115, .13, .09, 20, 1, true, Math.PI * .2, Math.PI * 1.6), new THREE.MeshStandardMaterial({ map: hide, roughness: .66, side: THREE.DoubleSide }));
   basis(collar, side, up, fwd); collar.rotateY(Math.PI); collar.position.copy(neck).addScaledVector(up, -.03).addScaledVector(fwd, -.015); collar.rotateX(-.12);
   scene.add(collar); hero.getObjectByName('spine_03').attach(collar);
   for (const o of [whip, satchel, strap]) o.traverse(m => { if (m.isMesh) m.castShadow = true; });
