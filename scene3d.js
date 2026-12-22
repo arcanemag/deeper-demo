@@ -1825,7 +1825,7 @@ function step(dt, real = dt) {
   C1.setHex(0x0f3436).lerp(C2.setHex(0x4a140a), heat);   // the depths ahead dissolve into dark teal haze; danger still turns it red          // warm amber haze, turning blood-red as the danger grows
   if (collapsed) C1.lerp(C2.setHex(0x4a3a27), Math.min(1, eventT * 1.4));
   scene.fog.color.copy(C1); scene.background.copy(C1);
-  const fogNear = collapsed ? Math.max(4, 5 - eventT * 3) : 5, fogFar = collapsed ? Math.max(20, 29 - eventT * 10) : 29 - heat * 4;   // the way ahead half seen in the haze
+  const fogNear = collapsed ? Math.max(4, 12 - eventT * 8) : 12, fogFar = collapsed ? Math.max(20, 34 - eventT * 10) : 34 - heat * 4;   // clear in the room he stands in; the haze starts past it   // the way ahead half seen in the haze
   scene.fog.near = fogNear; scene.fog.far = fogFar;
   eyeMat.color.setHex(0x40ffd8).lerp(C2.setHex(0xff3a18), heat); if (collapsed) eyeMat.color.setHex(0xff2a10);
   const dim = collapsed ? Math.max(.7, 1 - eventT * .6) : 1;
@@ -1849,7 +1849,8 @@ function step(dt, real = dt) {
   }
 
   stepCreatures(dt);
-  for (const m of mists) { const u = m.userData; m.position.x = u.x0 + Math.sin(now * .0002 * u.sp * 3 + u.ph) * .8; m.material.rotation = Math.sin(now * .0001 + u.ph) * .2; }
+  for (const m of mists) { const u = m.userData; m.position.x = u.x0 + Math.sin(now * .0002 * u.sp * 3 + u.ph) * .8; m.material.rotation = Math.sin(now * .0001 + u.ph) * .2;
+    u.op0 = u.op0 ?? m.material.opacity; m.getWorldPosition(V); m.material.opacity = u.op0 * THREE.MathUtils.smoothstep(camZ - V.z, 11, 17); }   // only in the rooms ahead
   // dust motes drifting in the torchlight (they wrap around the camera, so there are always some)
   { const p = motes.pos.array, v = motes.v;
     for (let i = 0; i < motes.n; i++) { const j = i * 3;
@@ -1903,7 +1904,7 @@ async function init() {
   renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
   renderer.outputColorSpace = THREE.SRGBColorSpace; renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = .9;
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-  scene = new THREE.Scene(); scene.background = new THREE.Color(0x0f3436); scene.fog = new THREE.Fog(0x0f3436, 5, 29);
+  scene = new THREE.Scene(); scene.background = new THREE.Color(0x0f3436); scene.fog = new THREE.Fog(0x0f3436, 12, 34);
   camera = new THREE.PerspectiveCamera(50, 16 / 9, .1, 36); clock = new THREE.Clock();
   try {
     composer = new EffectComposer(renderer); composer.addPass(new RenderPass(scene, camera));
