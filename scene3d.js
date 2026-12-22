@@ -1788,7 +1788,7 @@ async function init() {
     // glazed and vivid: the paint richer and more saturated, a glossy clear coat over it that mirrors the torchlit room
     vases.scene.traverse(o => { if (!o.isMesh) return; o.castShadow = o.receiveShadow = true; POTS.list.push(o);
       const m = o.material; o.material = new THREE.MeshPhysicalMaterial({ map: vivid(m.map), normalMap: m.normalMap, normalScale: new THREE.Vector2(.7, .7), aoMap: m.aoMap,
-        roughness: .38, metalness: 0, clearcoat: 1, clearcoatRoughness: .12, envMap: tex.env, envMapIntensity: .9 }); });
+        roughness: .38, metalness: 0, clearcoat: 1, clearcoatRoughness: .12, envMap: tex.env, envMapIntensity: .9, color: 0x8a7a70 }); });   // a deeper, richer body
     const tallest = Math.max(...POTS.list.map(m => new THREE.Box3().setFromObject(m).getSize(V).y));
     POTS.list = POTS.list.map(m => { m.parent.remove(m); m.position.set(0, 0, 0); return m; }); POTS.k = POTS.H / tallest;
   }
