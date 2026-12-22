@@ -1052,6 +1052,20 @@ function makePapyrus(shaftH, broken = false) {
   return g;
 }
 function makeColumn(height, broken) { return makePapyrus(height, broken); }
+// A drum that has broken out of a column: the shaft weathered and a little uneven, both ends snapped off into
+// jagged, stepped breaks with a chipped rim, so it reads as heavy stone rather than a smooth tube.
+function brokenDrumGeo() {
+  const prof = [[0, -1.5], [.12, -1.5], [.24, -1.5], [.36, -1.5], [.44, -1.5], [.47, -1.42], [.49, -1.2], [.5, -.6], [.495, 0], [.485, .6], [.47, 1.2], [.45, 1.42], [.42, 1.5], [.3, 1.5], [.18, 1.5], [.06, 1.5], [0, 1.5]];
+  const geo = lobed(lathe(prof, 48), 8, .05), p = geo.attributes.position, v = new THREE.Vector3(), seed = rnd(0, 9);
+  const noise = (a, r, k) => Math.sin(a * 3 + seed + k) * .5 + Math.sin(a * 7.3 + seed * 2 + k) * .3 + Math.sin(r * 9 + a * 2 + k) * .25;
+  for (let i = 0; i < p.count; i++) {
+    v.fromBufferAttribute(p, i); const a = Math.atan2(v.x, v.z), r = Math.hypot(v.x, v.z), end = Math.abs(v.y) > 1.35 ? Math.sign(v.y) : 0;
+    if (end) { v.y += end * (noise(a, r, end * 4) * .16 - .05); const chip = Math.max(0, noise(a * 2, 0, end * 9)) * .06; if (r > .38) { v.x *= 1 - chip; v.z *= 1 - chip; } }
+    else { const w = 1 + noise(a * 1.7, v.y, 2) * .012 + Math.sin(v.y * 6 + a * 4) * .006; v.x *= w; v.z *= w; }   // weathered, a little uneven
+    p.setXYZ(i, v.x, v.y, v.z);
+  }
+  geo.computeVertexNormals(); return geo;
+}
 // ---------- pharaoh statue ----------
 // A real human figure (art/3d/explorer/StatueBody.web.glb) is posed seated with a clip from the animation
 // library, the pose is frozen into plain geometry once, and every statue is that geometry in stone,
@@ -1265,7 +1279,7 @@ function buildKit(i, g) {
   const X = HALF_W;
   if (i === 0) {            // guardians: two seated statues watching the path
     for (const s of [-1, 1]) {
-      const st = ANUBIS.src ? makeAnubis() : makeStatue(); st.position.set(s * (X - 1.0), 0, -9.7); st.rotation.y = -s * .6; k.add(st);
+      const st = ANUBIS.src ? makeAnubis() : makeStatue(); st.position.set(s * (X - 1.0), 0, -9.7); k.add(st);   // facing straight down the corridor, square to the walls
       if (ANUBIS.src) { const glow = sprite(tex.goldGlow, { opacity: .18 }); glow.position.set(s * (X - 1.0), .7, -9.7 + .8); glow.scale.set(2.4, 1, 1); k.add(glow); }
     }
     makeHeap(.5, k, -(X - 1.0), -3.0); const u0 = makeUrn(1.1); u0.position.set(X - .8, 0, -3.2); k.add(u0);
@@ -1714,7 +1728,9 @@ async function init() {
   Object.assign(mats, { clay: std({ map: potteryTexture('#a8603a', '#3a2010', '#ead6a4'), roughness: .72, side: THREE.DoubleSide }), clay2: std({ map: potteryTexture('#2c7c84', '#c99a2e', '#0f2f3a'), roughness: .32, side: THREE.DoubleSide }),
     plank: std({ map: plankTexture(), roughness: .8, side: THREE.DoubleSide }), coffin: std({ map: coffinTexture(), roughness: .42, metalness: .35 }),
     goldSmooth: new THREE.MeshStandardMaterial({ color: 0xf0bd58, metalness: 1, roughness: .26 }), dark: std({ color: 0x14100c, roughness: .5 }),
-    columnRound: (() => { const c = drumCanvas(), map = finish(c), mr = goldLeaf(c, .32); map.repeat.set(2, 1); mr.repeat.set(2, 1); return new THREE.MeshStandardMaterial({ map, roughnessMap: mr, metalnessMap: mr, roughness: 1, metalness: 1 }); })(), sand: new THREE.MeshStandardMaterial({ map: sandTex, transparent: true, opacity: .75, color: 0xcbb590, depthWrite: false, roughness: 1, polygonOffset: true, polygonOffsetFactor: -2 }),
+    // the drums: honed, grainy stone, not plastic
+    columnRound: (() => { const c = drumCanvas(), map = finish(c), mr = goldLeaf(c, .86), grain = normalFromHeight(stoneHeight(256, 256, 1.2), 256, 256, 16); map.repeat.set(2, 1); mr.repeat.set(2, 1); grain.repeat.set(3, 4);
+      return new THREE.MeshStandardMaterial({ map, roughnessMap: mr, metalnessMap: mr, roughness: 1, metalness: 1, normalMap: grain, normalScale: new THREE.Vector2(1.2, 1.2), color: 0xb8aea4 }); })(), sand: new THREE.MeshStandardMaterial({ map: sandTex, transparent: true, opacity: .75, color: 0xcbb590, depthWrite: false, roughness: 1, polygonOffset: true, polygonOffsetFactor: -2 }),
     gems: [0xb3361c, 0x2fb3a5, 0x23439c].map(c => new THREE.MeshStandardMaterial({ color: c, emissive: c, emissiveIntensity: .35, roughness: .15, metalness: .2, flatShading: true })) });
   mats.rubble = std({ map: carved, bumpMap: carved, bumpScale: 1.2, roughness: .95, color: 0xa48a66 });
   mats.rock = mats.rubble;
@@ -1734,7 +1750,7 @@ async function init() {
     stick: new THREE.CylinderGeometry(.06, .09, .9, 6), cup: new THREE.CylinderGeometry(.16, .08, .2, 8),
     heap: new THREE.SphereGeometry(1, 14, 6, 0, Math.PI * 2, 0, Math.PI / 2), coin: new THREE.LatheGeometry([[0, -.0125], [.077, -.0125], [.086, 0], [.077, .0125], [0, .0125]].map(p => new THREE.Vector2(p[0], p[1])), 12),   // rounded rim, 96 triangles rock: rockGeo(1),
     nemes: new THREE.CylinderGeometry(.36, .62, .82, 4), eye: new THREE.SphereGeometry(.045, 8, 6), ball: new THREE.SphereGeometry(1, 12, 10),
-    sarc: new THREE.CylinderGeometry(.66, .44, 2.9, 6), column: lobed(lathe([[0, -1.5], [.44, -1.5], [.47, -1.45], [.5, -1.3], [.48, 1.3], [.45, 1.45], [.42, 1.5], [0, 1.5]], 40)),   // a drum of the papyrus shaft disc: new THREE.CylinderGeometry(.5, .5, .1, 24),
+    sarc: new THREE.CylinderGeometry(.66, .44, 2.9, 6), column: brokenDrumGeo(),                                                // a broken drum of a column: weathered, its ends jagged disc: new THREE.CylinderGeometry(.5, .5, .1, 24),
     shaft: new THREE.CylinderGeometry(.35, 1.7, HEIGHT, 40, 8, true),
     urn: new THREE.LatheGeometry([[0, 0], [.14, 0], [.165, .03], [.13, .07], [.2, .2], [.3, .42], [.335, .6], [.3, .78], [.2, .9], [.13, .96], [.12, 1.04], [.17, 1.1], [.19, 1.125], [.16, 1.125], [.1, 1.06]].map(p => new THREE.Vector2(p[0], p[1])), 24),
     lug: new THREE.TorusGeometry(.075, .02, 6, 12, Math.PI), goblet: new THREE.LatheGeometry([[0, 0], [.07, 0], [.075, .015], [.02, .04], [.018, .14], [.05, .17], [.085, .28], [.09, .3], [.075, .3], [.04, .19], [0, .18]].map(p => new THREE.Vector2(p[0], p[1])), 14), gem: new THREE.OctahedronGeometry(.05),
@@ -1755,7 +1771,7 @@ async function init() {
 
   { const envTex = tex.env = torchlitEnvironment();
     for (const [m, k] of [[mats.gold, .8], [mats.goldSmooth, .9], [mats.coin, 1.2], [mats.coinPile, 1.1], [mats.heap, 1], [mats.heapCore, .5], [mats.brass, .9], [mats.bronze, .8],
-      [mats.column, .3], [mats.lintel, .3], [mats.columnRound, .3], [mats.papyrus, .3], [mats.marble, .7], [mats.chest, .6], [mats.capital, .35], [mats.binding, .35], [mats.pillar, .3], [mats.cornice, .35], [mats.ceil, .35], [mats.slab, 0], ...mats.walls.map(w => [w, .3])]) { m.envMap = envTex; m.envMapIntensity = k; m.needsUpdate = true; } }
+      [mats.column, .3], [mats.lintel, .3], [mats.columnRound, .06], [mats.papyrus, .3], [mats.marble, .7], [mats.chest, .6], [mats.capital, .35], [mats.binding, .35], [mats.pillar, .3], [mats.cornice, .35], [mats.ceil, .35], [mats.slab, 0], ...mats.walls.map(w => [w, .3])]) { m.envMap = envTex; m.envMapIntensity = k; m.needsUpdate = true; } }
   const loader = new GLTFLoader();
   // download progress for the loading screen: each file counts by its share of the total size (MB)
   const SHARE = { 'Moves.glb': .85, 'StatueBody.web.glb': .6, 'Explorer.web.glb': 1.65, 'anubis.glb': 4.5, 'vases.glb': .7, 'chest.glb': 1.1 }, got = {};
