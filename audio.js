@@ -13,7 +13,7 @@
   const DIR = 'audio/sfx/';
   // background music: path of one looping track (mp3/ogg/m4a), or '' for none. It plays on the music bus,
   // drops away during a collapse and stops with the mute button like everything else.
-  const MUSIC = 'audio/music/osiris_tomb_loop.mp3';
+  const MUSIC = 'audio/music/deeper_music_embers_game_v001.wav'; // Previous track: audio/music/osiris_tomb_loop.mp3
   // sound name -> sample files (several = variations, never the same one twice running)
   const FILES = {
     // the run: real footsteps on stone (Fantozzi, CC0, see sfx/steps/STEPS-LICENSE.txt; FLAC, which every iPhone decodes)
