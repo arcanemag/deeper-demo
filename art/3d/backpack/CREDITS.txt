@@ -1,0 +1,11 @@
+Model Information:
+* title:	Traveler's backpack Dnd
+* source:	https://sketchfab.com/3d-models/travelers-backpack-dnd-eff643eabe034f5c92e7cf2f175ff782
+* author:	efforya (https://sketchfab.com/efforya)
+
+Model License:
+* license type:	CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
+* requirements:	Author must be credited. Commercial use is allowed.
+
+Changes made for DEEPER: converted to GLB with 512 px textures; its loose shoulder straps cut off and replaced with
+straps fitted over the explorer's shoulders; scaled and set on his back. Credited in How to Play.

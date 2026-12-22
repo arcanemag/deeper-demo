@@ -68,6 +68,7 @@ let torchObj = null, torchHome = null, torchFall = null, loot = null, lootHand =
 const LIE = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, .7, Math.PI / 2 - .06));   // a torch lying on the floor
 const Q = new THREE.Quaternion();
 let shake = 0, heat = 0, collapsed = false, cheering = false, eventT = 0, nextRumble = 6, stepT = 0;
+let packModel = null;     // his rucksack: "Traveler's backpack Dnd" by efforya (art/3d/backpack/CREDITS.txt); ?pack=built for the one built to fit
 let key, keyTarget, rim, winLight, farGlow, eyeMat, motes, embers, grit, mats, tex = {};
 const segs = [], rocks = [], coins = [], flames = [], glints = [], clouds = [], mists = [];
 const cam = { x: 0, lx: 0, y: 3.1, z: 6.2, ly: 1.0, lz: -3.5, fov: 50 }, camT = { ...cam };
@@ -1561,8 +1562,15 @@ function buildSegment() {
   { const th = put(g, G.torusRod, mats.binding, 0, 4.75, -ROOM + 1.22, true); th.scale.y = 4.4; th.rotation.z = Math.PI / 2; }   // and across the top
   box(g, mats.gold, DOOR * 2, .2, 1.3, 0, 4.6, -ROOM + .6);
   put(g, G.cornice, mats.cornice, 0, HEIGHT - .52, -ROOM + 1.2, true);                          // gorge cornice over the doorway
-  // on the lintel this room's emblem, one of them shown per room
-  g.userData.emblems = EMBLEMS.list.map(e => { const o = e.clone(true); o.position.set(0, 5.2, -ROOM + 1.22); o.visible = false; g.add(o); return o; });
+  // on the lintel this room's emblem, one of them shown per room, on a dark turquoise plaque rimmed in gold so the
+  // bronze symbol reads against the carved stone
+  if (!G.plaque) { const oval = (rx, ry) => { const sh = new THREE.Shape(); sh.absellipse(0, 0, rx, ry, 0, Math.PI * 2); return sh; };
+    const ex = { depth: .03, bevelEnabled: true, bevelThickness: .015, bevelSize: .015, bevelSegments: 3, curveSegments: 48 };
+    G.plaque = new THREE.ExtrudeGeometry(oval(.8, .44), ex); G.plaqueRim = new THREE.ExtrudeGeometry(oval(.86, .5), { ...ex, depth: .02 });
+    mats.plaque = new THREE.MeshStandardMaterial({ color: 0x0c2a2b, roughness: .55, metalness: .1 });
+    mats.plaqueRim = new THREE.MeshStandardMaterial({ color: 0xc99a44, roughness: .35, metalness: .85, envMap: tex.env, envMapIntensity: .6 }); }
+  put(g, G.plaqueRim, mats.plaqueRim, 0, 5.2, -ROOM + 1.2); put(g, G.plaque, mats.plaque, 0, 5.2, -ROOM + 1.215);
+  g.userData.emblems = EMBLEMS.list.map(e => { const o = e.clone(true); o.position.set(0, 5.2, -ROOM + 1.265); o.visible = false; g.add(o); return o; });
   addGlint(g, 0, 5.16, -ROOM + 1.4, .9);
   { // a cool beam from a gap in the roof: a real light making a pool on the floor, and its shaft in the haze
     const z = -ROOM * .58, x = 0, sp = new THREE.SpotLight(0x7fe0e0, 22, 9, .38, .9, 1.2);   // centred over the walkway
@@ -2129,7 +2137,7 @@ async function init() {
       [mats.column, .3], [mats.jamb, .3], [mats.lintel, .3], [mats.columnRound, .06], [mats.papyrus, .3], [mats.coffin, .8], [mats.nemes, .6], [mats.lapis, .6], [mats.turq, .6], [mats.carnelian, .6], [mats.lapisGold, .6], [mats.eyeWhite, .4], [mats.marble, .4], [mats.chest, .6], [mats.capital, .35], [mats.binding, .35], [mats.pillar, .3], [mats.cornice, .35], [mats.ceil, .35], [mats.slab, .42], ...mats.walls.map(w => [w, .5])]) { m.envMap = envTex; m.envMapIntensity = k; m.needsUpdate = true; } }
   const loader = new GLTFLoader();
   // download progress for the loading screen: each file counts by its share of the total size (MB)
-  const SHARE = { 'Moves.glb': .85, 'StatueBody.web.glb': .6, 'Explorer.web.glb': 1.65, 'anubis.glb': 4.5, 'vases.glb': .7, 'chest.glb': 1.1, 'sarcophagus.glb': 2.8, 'torch.glb': 1.9, 'brazier-snake.glb': 2.3, 'pillar.glb': 2.5, 'scorpion.glb': 3, 'snakes.glb': 4.4, 'udjat.glb': 2.3, 'horus.glb': .5, 'ankh.glb': .3, 'uraeus.glb': .2 }, got = {};
+  const SHARE = { 'Moves.glb': .85, 'StatueBody.web.glb': .6, 'Explorer.web.glb': 1.65, 'anubis.glb': 4.5, 'vases.glb': .7, 'chest.glb': 1.1, 'sarcophagus.glb': 2.8, 'torch.glb': 1.9, 'brazier-snake.glb': 2.3, 'pillar.glb': 2.5, 'scorpion.glb': 3, 'snakes.glb': 4.4, 'udjat.glb': 2.3, 'horus.glb': .5, 'ankh.glb': .3, 'uraeus.glb': .2, 'traveler.glb': .2 }, got = {};
   const load = url => { const k = url.split('/').pop();
     const tell = f => { got[k] = f; let s = 0, t = 0; for (const n in SHARE) { s += (got[n] || 0) * SHARE[n]; t += SHARE[n]; } document.dispatchEvent(new CustomEvent('scene3d-progress', { detail: s / t })); };
     return loader.loadAsync(url, e => { if (e.total) tell(e.loaded / e.total); }).then(g => { tell(1); return g; }); };
@@ -2196,6 +2204,8 @@ async function init() {
   // tools/build_explorer.py; his movements come from the animation library, which shares the skeleton.
   // (Allyce, setupAllyce below, stood in for him for a while; he is back as the hero)
   const gltf = await load('art/3d/explorer/Explorer.web.glb');
+  // his rucksack (?pack=built shows the one built to fit instead)
+  { const k = new URLSearchParams(location.search).get('pack') || 'traveler'; if (k === 'traveler') { const p = await load('art/3d/backpack/' + k + '.glb').catch(() => null); if (p) packModel = { name: k, scene: p.scene }; } }
   hero = gltf.scene; hero.scale.setScalar(HERO_SCALE);
   hero.traverse(o => {
     if (!o.isMesh) return;
@@ -2250,7 +2260,7 @@ async function init() {
 // across his body, and a coiled bullwhip hangs at his right hip. Everything is placed in his idle pose and then
 // handed to a bone (pelvis or chest), so it moves with him.
 function dressHero() {
-  const HIDE = /^Explorer_(Pack|PackBrass|PackFlap|PackLeather|Bedroll|Canteen|Rope)$/;
+  const HIDE = /^Explorer_(Pack|PackBrass|PackFlap|PackLeather|Bedroll|Canteen|Rope|Pouch|PouchFlap|PouchStud)$/;   // the old box pack: a new one is built below, fitted to his back
   hero.traverse(o => { if (o.isMesh && HIDE.test(o.name)) o.visible = false; });
   // the hat sat high and wide: shrink it round the base of its crown and seat it lower on his head (bind-pose units, metres)
   hero.traverse(o => { if (!o.isMesh || !/^Explorer_Hat/.test(o.name)) return; const a = o.geometry.attributes.position;
@@ -2285,7 +2295,7 @@ function dressHero() {
     g.strokeStyle = 'rgba(20,10,4,.35)'; g.lineWidth = 1;
     for (let i = 0; i < 60; i++) { const x = Math.random() * 256, y = Math.random() * 256; g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo(x + rnd(-20, 20), y + rnd(-6, 6), x + rnd(-30, 30), y + rnd(-10, 10)); g.stroke(); }
     const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; return t; })();
-  const jacketM = new THREE.MeshStandardMaterial({ map: hide, color: 0xffffff, roughness: .42, metalness: 0 }), jackets = [];
+  const jacketM = new THREE.MeshStandardMaterial({ map: hide, color: 0xffffff, roughness: .66, metalness: 0 }), jackets = [];
   hero.traverse(o => { if (o.isSkinnedMesh && /Male_Peasant_(Body|Arms)/.test(o.name + ' ' + o.parent.name)) jackets.push(o); });
   // his arm bones in the bind pose (arms straight out along x), measured from the model: shoulder, elbow, wrist
   const ARM_X = [.192, .443, .683], ARM_Y = 1.456, ARM_Z = -.068;
@@ -2343,21 +2353,126 @@ function dressHero() {
   // its strap: from the right shoulder, diagonally down across his back and his chest to the bag, laid on the
   // surface of his jacket (found by casting rays at him in this pose) so it never sinks into him
   const top = satchel.position.clone().addScaledVector(up, .12), sh = cr.clone().addScaledVector(up, .12).addScaledVector(side, .03);
-  const body = []; hero.traverse(o => { if (o.isSkinnedMesh && /_Jacket$/.test(o.name)) body.push(o); });
+  const body = []; hero.traverse(o => { if (o.isSkinnedMesh && o.visible && /Male_Peasant_(Body|Legs)|_Jacket$/.test(o.name)) body.push(o); });   // jacket, and the shirt and trousers below its hem
+  const ahead0 = () => Math.sign(W('ball_l').sub(W('foot_l')).dot(fwd)) || 1;
   const R = new THREE.Raycaster(), strap = new THREE.Group();
-  for (const k of [-1, 1]) { const d = fwd.clone().multiplyScalar(k), pts = [];
+  for (const k of [ahead0()]) { const d = fwd.clone().multiplyScalar(k), pts = [];   // only down his front: across his back it looked like a worm
     for (let i = 0; i <= 10; i++) { const t = i / 10, p = sh.clone().lerp(top, t); p.y = THREE.MathUtils.lerp(sh.y, top.y, t);
       R.set(p.clone().addScaledVector(d, 1), d.clone().negate()); const h = R.intersectObjects(body, false)[0];
-      pts.push(h ? h.point.addScaledVector(d, .018) : p.clone().addScaledVector(d, .2)); }
+      pts.push(h ? h.point.addScaledVector(d, .018) : p.clone()); }        // past his side (by the bag) it runs straight to the bag
     pts.unshift(sh.clone().addScaledVector(up, .02)); pts.push(top.clone().addScaledVector(d, .02));
     strap.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 40, .016, 6), leather)); }
   // the jacket's collar, turned up round the back of his neck
-  const neck = W('neck_01'), collar = new THREE.Mesh(new THREE.CylinderGeometry(.115, .13, .09, 20, 1, true, Math.PI * .2, Math.PI * 1.6), new THREE.MeshStandardMaterial({ map: hide, roughness: .45, side: THREE.DoubleSide }));
+  const neck = W('neck_01'), collar = new THREE.Mesh(new THREE.CylinderGeometry(.115, .13, .09, 20, 1, true, Math.PI * .2, Math.PI * 1.6), new THREE.MeshStandardMaterial({ map: hide, roughness: .66, side: THREE.DoubleSide }));
   basis(collar, side, up, fwd); collar.rotateY(Math.PI); collar.position.copy(neck).addScaledVector(up, -.03).addScaledVector(fwd, -.015); collar.rotateX(-.12);
   scene.add(collar); hero.getObjectByName('spine_03').attach(collar);
+  // his rucksack, built to fit: its inner face is shaped from where rays find the jacket across his back, so it hugs
+  // the curve of his shoulder blades and waist; the outside is a padded canvas pillow with a flap, two buckled
+  // straps and brass buckles. The shoulder straps are laid on the jacket the same way, over his shoulders and down
+  // his chest, and back under his arms to the bottom of the pack.
+  {
+    const ahead = W('ball_l').sub(W('foot_l')).setY(0).normalize(), back = ahead.clone().negate();   // the way he faces, from his toes
+    const lat = new THREE.Vector3().crossVectors(up, back).normalize();
+    const torso = hero.getObjectByName('Male_Peasant_Body_Jacket'), R = new THREE.Raycaster(), shirt = hero.getObjectByName('Male_Peasant_Body');
+    const shoulderY = W('upperarm_l').y, TOP = shoulderY - .1, BOT = TOP - .5, HALF = .2, DEPTH = .17;
+    const onBack = (x, y) => { const base = chest.clone().addScaledVector(lat, x).setY(y);
+      R.set(base.clone().addScaledVector(back, 1), ahead); const h = torso && R.intersectObject(torso, false)[0];
+      return h ? h.point : base.addScaledVector(back, .16); };
+    const canvasTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d');
+      g.fillStyle = '#7a6840'; g.fillRect(0, 0, 128, 128);
+      for (let i = 0; i < 128; i += 2) { g.fillStyle = `rgba(40,30,14,${.06 + Math.random() * .06})`; g.fillRect(0, i, 128, 1); g.fillRect(i, 0, 1, 128); }
+      for (let i = 0; i < 40; i++) { g.fillStyle = `rgba(30,20,8,${Math.random() * .12})`; g.beginPath(); g.arc(Math.random() * 128, Math.random() * 128, 4 + Math.random() * 14, 0, 7); g.fill(); }
+      const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(3, 3); return t; })();
+    const canvasM = new THREE.MeshStandardMaterial({ map: canvasTex, roughness: .9, metalness: 0 });
+    const flapM = new THREE.MeshStandardMaterial({ map: canvasTex, color: 0xcfc0a0, roughness: .9, metalness: 0, side: THREE.DoubleSide });
+    // a shell over a grid of points on his back: thickness(u, v) puffs out from the edges (u across, v up, both -1..1)
+    const shell = (nu, nv, rect, thick, mat, closed) => {
+      const pos = [], uv = [], idx = [], row = nu + 1;
+      for (const layer of closed ? [0, 1] : [1]) for (let j = 0; j <= nv; j++) for (let i = 0; i <= nu; i++) {
+        const u = -1 + 2 * i / nu, v = -1 + 2 * j / nv, x = THREE.MathUtils.lerp(rect[0], rect[1], (u + 1) / 2), y = THREE.MathUtils.lerp(rect[2], rect[3], (v + 1) / 2);
+        const p = onBack(x, y).addScaledVector(back, .008 + (layer ? thick(u, v) : 0)); pos.push(p.x, p.y, p.z); uv.push((u + 1) / 2, (v + 1) / 2); }
+      const off = closed ? (nu + 1) * (nv + 1) : 0;
+      for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) { const a = j * row + i, b = a + 1, c = a + row, d = c + 1;
+        idx.push(off + a, off + b, off + d, off + a, off + d, off + c); if (closed) idx.push(a, d, b, a, c, d); }
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+      g.setIndex(idx); g.computeVertexNormals(); return new THREE.Mesh(g, mat); };
+    const pillow = (u, v) => DEPTH * Math.pow(Math.max(0, 1 - Math.pow(Math.abs(u), 4)), .45) * Math.pow(Math.max(0, 1 - Math.pow(Math.abs(v), 4)), .45) * (.85 + .15 * (1 - v) / 2);
+    const pack = new THREE.Group();
+    pack.add(shell(18, 20, [-HALF, HALF, BOT, TOP], pillow, canvasM, true));
+    // the flap over the top half, a little proud of the pack and hanging over its top edge
+    const fv = v => (v + 1) / 2, flapY0 = THREE.MathUtils.lerp(BOT, TOP, .42);
+    pack.add(shell(18, 10, [-HALF * .97, HALF * .97, flapY0, TOP + .01], (u, v) => pillow(u, THREE.MathUtils.lerp(-.16, .93, fv(v))) + .012 + .02 * Math.pow(fv(v), 6), flapM, false));
+    // two leather straps down the flap with brass buckles, and a carry loop on top
+    for (const k of [-.45, .45]) { const pts = [];
+      for (let t = 0; t <= 8; t++) { const v = THREE.MathUtils.lerp(.98, -.35, t / 8), u = k; const y = THREE.MathUtils.lerp(BOT, TOP, (v + 1) / 2), x = u * HALF;
+        pts.push(onBack(x, y).addScaledVector(back, .008 + pillow(u, v) + (v > -.16 ? .022 : .006))); }
+      pack.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 24, .014, 6), leather));
+      const b = new THREE.Mesh(new THREE.BoxGeometry(.045, .035, .012), brass); b.position.copy(pts[6]).addScaledVector(back, .01); basis(b, lat, up, back); pack.add(b); }
+    pack.traverse(m => { if (m.isMesh) { m.castShadow = true; m.receiveShadow = true; } });
+    // shoulder straps: each point found on the jacket by a ray from outside toward the middle of his chest
+    const core = chest.clone(), straps = new THREE.Group();
+    const onJacket = (hint, lift = .02) => { const n = hint.clone().sub(core).normalize(); R.set(hint.clone().addScaledVector(n, .8), n.clone().negate());
+      const h = R.intersectObjects([torso, shirt].filter(Boolean), false)[0]; return h ? h.point.addScaledVector(n, lift) : hint; };
+    const at = (x, y, dir, out) => chest.clone().addScaledVector(lat, x).setY(y).addScaledVector(dir, out);
+    for (const sd of [-1, 1]) {
+      const pts = [onBack(sd * .1, TOP - .02).addScaledVector(back, .022),
+        onJacket(at(sd * .1, shoulderY - .02, back, .15)), onJacket(at(sd * .12, shoulderY + .06, up, 0).addScaledVector(up, .05)),
+        onJacket(at(sd * .12, shoulderY - .06, ahead, .15)), onJacket(at(sd * .14, chest.y - .14, ahead, .15)),
+        onJacket(at(sd * .18, chest.y - .22, lat.clone().multiplyScalar(sd).add(ahead).normalize(), .1)), onBack(sd * .18, BOT + .14).addScaledVector(back, .05)];
+      straps.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, false, 'centripetal'), 60, .02, 6), leather)); }
+    straps.traverse(m => { if (m.isMesh) m.castShadow = true; });
+    if (packModel) {   // a downloaded rucksack instead: stood upright, its back panel against his back, the size of the built one
+      pack.children.forEach(m => m.visible = false);
+      const cfg = { traveler: { ry: Math.PI, w: .46, trim: .3 } }[packModel.name];
+      const m = packModel.scene; m.rotation.y = cfg.ry; const wrap = new THREE.Group(); wrap.add(m); wrap.updateMatrixWorld(true);
+      let b = new THREE.Box3().setFromObject(wrap), sz = b.getSize(new THREE.Vector3()); m.scale.multiplyScalar(cfg.w / sz.x); wrap.updateMatrixWorld(true);
+      b = new THREE.Box3().setFromObject(wrap); const c = b.getCenter(new THREE.Vector3()); m.position.sub(c); m.position.z -= b.min.z - c.z;   // body side (−z) at z = 0
+      if (cfg.trim) { wrap.updateMatrixWorld(true); b = new THREE.Box3().setFromObject(wrap); const cut = b.min.z + cfg.trim * (b.max.z - b.min.z);   // drop its own shoulder straps, behind the back panel
+        m.traverse(o => { if (!o.isMesh) return; const g = o.geometry, pa = g.attributes.position, ix = g.index, keep = [], v = new THREE.Vector3(), mw = o.matrixWorld;
+          for (let k = 0; k < (ix ? ix.count : pa.count); k += 3) { let z = 0; for (let j = 0; j < 3; j++) z += v.fromBufferAttribute(pa, ix ? ix.getX(k + j) : k + j).applyMatrix4(mw).z / 3;
+            if (z > cut) for (let j = 0; j < 3; j++) keep.push(ix ? ix.getX(k + j) : k + j); }
+          g.setIndex(keep); g.computeBoundingBox(); g.computeBoundingSphere(); });
+        wrap.updateMatrixWorld(true); m.position.z -= new THREE.Box3().setFromObject(wrap).min.z - .02; }   // and pull what is left in flush against his back
+      m.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; if (o.material) { o.material.envMap = tex.env; o.material.envMapIntensity = .3; } } });
+      // tilted to the slope of his back (found at the top and bottom of where it hangs), and seated against the jacket
+      const pTop = onBack(0, TOP - .04), pBot = onBack(0, BOT + .08), slope = pTop.clone().sub(pBot).normalize(), out = new THREE.Vector3().crossVectors(lat, slope);
+      basis(wrap, lat, slope, out); wrap.position.copy(pTop).lerp(pBot, .5).addScaledVector(out, -.015);
+      wrap.updateMatrixWorld(true); wrap.position.addScaledVector(slope, (TOP + .07 - new THREE.Box3().setFromObject(wrap).max.y) / Math.max(.5, slope.y));   // its top where the shoulder straps come down
+      pack.add(wrap);
+    }
+    straps.visible = false;   // the round tube straps looked like worms on his back
+    if (packModel && packModel.name === 'traveler') {
+      // flat stitched leather shoulder straps for the leather pack (its own hang loose in the model, so they are cut
+      // off above): from under its bedroll up his back, over each shoulder, down his chest and back under his arm
+      const stitch = (() => { const c = document.createElement('canvas'); c.width = 32; c.height = 64; const g = c.getContext('2d');
+        g.fillStyle = '#5b3a20'; g.fillRect(0, 0, 32, 64); g.fillStyle = 'rgba(0,0,0,.25)'; g.fillRect(0, 0, 3, 64); g.fillRect(29, 0, 3, 64);
+        g.fillStyle = '#7fa89a'; for (let y = 2; y < 64; y += 8) { g.fillRect(5, y, 2, 5); g.fillRect(25, y, 2, 5); }   // the pack's own blue-grey stitching
+        const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapT = THREE.RepeatWrapping; return t; })();
+      const bandM = new THREE.MeshStandardMaterial({ map: stitch, roughness: .72, metalness: 0 });
+      const band = (pts, w, t) => {     // a flat strap along pts, lying on the surface (its face turned away from his chest)
+        const curve = new THREE.CatmullRomCurve3(pts, false, 'centripetal'), N = 64, L = curve.getLength(), pos = [], uv = [], idx = [];
+        for (let i = 0; i <= N; i++) { const p = curve.getPointAt(i / N), tg = curve.getTangentAt(i / N), n = p.clone().sub(core).normalize();
+          n.sub(tg.clone().multiplyScalar(n.dot(tg))).normalize(); const b = new THREE.Vector3().crossVectors(n, tg).normalize();
+          for (const [sx, sy] of [[-1, 1], [1, 1], [1, -1], [-1, -1]]) { const q = p.clone().addScaledVector(b, sx * w / 2).addScaledVector(n, sy * t / 2); pos.push(q.x, q.y, q.z); uv.push(sx < 0 ? 0 : 1, L * i / N * 6); } }
+        for (let i = 0; i < N; i++) for (let k = 0; k < 4; k++) { const a = i * 4 + k, b2 = i * 4 + (k + 1) % 4, c = a + 4, d = b2 + 4; idx.push(a, c, b2, b2, c, d); }
+        const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals();
+        const m = new THREE.Mesh(g, bandM); m.castShadow = true; return m; };
+      const packTop = TOP - .01;
+      for (const sd of [-1, 1]) {
+        const pts = [onBack(sd * .1, packTop).addScaledVector(back, .03),
+          onJacket(at(sd * .1, (packTop + shoulderY) / 2, back, .15), .012), onJacket(at(sd * .11, shoulderY, back, .15), .012),
+          onJacket(at(sd * .12, shoulderY + .06, up, 0).addScaledVector(up, .05), .012),
+          onJacket(at(sd * .12, shoulderY - .05, ahead, .15), .012), onJacket(at(sd * .14, chest.y - .12, ahead, .15), .012),
+          onJacket(at(sd * .18, chest.y - .24, lat.clone().multiplyScalar(sd).add(ahead).normalize(), .1), .012),
+          onBack(sd * .21, (TOP + BOT) / 2 - .04).addScaledVector(back, .05)];   // into the side of the pack, under his arm
+        pack.add(band(pts, .055, .012)); }
+    }
+    scene.add(pack, straps); hero.getObjectByName('spine_03').attach(pack); hero.getObjectByName('spine_03').attach(straps);
+  }
   for (const o of [whip, satchel, strap]) o.traverse(m => { if (m.isMesh) m.castShadow = true; });
   scene.add(whip, satchel, strap);
   hero.getObjectByName('pelvis').attach(whip); hero.getObjectByName('pelvis').attach(satchel); hero.getObjectByName('spine_03').attach(strap);
+  satchel.visible = strap.visible = false;   // the user dropped the satchel once he had a rucksack
   actions.Idle.stop();
 }
 // Allyce ("Allyce - Tomb Explorer" by bbbaby999, Sketchfab, CC BY 4.0 — art/3d/allyce/CREDITS.txt) as the explorer.
