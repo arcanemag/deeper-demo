@@ -1,0 +1,6 @@
+"Sarcophagus, 21st Dyn. Chest E.05884" by The Royal Museums of Art and History (kmkg-mrah)
+https://sketchfab.com/3d-models/sarcophagus-21st-dyn-chest-e05884-35b4da6330224fb1a255a48d04497ffe
+Licensed under Creative Commons Attribution 4.0 (CC BY 4.0): http://creativecommons.org/licenses/by/4.0/
+
+Changes made for DEEPER: converted to GLB, reduced from 200k to 46k triangles, texture scaled from 8192 to
+2048 px. Used for the open coffins in the sarcophagus room. Credited in the game's How to Play panel.

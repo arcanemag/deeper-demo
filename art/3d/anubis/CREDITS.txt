@@ -1,0 +1,7 @@
+"Anubis-like humanoid statue" by haidermughal12
+https://sketchfab.com/3d-models/anubis-like-humanoid-statue-d130e6442f1343b3b413dfb831bf6415
+Licensed under Creative Commons Attribution 4.0 (CC BY 4.0): http://creativecommons.org/licenses/by/4.0/
+
+Changes made for DEEPER: converted from OBJ to GLB, reduced from 150k to 40k triangles,
+textures scaled to 1024 px with metallic and roughness packed into one texture.
+Used as the two entrance guardians, scaled and placed on plinths. Credited in the game's How to Play panel.

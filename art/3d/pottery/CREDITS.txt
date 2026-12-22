@@ -1,0 +1,7 @@
+"Egyptian pottery" by Kristiyan Marinov (kristiyan)
+https://sketchfab.com/3d-models/egyptian-pottery-f53afbe2077a4c12bc7e13dffeac11f1
+Licensed under Creative Commons Attribution 4.0 (CC BY 4.0): http://creativecommons.org/licenses/by/4.0/
+
+Changes made for DEEPER: converted from COLLADA to GLB, each vase centred and stood on the ground with its
+scale baked in; textures scaled from 4096 to 512 px with occlusion, roughness and metalness packed into one
+texture per vase. Used for the jars in the tomb rooms. Credited in the game's How to Play panel.
