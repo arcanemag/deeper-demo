@@ -1,0 +1,20 @@
+Model Information:
+* title:	Scorpion
+* source:	https://sketchfab.com/3d-models/scorpion-4c0fd62d33ab4d2592ee0a1d985a480d
+* author:	anthonyvanoo (https://sketchfab.com/anthonyvanoo)
+
+Model License:
+* license type:	CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
+* requirements:	Author must be credited. Commercial use is allowed.
+
+Model Information:
+* title:	Snake attack Animations (Multiple)
+* source:	https://sketchfab.com/3d-models/snake-attack-animations-multiple-83c4290cd4b648fd942d4bbc2280a3f6
+* author:	Imagigoo (https://sketchfab.com/Imagigoo)
+
+Model License:
+* license type:	CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
+* requirements:	Author must be credited. Commercial use is allowed.
+
+Changes made for DEEPER: converted to GLB with 1024 px textures; scaled and placed in the rooms with their own
+animations (scorpions walk, idle and flee from the explorer; the snakes rear and strike). Credited in How to Play.

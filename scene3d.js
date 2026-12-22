@@ -12,6 +12,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from './vendor/three/loaders/GLTFLoader.js';
 import { mergeVertices, mergeGeometries } from './vendor/three/utils/BufferGeometryUtils.js';
+import { clone as cloneSkinned } from './vendor/three/utils/SkeletonUtils.js';
 import { EffectComposer } from './vendor/three/postprocessing/EffectComposer.js';
 import { RenderPass } from './vendor/three/postprocessing/RenderPass.js';
 import { ShaderPass } from './vendor/three/postprocessing/ShaderPass.js';
@@ -693,10 +694,14 @@ function marbleCanvas() {
 // a column drum, fallen or broken out: plain granite at the cut ends, the gold inscription only on its side
 function drumCanvas() {
   const W = 256, H = 512, c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d');
-  granite(g, W, H);
-  g.fillStyle = GOLD_LEAF; g.fillRect(0, 96, W, 6); g.fillRect(0, H - 102, W, 6);
-  g.strokeStyle = GOLD_LEAF; g.lineWidth = 4; g.strokeRect(84, 120, 88, H - 240);
-  for (let y = 150; y < H - 130; y += 56) glyph(g, 128, y, 42, GOLD_LEAF);
+  // the pillars' and pedestals' sandstone, flecked and stained, its carving cut in
+  g.fillStyle = '#a6784a'; g.fillRect(0, 0, W, H);
+  for (let i = 0; i < 2600; i++) { g.fillStyle = `rgba(${Math.random() < .6 ? '120,100,72' : '255,250,236'},${rnd(.05, .2)})`; g.fillRect(rnd(0, W), rnd(0, H), rnd(1, 3), rnd(1, 3)); }
+  for (let i = 0; i < 14; i++) { const x = rnd(0, W), y = rnd(0, H), r = rnd(14, 48), gr = g.createRadialGradient(x, y, 1, x, y, r); gr.addColorStop(0, 'rgba(150,120,84,.18)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = gr; g.fillRect(x - r, y - r, 2 * r, 2 * r); }
+  const MG = '#6e4c2c';                                   // carving: cut in, darker
+  g.fillStyle = MG; g.fillRect(0, 96, W, 6); g.fillRect(0, H - 102, W, 6);
+  g.strokeStyle = MG; g.lineWidth = 4; g.strokeRect(84, 120, 88, H - 240);
+  for (let y = 150; y < H - 130; y += 56) glyph(g, 128, y, 42, MG);
   return c;
 }
 // the torus moulding's binding: a ribbon wound round the rod, gold and lapis on granite
@@ -1357,9 +1362,9 @@ function goldFoot(mat) {
   mat.onBeforeCompile = sh => {
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vFoot;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvFoot = position;');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vFoot;\nfloat footK(){ return smoothstep(1.12, 1.22, length(vFoot.xz)) * (1. - step(1.2, vFoot.y)); }')
-      .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb = mix(diffuseColor.rgb, vec3(.86, .66, .3), footK());')
-      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, .38, footK());')
-      .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = mix(metalnessFactor, 1., footK());');
+      .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb = mix(diffuseColor.rgb, vec3(.72, .5, .22), footK());   // painted ochre foot')
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, .8, footK());')
+      .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = mix(metalnessFactor, 0., footK());');
   };
   mat.customProgramCacheKey = () => 'goldFoot'; mat.needsUpdate = true;
 }
@@ -1420,6 +1425,7 @@ function buildKit(i, g) {
     makeHeap(1.05, k, -(X - 1.2), -9.2); makeHeap(.8, k, X - 1.1, -10.0); makeHeap(.6, k, X - .9, -3.0); makeHeap(.45, k, -(X - .8), -3.6);
     const ch = makeChest(); ch.position.set(X - 1.0, 0, -8.2); ch.rotation.y = CHEST.open ? Math.PI - .55 : -1.1; k.add(ch);   // the open side toward the corridor and the camera
     const ch2 = makeChest(false); ch2.position.set(-(X - .9), 0, -11.2); ch2.rotation.y = 1.3; k.add(ch2);
+    if (CRIT.snakes) snakesAt(k, -(X - .9), -7.0, Math.PI / 2 + .3, 0);                // a cobra rearing up by the hoard
   } else if (i === 2) {     // sarcophagi standing against the walls
     for (const s of [-1, 1]) {
       // the downloaded coffin stands leaning back against a pillar of the colonnade, open side to the walkway
@@ -1427,6 +1433,7 @@ function buildKit(i, g) {
       for (const dz of SARC.src ? [-1.2, 1.2] : [-1.3, 1.5]) { const u = makeUrn(rnd(.8, 1.15)); u.position.set(s * (X - .65), 0, -9.2 + dz); k.add(u); }
     }
     makeHeap(.5, k, X - .9, -3.1);
+    if (CRIT.snakes) snakesAt(k, X - .9, -6.6, -Math.PI / 2 - .3, 1);                 // and one by the coffins
   } else if (i === 3) {     // ruin: broken columns, rubble, a shaft of cool light from a crack above
     // no standing columns here any more (next to the colonnade they read as a second, inner row): only what has fallen
     const d0 = put(k, G.column, mats.columnRound, X - 1.3, .46, -9.4, true); d0.scale.y = .45; d0.rotation.set(0, -.4, Math.PI / 2);
@@ -1506,6 +1513,8 @@ function buildSegment() {
     m.userData = { x0: m.position.x, ph: rnd(0, 6.28), sp: rnd(.15, .3) }; g.add(m); mists.push(m);
   }
   g.userData.kits = []; for (let i = 0; i < KITS; i++) g.userData.kits.push(buildKit(i, g));
+  if (CRIT.scorp) { g.userData.scorps = [];                       // up to four per room: the first always, the rest from deeper rooms on
+    [[-1, -4.2, 0], [1, -6.8, 2], [-1, -9.6, 5], [1, -3.2, 9]].forEach(([s, z, minDepth]) => { const c = scorpionAt(g, s * rnd(KX - 1.2, KX - .5), z, 0); c.minDepth = minDepth; g.userData.scorps.push(c); }); }
   scene.add(g); return g;
 }
 const kitOf = r => r <= 0 ? 0 : (r * 3 + (r >> 2)) % KITS;
@@ -1513,9 +1522,57 @@ function placeSegments() {
   // rooms room-1 .. room+3 are on stage; each segment object keeps showing the same room until it scrolls off
   for (let r = room - 1; r < room - 1 + SEGMENTS; r++) {
     const s = segs[((r % SEGMENTS) + SEGMENTS) % SEGMENTS]; s.position.z = -r * ROOM;
-    const kit = kitOf(r); s.userData.kits.forEach((k, i) => k.visible = i === kit);
+    const kit = kitOf(r); s.userData.kits.forEach((k, i) => k.visible = i === kit); showCreatures(s, r);
   }
 }
+
+// ---------- creatures ----------
+// Scorpions ("Scorpion" by anthonyvanoo) patrol the edges of each room and scurry off when the explorer comes near;
+// more of them show the deeper the room. A golden cobra and a striking snake ("Snake attack Animations" by Imagigoo)
+// rear up by the treasure and the coffins. All CC BY 4.0 (art/3d/creatures/CREDITS.txt). Each has its own mixer.
+// Purely decoration: nothing here touches the round.
+const CRIT = { scorp: null, scorpClips: null, snakes: null, snakeClip: null, list: [], SCORP_L: .7, SNAKE_L: 1.8 };
+function scorpionAt(parent, x, z, roomIdx) {
+  const o = cloneSkinned(CRIT.scorp); o.position.set(x, 0, z); o.rotation.y = rnd(0, 6.28); parent.add(o);
+  const mixer = new THREE.AnimationMixer(o), act = n => { const c = CRIT.scorpClips.find(c => /walk/i.test(n) ? /walk/i.test(c.name) : /idle/i.test(c.name)); return c ? mixer.clipAction(c) : null; };
+  const walk = act('walk'), idle = act('idle'); (idle || walk)?.play();
+  const c = { o, mixer, walk, idle, home: new THREE.Vector3(x, 0, z), roomIdx, state: 'idle', t: rnd(1, 4), speed: 0, dir: o.rotation.y, minDepth: 0 };
+  CRIT.list.push(c); return c;
+}
+// the model holds two snakes side by side; `which` picks one of them (0 or 1) and hides the other
+function snakesAt(parent, x, z, ry, which = 0) {
+  const o = cloneSkinned(CRIT.snakes); o.position.set(x, 0, z); o.rotation.y = ry; parent.add(o);
+  const bodies = []; o.traverse(m => { if (m.isSkinnedMesh) bodies.push(m); }); bodies.forEach((m, i) => m.visible = i === which);
+  const mixer = new THREE.AnimationMixer(o); if (CRIT.snakeClip) { const a = mixer.clipAction(CRIT.snakeClip); a.time = rnd(0, CRIT.snakeClip.duration); a.timeScale = .7; a.play(); }
+  CRIT.list.push({ o, mixer, snake: true });
+}
+function setState(c, st, speed) {
+  if (c.state === st) return; c.state = st; c.speed = speed;
+  const to = st === 'idle' ? c.idle : c.walk, from = st === 'idle' ? c.walk : c.idle;
+  if (to) { to.reset(); to.timeScale = st === 'flee' ? 2.6 : 1; to.fadeIn(.2).play(); } if (from && from !== to) from.fadeOut(.2);
+}
+function stepCreatures(dt) {
+  const V2 = new THREE.Vector3();
+  for (const c of CRIT.list) {
+    if (!c.o.parent || !c.o.parent.visible || !c.o.visible) continue;
+    c.o.getWorldPosition(V2); if (Math.abs(V2.z - camZ) > 26) continue;          // off stage: do not animate
+    c.mixer.update(dt);
+    if (c.snake) continue;
+    const dx = V2.x, dz = V2.z - heroZ, near = Math.hypot(dx, dz) < 2.6;
+    if ((near || collapsed) && c.state !== 'flee') { c.dir = Math.atan2(dx || rnd(-1, 1), dz) ; setState(c, 'flee', 1.6 + rnd(0, .6)); c.t = 1.4; }
+    c.t -= dt;
+    if (c.t <= 0) { if (c.state === 'idle') { c.dir = rnd(0, 6.28); setState(c, 'walk', .28); c.t = rnd(1.5, 3.5); } else { setState(c, 'idle', 0); c.t = rnd(1.5, 4); } }
+    if (c.speed > 0) {
+      c.o.rotation.y += (Math.atan2(Math.sin(c.dir - c.o.rotation.y), Math.cos(c.dir - c.o.rotation.y))) * Math.min(1, dt * 6);
+      c.o.position.x += Math.sin(c.o.rotation.y) * c.speed * dt; c.o.position.z += Math.cos(c.o.rotation.y) * c.speed * dt;
+      // stay on the floor of the hall and near home: turn back at the edges
+      const lx = c.o.position.x, lz = c.o.position.z, out = Math.abs(lx) > KX - .25 || Math.abs(lz - c.home.z) > 2.5 || lz > -.3 || lz < -ROOM + 1.4;
+      if (out) { c.o.position.x = Math.max(-(KX - .25), Math.min(KX - .25, lx)); c.o.position.z = Math.max(-ROOM + 1.4, Math.min(-.3, lz)); c.dir = Math.atan2(c.home.x - c.o.position.x, c.home.z - c.o.position.z); }
+    }
+  }
+}
+// which scorpions show in this room: one at the start, more the deeper the room
+function showCreatures(seg, r) { for (const c of seg.userData.scorps || []) c.o.visible = r >= c.minDepth; }
 
 // ---------- particles ----------
 function makePoints(n, size, map, color, opacity, blending = THREE.AdditiveBlending) {
@@ -1790,6 +1847,7 @@ function step(dt, real = dt) {
     g.s.material.opacity = k * .95; g.s.scale.setScalar(g.size * (.5 + k * .7)); g.s.material.rotation = now * .0004 + g.seed;
   }
 
+  stepCreatures(dt);
   for (const m of mists) { const u = m.userData; m.position.x = u.x0 + Math.sin(now * .0002 * u.sp * 3 + u.ph) * .8; m.material.rotation = Math.sin(now * .0001 + u.ph) * .2; }
   // dust motes drifting in the torchlight (they wrap around the camera, so there are always some)
   { const p = motes.pos.array, v = motes.v;
@@ -1927,7 +1985,7 @@ async function init() {
     goldSmooth: new THREE.MeshStandardMaterial({ color: 0xf0bd58, metalness: 1, roughness: .26 }), dark: std({ color: 0x14100c, roughness: .5 }),
     // the drums: honed, grainy stone, not plastic
     columnRound: (() => { const c = drumCanvas(), map = finish(c), mr = goldLeaf(c, .86), grain = normalFromHeight(stoneHeight(256, 256, 1.2), 256, 256, 16); map.repeat.set(2, 1); mr.repeat.set(2, 1); grain.repeat.set(3, 4);
-      return new THREE.MeshStandardMaterial({ map, roughnessMap: mr, metalnessMap: mr, roughness: 1, metalness: 1, normalMap: grain, normalScale: new THREE.Vector2(1.2, 1.2), color: 0xb8aea4 }); })(), sand: new THREE.MeshStandardMaterial({ map: sandTex, transparent: true, opacity: .75, color: 0xcbb590, depthWrite: false, roughness: 1, polygonOffset: true, polygonOffsetFactor: -2 }),
+      return new THREE.MeshStandardMaterial({ map, roughnessMap: mr, metalnessMap: mr, roughness: 1, metalness: 1, normalMap: grain, normalScale: new THREE.Vector2(1.2, 1.2), color: 0xffffff, metalnessMap: null, metalness: 0 }); })(), sand: new THREE.MeshStandardMaterial({ map: sandTex, transparent: true, opacity: .75, color: 0xcbb590, depthWrite: false, roughness: 1, polygonOffset: true, polygonOffsetFactor: -2 }),
     gems: [0xb3361c, 0x2fb3a5, 0x23439c].map(c => new THREE.MeshStandardMaterial({ color: c, emissive: c, emissiveIntensity: .35, roughness: .15, metalness: .2, flatShading: true })) });
   mats.rubble = std({ map: carved, bumpMap: carved, bumpScale: 1.2, roughness: .95, color: 0xa48a66 });
   mats.rock = mats.rubble;
@@ -1981,17 +2039,25 @@ async function init() {
       [mats.column, .3], [mats.lintel, .3], [mats.columnRound, .06], [mats.papyrus, .3], [mats.coffin, .8], [mats.nemes, .6], [mats.lapis, .6], [mats.turq, .6], [mats.carnelian, .6], [mats.lapisGold, .6], [mats.eyeWhite, .4], [mats.marble, .4], [mats.chest, .6], [mats.capital, .35], [mats.binding, .35], [mats.pillar, .3], [mats.cornice, .35], [mats.ceil, .35], [mats.slab, .42], ...mats.walls.map(w => [w, .5])]) { m.envMap = envTex; m.envMapIntensity = k; m.needsUpdate = true; } }
   const loader = new GLTFLoader();
   // download progress for the loading screen: each file counts by its share of the total size (MB)
-  const SHARE = { 'Moves.glb': .85, 'StatueBody.web.glb': .6, 'Explorer.web.glb': 1.65, 'anubis.glb': 4.5, 'vases.glb': .7, 'chest.glb': 1.1, 'sarcophagus.glb': 2.8, 'torch.glb': 1.9, 'brazier-snake.glb': 2.3, 'pillar.glb': 2.5 }, got = {};
+  const SHARE = { 'Moves.glb': .85, 'StatueBody.web.glb': .6, 'Explorer.web.glb': 1.65, 'anubis.glb': 4.5, 'vases.glb': .7, 'chest.glb': 1.1, 'sarcophagus.glb': 2.8, 'torch.glb': 1.9, 'brazier-snake.glb': 2.3, 'pillar.glb': 2.5, 'scorpion.glb': 3, 'snakes.glb': 4.4 }, got = {};
   const load = url => { const k = url.split('/').pop();
     const tell = f => { got[k] = f; let s = 0, t = 0; for (const n in SHARE) { s += (got[n] || 0) * SHARE[n]; t += SHARE[n]; } document.dispatchEvent(new CustomEvent('scene3d-progress', { detail: s / t })); };
     return loader.loadAsync(url, e => { if (e.total) tell(e.loaded / e.total); }).then(g => { tell(1); return g; }); };
-  const [lib, statueBody, anubis, vases, chests, sarcGltf, torchGltf, bTall, bSnake, pillarGltf] = await Promise.all([load('art/3d/explorer/Moves.glb'), load('art/3d/explorer/StatueBody.web.glb').catch(() => null),
+  const [lib, statueBody, anubis, vases, chests, sarcGltf, torchGltf, bTall, bSnake, pillarGltf, scorpGltf, snakeGltf] = await Promise.all([load('art/3d/explorer/Moves.glb'), load('art/3d/explorer/StatueBody.web.glb').catch(() => null),
     load('art/3d/anubis/anubis.glb').catch(() => null), load('art/3d/pottery/vases.glb').catch(() => null), load('art/3d/chest/chest.glb').catch(() => null), load('art/3d/sarcophagus/sarcophagus.glb').catch(() => null), load('art/3d/torch/torch.glb').catch(() => null),
-    null, load('art/3d/brazier/brazier-snake.glb').catch(() => null), load('art/3d/column/pillar.glb').catch(() => null)]);
+    null, load('art/3d/brazier/brazier-snake.glb').catch(() => null), load('art/3d/column/pillar.glb').catch(() => null),
+    load('art/3d/creatures/scorpion.glb').catch(() => null), load('art/3d/creatures/snakes.glb').catch(() => null)]);
   if (bTall) BRAZ.tall = fitModel(bTall.scene, 1.7);
   if (bSnake) BRAZ.snake = fitModel(bSnake.scene, .55);
   if (pillarGltf) { const f = fitModel(pillarGltf.scene, HEIGHT - PLAT_H - .01); f.g.scale.set(.78, 1, .78); COLUMN.src = f.g;
-    f.g.traverse(m => { if (m.isMesh) { m.material.envMap = tex.env; m.material.envMapIntensity = .3; goldFoot(m.material); } }); }
+    f.g.traverse(m => { if (m.isMesh) { m.material.envMap = tex.env; m.material.envMapIntensity = .1; } }); }
+  const fitSkinned = (gltf, size, byLength) => {          // scale a skinned scene to size (length along x/z, or height), base on the ground, centred
+    const o = gltf.scene; o.updateMatrixWorld(true); const b = new THREE.Box3().setFromObject(o), sz = b.getSize(new THREE.Vector3());
+    const k = size / (byLength ? Math.max(sz.x, sz.z) : sz.y), w = new THREE.Group(); w.add(o); o.scale.multiplyScalar(k); w.updateMatrixWorld(true);
+    const b2 = new THREE.Box3().setFromObject(w), c = b2.getCenter(new THREE.Vector3()); o.position.x -= c.x; o.position.z -= c.z; o.position.y -= b2.min.y;
+    w.traverse(m => { if (m.isMesh) { m.castShadow = true; m.receiveShadow = true; m.frustumCulled = false; } }); return w; };
+  if (scorpGltf) { CRIT.scorp = fitSkinned(scorpGltf, CRIT.SCORP_L, true); CRIT.scorpClips = scorpGltf.animations; }
+  if (snakeGltf) { CRIT.snakes = fitSkinned(snakeGltf, CRIT.SNAKE_L, true); CRIT.snakeClip = snakeGltf.animations[0] || null; }
   if (sarcGltf) {      // lie it along z, SARC.L long, base on the ground, centred
     const o = sarcGltf.scene, b = new THREE.Box3().setFromObject(o), sz = b.getSize(new THREE.Vector3());
     if (sz.x > sz.z) o.rotation.y = Math.PI / 2;
