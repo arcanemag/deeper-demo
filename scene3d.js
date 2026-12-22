@@ -694,10 +694,14 @@ function marbleCanvas() {
 // a column drum, fallen or broken out: plain granite at the cut ends, the gold inscription only on its side
 function drumCanvas() {
   const W = 256, H = 512, c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d');
-  granite(g, W, H);
-  g.fillStyle = GOLD_LEAF; g.fillRect(0, 96, W, 6); g.fillRect(0, H - 102, W, 6);
-  g.strokeStyle = GOLD_LEAF; g.lineWidth = 4; g.strokeRect(84, 120, 88, H - 240);
-  for (let y = 150; y < H - 130; y += 56) glyph(g, 128, y, 42, GOLD_LEAF);
+  // pale limestone like the standing pillars, flecked and stained, its carving in muted gold
+  g.fillStyle = '#ddd2bc'; g.fillRect(0, 0, W, H);
+  for (let i = 0; i < 2600; i++) { g.fillStyle = `rgba(${Math.random() < .6 ? '120,100,72' : '255,250,236'},${rnd(.05, .2)})`; g.fillRect(rnd(0, W), rnd(0, H), rnd(1, 3), rnd(1, 3)); }
+  for (let i = 0; i < 14; i++) { const x = rnd(0, W), y = rnd(0, H), r = rnd(14, 48), gr = g.createRadialGradient(x, y, 1, x, y, r); gr.addColorStop(0, 'rgba(150,120,84,.18)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = gr; g.fillRect(x - r, y - r, 2 * r, 2 * r); }
+  const MG = '#b0823c';
+  g.fillStyle = MG; g.fillRect(0, 96, W, 6); g.fillRect(0, H - 102, W, 6);
+  g.strokeStyle = MG; g.lineWidth = 4; g.strokeRect(84, 120, 88, H - 240);
+  for (let y = 150; y < H - 130; y += 56) glyph(g, 128, y, 42, MG);
   return c;
 }
 // the torus moulding's binding: a ribbon wound round the rod, gold and lapis on granite
@@ -1981,7 +1985,7 @@ async function init() {
     goldSmooth: new THREE.MeshStandardMaterial({ color: 0xf0bd58, metalness: 1, roughness: .26 }), dark: std({ color: 0x14100c, roughness: .5 }),
     // the drums: honed, grainy stone, not plastic
     columnRound: (() => { const c = drumCanvas(), map = finish(c), mr = goldLeaf(c, .86), grain = normalFromHeight(stoneHeight(256, 256, 1.2), 256, 256, 16); map.repeat.set(2, 1); mr.repeat.set(2, 1); grain.repeat.set(3, 4);
-      return new THREE.MeshStandardMaterial({ map, roughnessMap: mr, metalnessMap: mr, roughness: 1, metalness: 1, normalMap: grain, normalScale: new THREE.Vector2(1.2, 1.2), color: 0xb8aea4 }); })(), sand: new THREE.MeshStandardMaterial({ map: sandTex, transparent: true, opacity: .75, color: 0xcbb590, depthWrite: false, roughness: 1, polygonOffset: true, polygonOffsetFactor: -2 }),
+      return new THREE.MeshStandardMaterial({ map, roughnessMap: mr, metalnessMap: mr, roughness: 1, metalness: 1, normalMap: grain, normalScale: new THREE.Vector2(1.2, 1.2), color: 0xf0e8dc }); })(), sand: new THREE.MeshStandardMaterial({ map: sandTex, transparent: true, opacity: .75, color: 0xcbb590, depthWrite: false, roughness: 1, polygonOffset: true, polygonOffsetFactor: -2 }),
     gems: [0xb3361c, 0x2fb3a5, 0x23439c].map(c => new THREE.MeshStandardMaterial({ color: c, emissive: c, emissiveIntensity: .35, roughness: .15, metalness: .2, flatShading: true })) });
   mats.rubble = std({ map: carved, bumpMap: carved, bumpScale: 1.2, roughness: .95, color: 0xa48a66 });
   mats.rock = mats.rubble;
