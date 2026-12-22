@@ -969,6 +969,19 @@ function makeLegacyChest() {
   return g;
 }
 // A painted jar with a foot, a full belly, a narrow neck, a rolled lip and two lug handles.
+// a texture's colours made richer: saturation up, a little contrast and brightness
+function vivid(t, sat = 1.9, con = 1.14, lift = 1.06, cool = true) {
+  if (!t || !t.image) return t;
+  const img = t.image, c = document.createElement('canvas'); c.width = img.width; c.height = img.height; const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(img, 0, 0);
+  const d = g.getImageData(0, 0, c.width, c.height), p = d.data;
+  for (let i = 0; i < p.length; i += 4) {
+    const r = p[i], gg = p[i + 1], b = p[i + 2], l = .299 * r + .587 * gg + .114 * b;
+    for (let k = 0; k < 3; k++) p[i + k] = Math.max(0, Math.min(255, ((l + (p[i + k] - l) * sat) - 128) * con + 128) * lift);
+    if (cool && b > r - 12) { const w = Math.min(1, (b - r + 12) / 40); p[i] *= 1 - .45 * w; p[i + 1] = Math.min(255, p[i + 1] * (1 + .25 * w)); p[i + 2] = Math.min(255, p[i + 2] * (1 + .5 * w)); }   // greys and blues to turquoise
+  }
+  g.putImageData(d, 0, 0);
+  const o = new THREE.CanvasTexture(c); o.flipY = t.flipY; o.colorSpace = t.colorSpace; o.wrapS = t.wrapS; o.wrapT = t.wrapT; o.anisotropy = 4; return o;
+}
 // Painted vases: "Egyptian pottery" by Kristiyan Marinov (Sketchfab, CC BY 4.0 — art/3d/pottery/CREDITS.txt), four
 // pieces standing on the ground at the origin. They keep their sizes relative to one another: the tallest is
 // POTS.H at scale 1, about the height of the jars they replace. Without the file, jars are built in code.
@@ -1725,7 +1738,7 @@ async function init() {
     bowl: new THREE.LatheGeometry([[0, 0], [.16, 0], [.2, .06], [.5, .3], [.46, .3], [.18, .1], [0, .1]].map(p => new THREE.Vector2(p[0], p[1])), 14),
   });
 
-  { const envTex = torchlitEnvironment();
+  { const envTex = tex.env = torchlitEnvironment();
     for (const [m, k] of [[mats.gold, .8], [mats.goldSmooth, .9], [mats.coin, 1.2], [mats.coinPile, 1.1], [mats.heap, 1], [mats.heapCore, .5], [mats.brass, .9], [mats.bronze, .8],
       [mats.column, .3], [mats.lintel, .3], [mats.columnRound, .3], [mats.papyrus, .3], [mats.marble, .7], [mats.chest, .6], [mats.capital, .35], [mats.binding, .35], [mats.pillar, .3], [mats.cornice, .35], [mats.ceil, .35], [mats.slab, 0], ...mats.walls.map(w => [w, .3])]) { m.envMap = envTex; m.envMapIntensity = k; m.needsUpdate = true; } }
   const loader = new GLTFLoader();
@@ -1741,7 +1754,10 @@ async function init() {
     if (open && closed) { CHEST.closed = chestFrom(closed); CHEST.open = chestFrom(open); CHEST.top = new THREE.Box3().setFromObject(CHEST.closed).max.y * .78; }
   }
   if (vases) {
-    vases.scene.traverse(o => { if (o.isMesh) { o.castShadow = o.receiveShadow = true; POTS.list.push(o); } });
+    // glazed and vivid: the paint richer and more saturated, a glossy clear coat over it that mirrors the torchlit room
+    vases.scene.traverse(o => { if (!o.isMesh) return; o.castShadow = o.receiveShadow = true; POTS.list.push(o);
+      const m = o.material; o.material = new THREE.MeshPhysicalMaterial({ map: vivid(m.map), normalMap: m.normalMap, normalScale: new THREE.Vector2(.7, .7), aoMap: m.aoMap,
+        roughness: .38, metalness: 0, clearcoat: 1, clearcoatRoughness: .12, envMap: tex.env, envMapIntensity: .9 }); });
     const tallest = Math.max(...POTS.list.map(m => new THREE.Box3().setFromObject(m).getSize(V).y));
     POTS.list = POTS.list.map(m => { m.parent.remove(m); m.position.set(0, 0, 0); return m; }); POTS.k = POTS.H / tallest;
   }
