@@ -1509,7 +1509,7 @@ function buildSegment() {
     const s = Math.random() < .5 ? -1 : 1, sh = new THREE.Mesh(G.shaft, mats.ray); sh.position.set(s * (HALF_W - 1.4), HEIGHT / 2, -ROOM * rnd(.3, .7)); sh.rotation.z = s * .3; g.add(sh);
   }
   for (let i = 0; i < 10; i++) {                               // low mist lying along the floor, drifting slowly
-    const m = sprite(tex.puff, { blend: THREE.NormalBlending, opacity: rnd(.14, .22), color: 0xc8a882 });
+    const m = sprite(tex.puff, { blend: THREE.NormalBlending, opacity: rnd(.5, .62), color: 0x1d6b6c });   // dark teal
     m.position.set(rnd(-KX + .5, KX - .5), rnd(.2, .45), -rnd(.5, ROOM - .5)); m.scale.set(rnd(4.5, 7.5), rnd(1, 1.6), 1);
     m.userData = { x0: m.position.x, ph: rnd(0, 6.28), sp: rnd(.15, .3) }; g.add(m); mists.push(m);
   }
@@ -2162,6 +2162,19 @@ const ALLY_MAP = { Hips_19: ['pelvis', 'spine_01', 'Spine_12'], Spine_12: ['spin
   ArmR_5: ['upperarm_r', 'lowerarm_r', 'ForeR_4'], ForeR_4: ['lowerarm_r', 'hand_r', 'HandR_3'], HandR_3: ['hand_r', null, null],
   ThighL_15: ['thigh_l', 'calf_l', 'ShinL_14'], ShinL_14: ['calf_l', 'foot_l', 'FootL_13'], FootL_13: ['foot_l', null, null],
   ThighR_18: ['thigh_r', 'calf_r', 'ShinR_17'], ShinR_17: ['calf_r', 'foot_r', 'FootR_16'], FootR_16: ['foot_r', null, null] };
+// Her hair shares a texture atlas with her top, skin and gear, so it is picked by colour in the shader: strongly
+// saturated orange (ginger) shifts toward a deep copper red. Skin (less saturated) and the crimson top (already red) stay.
+function redderHair(mat) {
+  mat.onBeforeCompile = sh => {
+    sh.fragmentShader = sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+      { vec3 c = diffuseColor.rgb; float mx = max(c.r, max(c.g, c.b)), mn = min(c.r, min(c.g, c.b)), sat = (mx - mn) / max(mx, 1e-4);
+        float hue = (c.g - c.b) / max(mx - mn, 1e-4) / 6.;                             // red is the max channel for these colours
+        float ginger = smoothstep(.03, .05, hue) * (1. - smoothstep(.09, .11, hue)) * smoothstep(.62, .75, sat) * step(c.g, c.r) * step(c.b, c.g);   // khaki and skin are less saturated
+        vec3 red = vec3(mx, mn + (mx - mn) * .12, mn) * vec3(1., .9, .9);            // same brightness, hue pulled to red
+        diffuseColor.rgb = mix(c, red, ginger * .85); }`);
+  };
+  mat.customProgramCacheKey = () => 'redderHair'; mat.needsUpdate = true;
+}
 function setupAllyce(source, ally, lib) {
   const src = source.scene, body = ally.scene;
   body.rotation.y = Math.PI;                                      // she is modelled facing -z; turn her to face +z like the old explorer
@@ -2173,6 +2186,7 @@ function setupAllyce(source, ally, lib) {
     o.frustumCulled = false; o.castShadow = true; o.receiveShadow = true;
     const m = o.material;                                          // her materials were unlit: give them a lit, matte finish
     o.material = new THREE.MeshStandardMaterial({ map: m.map, color: 0xffffff, roughness: .78, metalness: 0, transparent: m.transparent, alphaTest: m.alphaTest || 0, side: m.side });
+    redderHair(o.material);
   });
   heroRoot = new THREE.Group(); heroRoot.add(hero); scene.add(heroRoot);
   const blob = new THREE.Mesh(new THREE.CircleGeometry(.55, 20), new THREE.MeshBasicMaterial({ color: 0, transparent: true, opacity: .16, depthWrite: false }));
