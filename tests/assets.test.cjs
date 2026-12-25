@@ -18,3 +18,18 @@ test('packed geometry, textures and animations restore byte-for-byte',()=>{
     assert.ok(gunzipSync(compressed).equals(original),file);
   }
 });
+
+test('scene model paths resolve to original GLBs, including the statue fallback',()=>{
+  const root = path.join(__dirname,'../art/3d');
+  const scene = fs.readFileSync(path.join(__dirname,'../scene3d.js'),'utf8');
+  const models = Array.from(scene.matchAll(/\bmodel\('([^']+)'(?=[,)])/g), match=>match[1]);
+  const names = text=>text.split(',').map(name=>name.trim().replaceAll("'",""));
+  const emblems = scene.match(/\[([a-z', ]+)\]\.map\(n => model\('emblems\//);
+  const later = scene.match(/const queue = \[([^\]]+)\]/);
+  models.push(...names(emblems[1]).map(name=>'emblems/'+name), ...names(later[1]));
+  assert.ok(models.includes('explorer/StatueBody.web'));
+  for(const model of models){
+    const file = path.join(root,model+'.glb');
+    assert.ok(fs.statSync(file).isFile(),model);
+  }
+});

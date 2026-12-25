@@ -2,7 +2,7 @@
 import gzip
 from pathlib import Path
 
-for name in ('anubis','scorpion','snakes','sarcophagus','Moves','Explorer.web','traveler','chest','horus','uraeus'):
+for name in ('anubis','sarcophagus','Moves','Explorer.web','traveler','chest','horus','uraeus'):
     source, = Path('art/3d').rglob(name+'.glb')
     raw = source.read_bytes()
     compressed = gzip.compress(raw, compresslevel=9, mtime=0)

@@ -66,3 +66,11 @@ for(const dpr of [1,1.25,1.5,2]){
     assert.equal(q.profile,'HIGH');
   });
 }
+
+test('ULTRA requests native density and is opt-in only',()=>{
+  const q=new Quality('ULTRA',hints);
+  q.calibrate(50,3);
+  assert.equal(q.profile,'ULTRA');
+  assert.equal(q.ratio(3),3);
+  assert.equal(new Quality('HIGH',hints).ratio(3),2);
+});

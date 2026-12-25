@@ -1,4 +1,5 @@
-import { Quality } from './quality.js';
+import { VaultLoader } from './vault-loader.js?v=3';
+import { Quality } from './quality.js?v=3';
 // DEEPER — real-time 3D scene (three.js).
 // A torch-lit tomb corridor made of repeating rooms, and an animated 3D explorer who really runs
 // from room to room. play.html drives it through window.SCENE3D; if this file or WebGL fails to
@@ -13,7 +14,6 @@ import { Quality } from './quality.js';
 import * as THREE from 'three';
 import { GLTFLoader } from './vendor/three/loaders/GLTFLoader.js';
 import { mergeVertices, mergeGeometries } from './vendor/three/utils/BufferGeometryUtils.js';
-import { clone as cloneSkinned } from './vendor/three/utils/SkeletonUtils.js';
 import { bakeRetarget } from './retarget.js';
 import { EffectComposer } from './vendor/three/postprocessing/EffectComposer.js';
 import { RenderPass } from './vendor/three/postprocessing/RenderPass.js';
@@ -65,7 +65,7 @@ const frame = document.getElementById('frame');
 let renderer, scene, camera, clock, mixer, hero, heroRoot, actions = {}, current = '';
 let room = 0, heroZ = -STAND, camZ = 0, runTween = null, facing = Math.PI, facingT = Math.PI;
 let simNow = 0, died = false, carry = null, carryW = 1, trickle = 2;
-let torchObj = null, torchHome = null, torchFall = null, loot = null, lootHand = null, fled = 0, coinT = 0;
+let torchObj = null, torchHome = null, torchFall = null, loot = null;
 const LIE = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, .7, Math.PI / 2 - .06));   // a torch lying on the floor
 const Q = new THREE.Quaternion();
 let shake = 0, heat = 0, collapsed = false, cheering = false, eventT = 0, nextRumble = 6, stepT = 0;
@@ -407,25 +407,6 @@ function starCeilingTexture() {
   for (let i = 0; i < 1800; i++) { g.fillStyle = 'rgba(0,0,0,' + rnd(.05, .25) + ')'; g.fillRect(Math.random() * S, Math.random() * S, rnd(1, 5), rnd(1, 3)); }
   return finish(c, 4);
 }
-function columnTexture() {                           // painted pilasters and door posts
-  const W = 256, H = 1024, c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d');
-  g.fillStyle = '#e2cc98'; g.fillRect(0, 0, W, H);
-  stripes(g, 0, 150, W, [PAL.ink, PAL.gold, PAL.teal, PAL.gold, PAL.red, PAL.gold, PAL.blue, PAL.gold, PAL.ink]);
-  for (let x = 16; x < W; x += 48) poly(g, [[x, 250], [x + 16, 156], [x + 32, 250]], [PAL.teal, PAL.red, PAL.blue][(x / 48 | 0) % 3]);   // lotus petals under the bands
-  stripes(g, H - 130, 130, W, [PAL.ink, PAL.gold, PAL.red, PAL.gold, PAL.teal, PAL.ink, '#6e2a14', '#6e2a14']);
-  g.fillStyle = PAL.red; g.fillRect(78, 280, 6, H - 430); g.fillRect(172, 280, 6, H - 430);
-  for (let y = 320; y < H - 170; y += 64) glyph(g, 128, y, 50, [PAL.ink, PAL.ink, PAL.red, PAL.blue, PAL.green][(Math.random() * 5) | 0]);
-  age(g, W, H, .35);
-  return finish(c, 4);
-}
-function lintelTexture() {
-  const W = 1024, H = 256, c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d');
-  g.fillStyle = '#e2cc98'; g.fillRect(0, 0, W, H);
-  stripes(g, 0, 40, W, [PAL.ink, PAL.gold, PAL.red]); spearFrieze(g, 44, 150, W, 64); stripes(g, 200, 56, W, [PAL.ink, PAL.teal, PAL.gold, PAL.blue, PAL.ink]);
-  age(g, W, H, .3);
-  return finish(c, 4);
-}
-
 // The winged sun of Behdet that guards every temple doorway: a red disc in gold, two rearing cobras,
 // and long wings of gold, lapis and turquoise feathers. Drawn on transparent ground for a plane on the lintel.
 function wingedSunTexture() {
@@ -983,7 +964,7 @@ function makeSarcophagus() {
     // turned end for end first (head up), then stood up: Euler XYZ applies the y turn before the x stand-up
     const c = SARC.src.clone(true); c.rotation.set(Math.PI / 2 - SARC.LEAN, Math.PI, 0); g.add(c);
     const b = new THREE.Box3().setFromObject(c); c.position.set(-(b.min.x + b.max.x) / 2, .06 - b.min.y, -.28 - b.min.z);
-    const foot = box(g, mats.pillar, .9, .06, .9, 0, .03, (-.28 + (-.28 + b.max.z - b.min.z)) / 2 + .1, true);
+    box(g, mats.pillar, .9, .06, .9, 0, .03, (-.28 + (-.28 + b.max.z - b.min.z)) / 2 + .1, true);
     return g;
   }
   const g = new THREE.Group();
@@ -1004,7 +985,7 @@ function makeSarcophagus() {
     const kohl = box(c, mats.dark, .1, .012, .012, sx * .095, 2.565, .31); kohl.rotation.z = sx * -.08;   // the painted line running out to the temple
     const brow = box(c, mats.dark, .1, .011, .012, sx * .08, 2.63, .295); brow.rotation.z = -sx * .14;   // a high arch, down to the temple
   }
-  const lips = box(c, mats.lips, .06, .014, .012, 0, 2.39, .315);
+  box(c, mats.lips, .06, .014, .012, 0, 2.39, .315);
   const beard = put(c, G.beard, mats.nemes, 0, 2.22, .3); beard.scale.setScalar(1.5); beard.rotation.x = .2;
   // broad collar: rings of lapis, gold, turquoise and carnelian hanging from the neck
   [[.16, mats.goldSmooth], [.22, mats.lapis], [.28, mats.goldSmooth], [.34, mats.turq], [.4, mats.carnelian]].forEach(([r, m], i) => {
@@ -1042,13 +1023,28 @@ function chestFrom(node) {                                   // bake the model's
   g.traverse(o => { if (o.isMesh) { o.castShadow = o.receiveShadow = true; } });
   return g;
 }
-function makeChest(open = true) {
-  if (CHEST.open) {
-    const g = (open ? CHEST.open : CHEST.closed).clone(true);
-    if (open) for (const hx of [-.2, .2]) makeHeap(.22, g, hx, 0, { spill: false }).position.y = CHEST.top - .1;   // brimming with gold
-    return g;
+// Only replace a kit before it enters view, never in a visible room.
+function upgradeKit(k) {
+  const data = k.userData;
+  // Room 2 is behind the second doorway at the entrance.
+  if (k.visible && k.parent && (room || runTween || k.parent.position.z > -2 * ROOM)) return;
+  if (data.chests && CHEST.open) {
+    const { open, closed, coins } = data.chests;
+    const a = CHEST.open.clone(true), b = CHEST.closed.clone(true);
+    a.position.copy(open.position); a.rotation.y = Math.PI - .55;
+    b.position.copy(closed.position); b.rotation.y = 1.3;
+    for (const pile of coins) { a.add(pile); pile.position.y = CHEST.top - .1; }
+    k.remove(open, closed); k.add(a, b);
+    delete data.chests;
   }
-  return makeLegacyChest();
+  if (data.coffins && SARC.src) {
+    for (const [s, old] of data.coffins) {
+      const sc = makeSarcophagus();
+      sc.position.set(s * (COL_X - .53 - .28), 0, -9.2); sc.rotation.y = -s * Math.PI / 2;
+      k.remove(old); k.add(sc);
+    }
+    delete data.coffins;
+  }
 }
 function makeLegacyChest() {
   const g = new THREE.Group(), LEG = .12;
@@ -1061,8 +1057,6 @@ function makeLegacyChest() {
   box(hinge, mats.ebony, .85, .06, .5, 0, .07, .32, true);                                                           // the raised panel of the lid
   const kn = put(hinge, G.ball, mats.gold, 0, .07, .62); kn.scale.set(.035, .03, .035);
   const knob = put(g, G.ball, mats.gold, 0, LEG + .33, .325); knob.scale.set(.04, .04, .03);
-  for (const hx of [-.2, .2]) makeHeap(.26, g, hx, 0, { spill: false }).position.y = LEG + .4;          // filled to the brim with coins
-  addGlint(g, .1, LEG + .68, .05, .6);
   return g;
 }
 // A painted jar with a foot, a full belly, a narrow neck, a rolled lip and two lug handles.
@@ -1480,17 +1474,21 @@ function buildKit(i, g) {
     makeHeap(.5, k, -(X - 1.0), -3.0); const u0 = makeUrn(1.1); u0.position.set(X - .8, 0, -3.2); k.add(u0);
   } else if (i === 1) {     // treasure room
     makeHeap(1.05, k, -(X - 1.2), -9.2); makeHeap(.8, k, X - 1.1, -10.0); makeHeap(.6, k, X - .9, -3.0); makeHeap(.45, k, -(X - .8), -3.6);
-    const ch = makeChest(); ch.position.set(X - 1.0, 0, -8.2); ch.rotation.y = CHEST.open ? Math.PI - .55 : -1.1; k.add(ch);   // the open side toward the corridor and the camera
-    const ch2 = makeChest(false); ch2.position.set(-(X - .9), 0, -11.2); ch2.rotation.y = 1.3; k.add(ch2);
-    if (CRIT.snakes) snakesAt(k, -(X - .9), -7.0, Math.PI / 2 + .3, 0);                // a cobra rearing up by the hoard
+    const open = makeLegacyChest(), closed = makeLegacyChest();
+    open.position.set(X - 1.0, 0, -8.2); open.rotation.y = -1.1;
+    closed.position.set(-(X - .9), 0, -11.2); closed.rotation.y = 1.3;
+    k.add(open, closed);
+    const coins = [-.2,.2].map(x => makeHeap(.22, open, x, 0, { spill: false }));
+    for (const pile of coins) pile.position.y = .52;
+    k.userData.chests = { open, closed, coins };
   } else if (i === 2) {     // sarcophagi standing against the walls
     for (const s of [-1, 1]) {
       // the downloaded coffin stands leaning back against a pillar of the colonnade, open side to the walkway
-      const sc = makeSarcophagus(); if (SARC.src) { sc.position.set(s * (COL_X - .53 - .28), 0, -9.2); sc.rotation.y = -s * Math.PI / 2; } else { sc.position.set(s * (X - .75), 0, -9.4); sc.rotation.y = -s * (Math.PI / 2 - .5); } k.add(sc);
-      for (const dz of SARC.src ? [-1.2, 1.2] : [-1.3, 1.5]) { const u = makeUrn(rnd(.8, 1.15)); u.position.set(s * (X - .65), 0, -9.2 + dz); k.add(u); }
+      const sc = makeSarcophagus(); sc.position.set(s * (X - .75), 0, -9.4); sc.rotation.y = -s * (Math.PI / 2 - .5); k.add(sc);
+      (k.userData.coffins ||= []).push([s, sc]);
+      for (const dz of [-1.2, 1.2]) { const u = makeUrn(rnd(.8, 1.15)); u.position.set(s * (X - .65), 0, -9.2 + dz); k.add(u); }
     }
     makeHeap(.5, k, X - .9, -3.1);
-    if (CRIT.snakes) snakesAt(k, X - .9, -6.6, -Math.PI / 2 - .3, 1);                 // and one by the coffins
   } else if (i === 3) {     // ruin: broken columns, rubble, a shaft of cool light from a crack above
     // no standing columns here any more (next to the colonnade they read as a second, inner row): only what has fallen
     const d0 = put(k, G.column, mats.columnRound, X - 1.3, .46, -9.4, true); d0.scale.y = .45; d0.rotation.set(0, -.4, Math.PI / 2);
@@ -1603,8 +1601,6 @@ function buildSegment() {
     d.scale.set(size * rnd(.9, 1.6), size, 1); d.material.opacity = side ? 1 : .7; d.receiveShadow = true; g.add(d);
   }
   g.userData.kits = []; for (let i = 0; i < KITS; i++) g.userData.kits.push(buildKit(i, g));
-  if (CRIT.scorp) { g.userData.scorps = [];                       // up to four per room: the first always, the rest from deeper rooms on
-    [[-1, -4.2, 0], [1, -6.8, 2], [-1, -9.6, 5], [1, -3.2, 9]].forEach(([s, z, minDepth]) => { const c = scorpionAt(g, s * rnd(KX - 1.2, KX - .5), z, 0); c.minDepth = minDepth; g.userData.scorps.push(c); }); }
   // Batch only direct, static, opaque duplicates with identical lighting flags.
   const batches = new Map();
   for (const m of [...g.children, ...pedestalParts]) {
@@ -1641,72 +1637,15 @@ function placeSegments() {
   for (let r = room - 1; r < room - 1 + SEGMENTS; r++) {
     const s = segs[((r % SEGMENTS) + SEGMENTS) % SEGMENTS]; s.position.z = -r * ROOM;
     const kit = kitOf(r); s.userData.kits.forEach((k, i) => {
+      if (k.visible && i !== kit) k.visible = false;
+      upgradeKit(k);
       k.visible = i === kit;
       if (!k.visible && k.parent && i !== 4) s.remove(k); // keep torch emitters in world space
       else if (k.visible && !k.parent) s.add(k);
-    }); showCreatures(s, r);
+    });
     (s.userData.emblems || []).forEach((e, i, a) => e.visible = i === ((r % a.length) + a.length) % a.length);   // a different emblem over every doorway
   }
 }
-
-// ---------- creatures ----------
-// Scorpions ("Scorpion" by anthonyvanoo) patrol the edges of each room and scurry off when the explorer comes near;
-// more of them show the deeper the room. A golden cobra and a striking snake ("Snake attack Animations" by Imagigoo)
-// rear up by the treasure and the coffins. All CC BY 4.0 (art/3d/creatures/CREDITS.txt). Each has its own mixer.
-// Purely decoration: nothing here touches the round.
-const CRIT = { scorp: null, scorpClips: null, snakes: null, snakeClip: null, list: [], SCORP_L: .7, SNAKE_L: 1.8 };
-function scorpionAt(parent, x, z, roomIdx) {
-  const o = cloneSkinned(CRIT.scorp); o.position.set(x, 0, z); o.rotation.y = rnd(0, 6.28); parent.add(o);
-  const mixer = new THREE.AnimationMixer(o), act = n => { const c = CRIT.scorpClips.find(c => /walk/i.test(n) ? /walk/i.test(c.name) : /idle/i.test(c.name)); return c ? mixer.clipAction(c) : null; };
-  const walk = act('walk'), idle = act('idle'); (idle || walk)?.play();
-  const c = { o, mixer, parts: visibleParts(o), walk, idle, home: new THREE.Vector3(x, 0, z), roomIdx, state: 'idle', t: rnd(1, 4), speed: 0, dir: o.rotation.y, minDepth: 0 };
-  CRIT.list.push(c); return c;
-}
-// the model holds two snakes side by side; `which` picks one of them (0 or 1) and hides the other
-function visibleParts(o) {
-  const parts = [];
-  o.traverseVisible(m => { if (m.isMesh && !m.children.length) parts.push(m); });
-  return parts;
-}
-function snakesAt(parent, x, z, ry, which = 0) {
-  const o = cloneSkinned(CRIT.snakes); o.position.set(x, 0, z); o.rotation.y = ry; parent.add(o);
-  const bodies = []; o.traverse(m => { if (m.isSkinnedMesh) bodies.push(m); }); bodies.forEach((m, i) => m.visible = i === which);
-  const mixer = new THREE.AnimationMixer(o); if (CRIT.snakeClip) { const a = mixer.clipAction(CRIT.snakeClip); a.time = rnd(0, CRIT.snakeClip.duration); a.timeScale = .7; a.play(); }
-  CRIT.list.push({ o, mixer, snake: true, parts: visibleParts(o) });
-}
-function setState(c, st, speed) {
-  if (c.state === st) return; c.state = st; c.speed = speed;
-  const to = st === 'idle' ? c.idle : c.walk, from = st === 'idle' ? c.walk : c.idle;
-  if (to) { to.reset(); to.timeScale = st === 'flee' ? 2.6 : 1; to.fadeIn(.2).play(); } if (from && from !== to) from.fadeOut(.2);
-}
-const creaturePosition = new THREE.Vector3();
-function stepCreatures(dt) {
-  const V2 = creaturePosition;
-  for (const c of CRIT.list) {
-    if (!c.o.parent || !c.o.parent.visible || !c.o.visible) continue;
-    c.o.getWorldPosition(V2);
-    // These skinned meshes opt out of Three's bounding-sphere culling.
-    // Leave the animation root active and cull only its renderable children.
-    const depth = camera.position.z - V2.z;
-    for (const mesh of c.parts) mesh.visible = depth > -4 && depth < camera.far + 5;
-    if (Math.abs(V2.z - camZ) > 26) continue;          // off stage: do not animate
-    c.mixer.update(dt);
-    if (c.snake) continue;
-    const dx = V2.x, dz = V2.z - heroZ, near = Math.hypot(dx, dz) < 2.6;
-    if ((near || collapsed) && c.state !== 'flee') { c.dir = Math.atan2(dx || rnd(-1, 1), dz) ; setState(c, 'flee', 1.6 + rnd(0, .6)); c.t = 1.4; }
-    c.t -= dt;
-    if (c.t <= 0) { if (c.state === 'idle') { c.dir = rnd(0, 6.28); setState(c, 'walk', .28); c.t = rnd(1.5, 3.5); } else { setState(c, 'idle', 0); c.t = rnd(1.5, 4); } }
-    if (c.speed > 0) {
-      c.o.rotation.y += (Math.atan2(Math.sin(c.dir - c.o.rotation.y), Math.cos(c.dir - c.o.rotation.y))) * Math.min(1, dt * 6);
-      c.o.position.x += Math.sin(c.o.rotation.y) * c.speed * dt; c.o.position.z += Math.cos(c.o.rotation.y) * c.speed * dt;
-      // stay on the floor of the hall and near home: turn back at the edges
-      const lx = c.o.position.x, lz = c.o.position.z, out = Math.abs(lx) > KX - .25 || Math.abs(lz - c.home.z) > 2.5 || lz > -.3 || lz < -ROOM + 1.4;
-      if (out) { c.o.position.x = Math.max(-(KX - .25), Math.min(KX - .25, lx)); c.o.position.z = Math.max(-ROOM + 1.4, Math.min(-.3, lz)); c.dir = Math.atan2(c.home.x - c.o.position.x, c.home.z - c.o.position.z); }
-    }
-  }
-}
-// which scorpions show in this room: one at the start, more the deeper the room
-function showCreatures(seg, r) { for (const c of seg.userData.scorps || []) c.o.visible = r >= c.minDepth; }
 
 // ---------- particles ----------
 function makePoints(n, size, map, color, opacity, blending = THREE.AdditiveBlending) {
@@ -1863,7 +1802,7 @@ const API = {
     for (const c of coins) { scene.remove(c); coinPool.push(c); } coins.length = 0;
     for (const c of clouds) { c.t = c.life; c.s.visible = false; c.s.material.opacity = 0; }
     if (torchObj && torchHome) { torchHome.parent.add(torchObj); torchObj.position.copy(torchHome.p); torchObj.quaternion.copy(torchHome.q); torchObj.scale.copy(torchHome.s); torchObj.userData.rec.base = torchHome.base; torchObj.userData.fire.scale.setScalar(1); }
-    torchFall = null; fled = 0; if (heroRoot) heroRoot.position.y = 0; if (loot) loot.visible = false; if (renderer) renderer.toneMappingExposure = .9;
+    torchFall = null; if (heroRoot) heroRoot.position.y = 0; if (loot) loot.visible = false; if (renderer) renderer.toneMappingExposure = .9;
     Object.assign(camT, CAM_HOME); Object.assign(cam, CAM_HOME);
     room = 0; heroZ = -STAND; camZ = heroZ; facing = facingT = Math.PI; placeSegments(); play('Idle', { fade: .01 });
   },
@@ -1876,7 +1815,10 @@ const API = {
 let quality, lastWidth, lastHeight, lastRatio, lastProfile, resizePending = false;
 function resize() {
   const r = frame.getBoundingClientRect(); if (!r.width) return;
-  const ratio = quality.ratio(devicePixelRatio || 1);
+  // Keep oversized and rotated buffers inside hardware limits.
+  const limit = renderer.capabilities?.maxTextureSize || 8192;
+  const ratio = Math.min(quality.ratio(devicePixelRatio || 1), limit / Math.max(r.width,r.height),
+    Math.sqrt((quality.ultra ? 16777216 : 9000000) / (r.width*r.height)));
   const resized = lastWidth !== r.width || lastHeight !== r.height || lastRatio !== ratio;
   if (!resized && lastProfile === quality.profile) return;
   lastProfile = quality.profile;
@@ -2016,11 +1958,11 @@ function step(dt, real = dt) {
     if (f.light) { f.light.intensity = f.base * n * dim; if (f.wall) f.light.color.copy(C1); }
   }
   for (const g of glints) {
+    if (!g.s.parent?.visible) continue;
     const k = Math.pow(Math.max(0, Math.sin(now * g.rate + g.seed)), 14);
     g.s.visible = k > 0; g.s.material.opacity = k * .95; g.s.scale.setScalar(g.size * (.5 + k * .7)); g.s.material.rotation = now * .0004 + g.seed;
   }
 
-  stepCreatures(dt);
   for (const m of mists) { const u = m.userData; m.position.x = u.x0 + Math.sin(now * .0002 * u.sp * 3 + u.ph) * .8; m.material.rotation = Math.sin(now * .0001 + u.ph) * .2;
     u.op0 = u.op0 ?? m.material.opacity; m.getWorldPosition(V); m.material.opacity = u.op0 * THREE.MathUtils.smoothstep(camZ - V.z, 11, 17); m.visible = m.material.opacity > 0; }   // only in the rooms ahead
   // dust motes drifting in the torchlight (they wrap around the camera, so there are always some)
@@ -2077,18 +2019,83 @@ function step(dt, real = dt) {
   }
 }
 
+function prepareChest(chests) {
+  const closed = chests.scene.getObjectByName('Null_1'), open = chests.scene.getObjectByName('Null_2');
+  if (open && closed) { CHEST.closed = chestFrom(closed); CHEST.open = chestFrom(open); CHEST.top = new THREE.Box3().setFromObject(CHEST.closed).max.y * .78; }
+}
+function prepareCoffin(sarcGltf) {
+  if (sarcGltf) {      // lie it along z, SARC.L long, base on the ground, centred
+    const o = sarcGltf.scene, b = new THREE.Box3().setFromObject(o), sz = b.getSize(new THREE.Vector3());
+    if (sz.x > sz.z) o.rotation.y = Math.PI / 2;
+    const w = new THREE.Group(); w.add(o); b.setFromObject(w); const k = SARC.L / Math.max(sz.x, sz.z); w.scale.setScalar(k); b.setFromObject(w);
+    const ctr = b.getCenter(new THREE.Vector3()); w.position.set(-ctr.x, -b.min.y, -ctr.z);
+    w.traverse(m => { if (m.isMesh) { m.castShadow = m.receiveShadow = true; m.material.roughness = .75; } });
+    SARC.src = new THREE.Group(); SARC.src.add(w);
+  }
+}
+function spareFrame() {
+  return new Promise(resolve => window.requestIdleCallback
+    ? requestIdleCallback(() => resolve(), { timeout: 400 }) : setTimeout(resolve, 16));
+}
+const startup = new AbortController(), { signal } = startup;
+document.addEventListener('scene3d-cancel', () => {
+  if (!API.ready && !signal.aborted) { startup.abort(); renderer?.dispose(); }
+}, { once: true });
 const G = {};
 async function init() {
   const mode = new URLSearchParams(location.search).get('quality')?.toUpperCase();
   if (mode === 'EMERGENCY') { document.dispatchEvent(new Event('scene3d-failed')); return; }
-  await loadHieroglyphs();
+  if (frame.dataset.fallback) return;
   renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+  const loader = new GLTFLoader();
+  const report = detail => document.dispatchEvent(new CustomEvent('scene3d-progress', { detail }));
+  const assets = new VaultLoader(report, signal);
+  const retry = () => assets.retry();
+  document.addEventListener('scene3d-retry', retry, { signal });
+  const packed = new Set(['anubis','sarcophagus','Moves','Explorer.web','traveler','chest','horus','uraeus'].map(k => k + '.glb'));
+  // Lossless WebP variants. Keep the previous byte-exact packs and original
+  // models available if the browser cannot decode an extension or pack.
+  const compact = new Set(['torch','udjat','pillar','brazier-snake'].map(k => k + '.glb'));
+  function model(path, options) {
+    const k = path.split('/').pop() + '.glb', url = 'art/3d/' + path + '.glb';
+    const urls = [];
+    if (window.DecompressionStream) {
+      if (compact.has(k)) urls.push(url + '.compact?v=1');
+      if (packed.has(k)) urls.push(url + '.bin?v=1');
+    }
+    urls.push(url);
+    return assets.load(path, urls, async (blob, variant) => {
+      if (options?.background) await spareFrame();
+      const body = variant === url ? blob : new Response(blob.stream().pipeThrough(new DecompressionStream('gzip')));
+      return loader.parseAsync(await body.arrayBuffer(), url.slice(0, -k.length));
+    }, options);
+  }
+  const packChoice = new URLSearchParams(location.search).get('pack') || 'traveler';
+  const required = { required: true };
+  const moves = model('explorer/Moves', required), explorer = model('explorer/Explorer.web', required);
+  const walls = Promise.all(['wall-hieroglyphs.jpg','wall-hieroglyphs-normal.jpg'].map(name =>
+    assets.load(name, ['art/textures/' + name], async blob => {
+      const url = URL.createObjectURL(blob);
+      try { return await new THREE.TextureLoader().loadAsync(url); }
+      finally { URL.revokeObjectURL(url); }
+    })));
+  const models = Promise.all([
+    moves, explorer,
+    packChoice === 'traveler' ? model('backpack/traveler') : null,
+    model('anubis/anubis'), model('pottery/vases'), model('torch/torch'), model('brazier/brazier-snake'),
+    model('column/pillar'),
+    ...['horus','udjat','ankh','uraeus'].map(n => model('emblems/' + n))
+  ]);
+  // A user can select 2D while the font or procedural textures are still being prepared.
+  models.catch(() => {}); walls.catch(() => {});
+  await loadHieroglyphs();
+  signal.throwIfAborted();
   quality = new Quality(mode, { limit: renderer.capabilities.maxTextureSize, pixels: innerWidth * innerHeight,
     cores: navigator.hardwareConcurrency, memory: navigator.deviceMemory, dpr: devicePixelRatio || 1 });
   canvas.addEventListener('webglcontextlost', e => {
     e.preventDefault(); lost = true;
     if (API.ready) document.dispatchEvent(new Event('scene3d-lost'));
-  });
+  }, { signal });
   canvas.addEventListener('webglcontextrestored', () => {
     lost = false; resetSampling(); clock.getDelta();
     if (API.ready) {
@@ -2100,8 +2107,8 @@ async function init() {
       for (const s of segs) for (const k of s.userData.kits) k.traverse(visit);
       Object.values(mats).flat().forEach(restore);
       draw(); document.dispatchEvent(new Event('scene3d-restored')); }
-  });
-  document.addEventListener('visibilitychange', () => { clock.getDelta(); resetSampling(); });
+  }, { signal });
+  document.addEventListener('visibilitychange', () => { clock.getDelta(); resetSampling(); }, { signal });
   renderer.outputColorSpace = THREE.SRGBColorSpace; renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = .9;
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   scene = new THREE.Scene(); scene.background = new THREE.Color(0x0f3436); scene.fog = new THREE.Fog(0x0f3436, 12, 34);
@@ -2115,7 +2122,8 @@ async function init() {
   rim = new THREE.DirectionalLight(0xffc880, 2.0); rim.position.set(-2, 5, -8); scene.add(rim, rim.target);   // warm golden rim light from ahead: backlights him, the statues and the props
 
   // key light: warm, from above and behind the camera, and the one light that casts shadows
-  key = new THREE.SpotLight(0xffe4c8, 42, 22, .42, .6, 1.4);   // a tighter pool on the explorer key.castShadow = true;
+  key = new THREE.SpotLight(0xffe4c8, 42, 22, .42, .6, 1.4);   // a tighter pool on the explorer; ULTRA adds dynamic shadows
+  key.castShadow = quality.ultra;
   key.shadow.mapSize.set(1024, 1024); key.shadow.camera.near = 1; key.shadow.camera.far = 20; key.shadow.bias = -.0015; key.shadow.normalBias = .03; key.shadow.radius = 9;
   keyTarget = new THREE.Object3D(); key.target = keyTarget; scene.add(key, keyTarget);
   winLight = new THREE.PointLight(0xffd870, 0, 14, 1.6); scene.add(winLight);
@@ -2134,7 +2142,6 @@ async function init() {
   const pilTex = stoneTexture('wall'); pilTex.repeat.set(.5, 1);
   const slabTex = stoneTexture('floor'); slabTex.repeat.set(.5, .5);
   const starTex = starCeilingTexture(); starTex.repeat.set(2, 4); tex.wallBump = wallBumpTexture();
-  const colTex = columnTexture(), linTex = lintelTexture();
   const flag = flagstoneTextures(); flag.map.repeat.set(1.5, 3); flag.bump.repeat.set(1.5, 3);
   const std = (o) => new THREE.MeshStandardMaterial({ roughness: .92, metalness: 0, ...o });
   mats = {
@@ -2155,7 +2162,8 @@ async function init() {
     mats.grout = std({ color: 0x8a5630, roughness: 1 }); }        // warm, light mortar: soft joints, not black lines
   { // the walls' own texture (art/textures/wall-hieroglyphs.jpg): gilded stone carved with rows of hieroglyphs,
     // one image per room wall, with a relief map made from it so the carving catches the torchlight
-    const tl = new THREE.TextureLoader(), [map, nrm] = await Promise.all(['wall-hieroglyphs.jpg', 'wall-hieroglyphs-normal.jpg'].map(f => tl.loadAsync('art/textures/' + f).catch(() => null)));
+    const [map, nrm] = await walls;
+    signal.throwIfAborted();
     if (map && nrm) {
       map.colorSpace = THREE.SRGBColorSpace; for (const t of [map, nrm]) { t.anisotropy = 8; t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; }
       const m = std({ map, normalMap: nrm, normalScale: new THREE.Vector2(1.4, 1.4), roughness: .55, metalness: .35, color: 0x5e5246 });
@@ -2191,7 +2199,7 @@ async function init() {
     goldSmooth: new THREE.MeshStandardMaterial({ color: 0xf0bd58, metalness: 1, roughness: .26 }), dark: std({ color: 0x14100c, roughness: .5 }),
     // the drums: honed, grainy stone, not plastic
     columnRound: (() => { const c = drumCanvas(), map = finish(c), mr = goldLeaf(c, .86), grain = normalFromHeight(stoneHeight(256, 256, 1.2), 256, 256, 16); map.repeat.set(2, 1); mr.repeat.set(2, 1); grain.repeat.set(3, 4);
-      return new THREE.MeshStandardMaterial({ map, roughnessMap: mr, metalnessMap: mr, roughness: 1, metalness: 1, normalMap: grain, normalScale: new THREE.Vector2(1.2, 1.2), color: 0xffffff, metalnessMap: null, metalness: 0 }); })(), sand: new THREE.MeshStandardMaterial({ map: sandTex, transparent: true, opacity: .75, color: 0xcbb590, depthWrite: false, roughness: 1, polygonOffset: true, polygonOffsetFactor: -2 }),
+      return new THREE.MeshStandardMaterial({ map, roughnessMap: mr, roughness: 1, normalMap: grain, normalScale: new THREE.Vector2(1.2, 1.2), color: 0xffffff, metalnessMap: null, metalness: 0 }); })(), sand: new THREE.MeshStandardMaterial({ map: sandTex, transparent: true, opacity: .75, color: 0xcbb590, depthWrite: false, roughness: 1, polygonOffset: true, polygonOffsetFactor: -2 }),
     gems: [0xb3361c, 0x2fb3a5, 0x23439c].map(c => new THREE.MeshStandardMaterial({ color: c, emissive: c, emissiveIntensity: .35, roughness: .15, metalness: .2, flatShading: true })) });
   mats.rubble = std({ map: carved, bumpMap: carved, bumpScale: 1.2, roughness: .95, color: 0xa48a66 });
   mats.rock = mats.rubble;
@@ -2257,55 +2265,13 @@ async function init() {
   { const envTex = tex.env = torchlitEnvironment();
     for (const [m, k] of [[mats.gold, .8], [mats.goldSmooth, .9], [mats.pillarGold, .55], [mats.coin, 1.2], [mats.coinPile, 1.1], [mats.heap, 1], [mats.heapCore, .5], [mats.brass, .9], [mats.bronze, .8],
       [mats.column, .3], [mats.jamb, .3], [mats.lintel, .3], [mats.columnRound, .06], [mats.papyrus, .3], [mats.coffin, .8], [mats.nemes, .6], [mats.lapis, .6], [mats.turq, .6], [mats.carnelian, .6], [mats.lapisGold, .6], [mats.eyeWhite, .4], [mats.marble, .4], [mats.chest, .6], [mats.capital, .35], [mats.binding, .35], [mats.pillar, .3], [mats.cornice, .35], [mats.ceil, .35], [mats.slab, .42], ...mats.walls.map(w => [w, .5])]) { m.envMap = envTex; m.envMapIntensity = k; m.needsUpdate = true; } }
-  const loader = new GLTFLoader();
-  // download progress for the loading screen: each file counts by its share of the total size (MB)
-  const SHARE = { 'Moves.glb': .85, 'StatueBody.web.glb': .6, 'Explorer.web.glb': 1.65, 'anubis.glb': 4.5, 'vases.glb': .7, 'chest.glb': 1.1, 'sarcophagus.glb': 2.8, 'torch.glb': 1.9, 'brazier-snake.glb': 2.3, 'pillar.glb': 2.5, 'scorpion.glb': 3, 'snakes.glb': 4.4, 'udjat.glb': 2.3, 'horus.glb': .5, 'ankh.glb': .3, 'uraeus.glb': .2, 'traveler.glb': .2 }, got = {};
-  const packed = new Set(['anubis','scorpion','snakes','sarcophagus','Moves','Explorer.web','traveler','chest','horus','uraeus'].map(k => k + '.glb'));
-  // Lossless WebP variants. Keep the previous byte-exact packs and original
-  // models available if the browser cannot decode an extension or pack.
-  const compact = new Set(['torch','udjat','pillar','brazier-snake','scorpion','snakes'].map(k => k + '.glb'));
-  const load = async url => { const k = url.split('/').pop();
-    const tell = f => { if (API.ready || frame.dataset.fallback) return; got[k] = f; let s = 0, t = 0; for (const n in SHARE) { s += (got[n] || 0) * SHARE[n]; t += SHARE[n]; } document.dispatchEvent(new CustomEvent('scene3d-progress', { detail: s / t })); };
-    const variants = [];
-    if (compact.has(k)) variants.push('.compact?v=1');
-    if (packed.has(k)) variants.push('.bin?v=1');
-    if (window.DecompressionStream) for (const suffix of variants) {
-      try {
-        const response = await fetch(url + suffix);
-        if (!response.ok) throw new Error(response.statusText);
-        const stream = response.body.pipeThrough(new DecompressionStream('gzip'));
-        const g = await loader.parseAsync(await new Response(stream).arrayBuffer(), url.slice(0, -k.length));
-        tell(1); return g;
-      } catch { /* Original GLBs remain independently playable. */ }
-    }
-    return loader.loadAsync(url, e => { if (e.total) tell(e.loaded / e.total); }).then(g => { tell(1); return g; }); };
-  const packChoice = new URLSearchParams(location.search).get('pack') || 'traveler';
-  const [lib, gltf, backpack, anubis, vases, chests, sarcGltf, torchGltf, bTall, bSnake, pillarGltf, scorpGltf, snakeGltf, ...emblemGltfs] = await Promise.all([load('art/3d/explorer/Moves.glb'), load('art/3d/explorer/Explorer.web.glb'),
-    packChoice === 'traveler' ? load('art/3d/backpack/traveler.glb').catch(() => null) : null,
-    load('art/3d/anubis/anubis.glb').catch(() => null), load('art/3d/pottery/vases.glb').catch(() => null), load('art/3d/chest/chest.glb').catch(() => null), load('art/3d/sarcophagus/sarcophagus.glb').catch(() => null), load('art/3d/torch/torch.glb').catch(() => null),
-    null, load('art/3d/brazier/brazier-snake.glb').catch(() => null), load('art/3d/column/pillar.glb').catch(() => null),
-    load('art/3d/creatures/scorpion.glb').catch(() => null), load('art/3d/creatures/snakes.glb').catch(() => null),
-    ...['horus', 'udjat', 'ankh', 'uraeus'].map(n => load('art/3d/emblems/' + n + '.glb').catch(() => null))]);
-  if (bTall) BRAZ.tall = fitModel(bTall.scene, 1.7);
+  const [lib, gltf, backpack, anubis, vases, torchGltf, bSnake, pillarGltf, ...emblemGltfs] = await models;
+  signal.throwIfAborted();
+  report({ stage: 'Preparing scene', value: .94 });
   if (bSnake) BRAZ.snake = fitModel(bSnake.scene, .55);
   if (pillarGltf) { const f = fitModel(pillarGltf.scene, HEIGHT - PLAT_H - .01); f.g.scale.set(.78, 1, .78); COLUMN.src = f.g;
     f.g.traverse(m => { if (m.isMesh) { m.material.envMap = tex.env; m.material.envMapIntensity = .1; tealBands(m.material); } }); }
-  const fitSkinned = (gltf, size, byLength) => {          // scale a skinned scene to size (length along x/z, or height), base on the ground, centred
-    const o = gltf.scene; o.updateMatrixWorld(true); const b = new THREE.Box3().setFromObject(o), sz = b.getSize(new THREE.Vector3());
-    const k = size / (byLength ? Math.max(sz.x, sz.z) : sz.y), w = new THREE.Group(); w.add(o); o.scale.multiplyScalar(k); w.updateMatrixWorld(true);
-    const b2 = new THREE.Box3().setFromObject(w), c = b2.getCenter(new THREE.Vector3()); o.position.x -= c.x; o.position.z -= c.z; o.position.y -= b2.min.y;
-    w.traverse(m => { if (m.isMesh) { m.castShadow = true; m.receiveShadow = true; m.frustumCulled = false; } }); return w; };
   for (const e of emblemGltfs) if (e) { const f = fitEmblem(e.scene, .78); f.traverse(m => { if (m.isMesh && m.material) { m.material.envMap = tex.env; m.material.envMapIntensity = .7; } }); EMBLEMS.list.push(f); }
-  if (scorpGltf) { CRIT.scorp = fitSkinned(scorpGltf, CRIT.SCORP_L, true); CRIT.scorpClips = scorpGltf.animations; }
-  if (snakeGltf) { CRIT.snakes = fitSkinned(snakeGltf, CRIT.SNAKE_L, true); CRIT.snakeClip = snakeGltf.animations[0] || null; }
-  if (sarcGltf) {      // lie it along z, SARC.L long, base on the ground, centred
-    const o = sarcGltf.scene, b = new THREE.Box3().setFromObject(o), sz = b.getSize(new THREE.Vector3());
-    if (sz.x > sz.z) o.rotation.y = Math.PI / 2;
-    const w = new THREE.Group(); w.add(o); b.setFromObject(w); const k = SARC.L / Math.max(sz.x, sz.z); w.scale.setScalar(k); b.setFromObject(w);
-    const ctr = b.getCenter(new THREE.Vector3()); w.position.set(-ctr.x, -b.min.y, -ctr.z);
-    w.traverse(m => { if (m.isMesh) { m.castShadow = m.receiveShadow = true; m.material.roughness = .75; } });
-    SARC.src = new THREE.Group(); SARC.src.add(w);
-  }
   if (torchGltf) {     // wall plate at x = 0, reaching out along +x, TORCH.H tall, centred on y
     const o = torchGltf.scene, w = new THREE.Group(); w.add(o); let b = new THREE.Box3().setFromObject(w);
     const k = TORCH.H / b.getSize(new THREE.Vector3()).y; w.scale.setScalar(k); w.rotation.y = TORCH.TURN || 0; b.setFromObject(w);
@@ -2313,10 +2279,6 @@ async function init() {
     TORCH.fire.set(b.max.x - .1, b.max.y - .2, 0);
     w.traverse(m => { if (m.isMesh) { m.castShadow = true; m.receiveShadow = true; } });
     TORCH.src = new THREE.Group(); TORCH.src.add(w);
-  }
-  if (chests) {
-    const closed = chests.scene.getObjectByName('Null_1'), open = chests.scene.getObjectByName('Null_2');
-    if (open && closed) { CHEST.closed = chestFrom(closed); CHEST.open = chestFrom(open); CHEST.top = new THREE.Box3().setFromObject(CHEST.closed).max.y * .78; }
   }
   if (vases) {
     // glazed and vivid: the paint richer and more saturated, a glossy clear coat over it that mirrors the torchlit room
@@ -2326,7 +2288,7 @@ async function init() {
     const tallest = Math.max(...POTS.list.map(m => new THREE.Box3().setFromObject(m).getSize(V).y));
     POTS.list = POTS.list.map(m => { m.parent.remove(m); m.position.set(0, 0, 0); return m; }); POTS.k = POTS.H / tallest;
   }
-  const statueBody = anubis ? null : await load('art/3d/explorer/StatueBody.web.glb').catch(() => null);
+  const statueBody = anubis ? null : await model('explorer/StatueBody.web', { background: true });
   if (statueBody) prepareStatue(statueBody, lib.animations.find(c => c.name === 'Sitting_Idle_Loop'));
   if (anubis) {
     anubis.scene.traverse(o => { if (o.isMesh) { o.castShadow = o.receiveShadow = true; const m = o.material; if (m && m.envMapIntensity !== undefined) m.envMapIntensity = .6; } });
@@ -2397,7 +2359,31 @@ async function init() {
   } else { torch.position.set(.3, 1.1, 0); hero.add(torch); }
   API._torch = torch; torchObj = torch; torchHome = { parent: torch.parent, p: torch.position.clone(), q: torch.quaternion.clone(), s: torch.scale.clone(), base: torch.userData.rec.base };
   dressHero();
-  await finishHero('hand_r');
+  document.removeEventListener('scene3d-retry', retry);
+  await finishHero();
+  if (!API.ready) return;
+  // Treasure and coffin kits first appear in rooms 2 and 4. Two background workers.
+  const queue = ['chest/chest', 'sarcophagus/sarcophagus'];
+  async function decorate() {
+    while (queue.length) {
+      const path = queue.shift();
+      const asset = await model(path, { background: true });
+      if (!asset) continue;
+      await spareFrame();
+      if (path === 'chest/chest') prepareChest(asset);
+      else prepareCoffin(asset);
+      const textures = new Set();
+      asset.scene.traverse(o => {
+        for (const m of [o.material].flat()) for (const v of Object.values(m || {})) if (v?.isTexture) textures.add(v);
+      });
+      for (const t of textures) { await spareFrame(); if (!lost) renderer.initTexture(t); }
+      for (const s of segs) {
+        await spareFrame();
+        for (const kit of s.userData.kits) upgradeKit(kit);
+      }
+    }
+  }
+  for (let i = 0; i < 2; i++) decorate().catch(e => console.warn('Room decoration unavailable', e));
 }
 // his kit, restyled as a pulp adventurer: the big hiking pack and bedroll give way to a leather satchel on a strap
 // across his body, and a coiled bullwhip hangs at his right hip. Everything is placed in his idle pose and then
@@ -2677,12 +2663,12 @@ function setupAllyce(source, ally, lib) {
     torch.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), along.clone().lerp(new THREE.Vector3(0, 1, 0), .35).normalize()); hand.attach(torch); actions.Idle.stop();
   } else { torch.position.set(.3, 1.1, 0); hero.add(torch); }
   API._torch = torch; torchObj = torch; torchHome = { parent: torch.parent, p: torch.position.clone(), q: torch.quaternion.clone(), s: torch.scale.clone(), base: torch.userData.rec.base };
-  return finishHero('HandR_3');
+  return finishHero();
 }
 // the loot sack, then hand the scene over from the 2D picture scene
-async function finishHero(lootBone) {
+async function finishHero() {
   // the sack of loot he carries out in his free hand when he escapes
-  loot = new THREE.Group(); lootHand = hero.getObjectByName(lootBone);
+  loot = new THREE.Group();
   { const sackM = new THREE.MeshStandardMaterial({ color: 0x5e4a2c, roughness: 1, metalness: 0 }), sack = put(loot, G.ball, sackM, 0, -.16, 0, true); sack.scale.set(.2, .22, .2);
     const neck = put(loot, G.cup, sackM, 0, .06, 0, true); neck.scale.set(.5, .6, .5); const tie = put(loot, G.holderRing, mats.cord, 0, .04, 0); tie.rotation.x = Math.PI / 2; tie.scale.setScalar(.55);
     for (let i = 0; i < 5; i++) { const c = put(loot, G.coin, mats.coin, rnd(-.05, .05), .1 + i * .012, rnd(-.05, .05)); c.rotation.set(rnd(-.8, .8), 0, rnd(-.8, .8)); }
@@ -2721,6 +2707,7 @@ async function finishHero(lootBone) {
       }
     }
   }
+  document.dispatchEvent(new CustomEvent('scene3d-progress', { detail: { stage: 'Opening vault', value: .99 } }));
   draw(); // compile and upload before announcing readiness
   if (lost || frame.dataset.fallback) { renderer.dispose(); document.dispatchEvent(new Event('scene3d-failed')); return; }
   addEventListener('resize', () => { resizePending = true; });
@@ -2730,4 +2717,4 @@ async function finishHero(lootBone) {
   API.ready = true; window.SCENE3D = API; document.dispatchEvent(new Event('scene3d-ready'));
   tick();
 }
-init().catch(e => { renderer?.dispose(); console.warn('3D scene unavailable — using the 2D scene', e && (e.stack || e.message || e)); document.dispatchEvent(new Event('scene3d-failed')); });
+init().catch(e => { if (signal.aborted) return; startup.abort(); renderer?.dispose(); console.warn('3D scene unavailable — using the 2D scene', e && (e.stack || e.message || e)); document.dispatchEvent(new Event('scene3d-failed')); });

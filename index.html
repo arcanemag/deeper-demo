@@ -2,7 +2,13 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
+<link rel="icon" href="data:,">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<script type="importmap">{"imports":{"three":"./vendor/three/three.module.min.js"}}</script>
+<link rel="modulepreload" href="vendor/three/three.module.min.js">
+<link rel="modulepreload" href="scene3d.js?v=load3">
+<link rel="preload" as="fetch" crossorigin href="art/textures/wall-hieroglyphs.jpg">
+<link rel="preload" as="fetch" crossorigin href="art/textures/wall-hieroglyphs-normal.jpg">
 <title>DEEPER — Playable Prototype · Vaultic Games</title>
 <style>
   /* Fonts. The design uses Arial Black (headings, numbers) and Segoe UI (text), which exist on Windows only.
@@ -280,6 +286,10 @@
   body{min-height:100dvh}
   .frame{width:min(100vw,1180px,calc(100vh*16/9));width:min(100vw,1180px,calc(100dvh*16/9))}
   .logo,.topright,.plaque,.feed,.winbox,.hz,.steps,.bets,.actions,.toast,.rgline,.floaty,.scrim>*,.mcard{zoom:var(--ui,1)}
+  /* Match the compact ledger breakpoint: a 16:9 strip clips the controls on tablets. */
+  @media (max-width:1050px) and (min-height:501px){
+    .frame{width:100vw;height:100vh;height:100dvh;aspect-ratio:auto;border:0;border-radius:0}
+  }
   /* phone on its side: the scene fills the whole screen instead of a 16:9 box with bars */
   @media (orientation:landscape) and (max-height:500px){
     .frame{width:100vw;height:100vh;height:100dvh;aspect-ratio:auto;border:0;border-radius:0}
@@ -365,6 +375,10 @@
   }
   @keyframes ldpop{from{transform:scale(.6);opacity:0}to{transform:scale(1);opacity:1}}
   .ld-foot{position:absolute;left:0;right:0;bottom:10px;text-align:center;font-family:var(--ft);font-size:.6rem;letter-spacing:.08em;color:#6a5836}
+  .ld-bar.busy b{width:100%!important;background:repeating-linear-gradient(120deg,#8a6516 0 12px,#f3c14b 12px 24px);animation:ldBusy 1s linear infinite}
+  @keyframes ldBusy{to{background-position:55px 0}}
+  @media(prefers-reduced-motion:reduce){.ld-bar.busy b{animation:none}}
+  .ld-options button{padding:10px;border:1px solid #f3c14b;border-radius:12px;background:#201306;color:#fff3c4;font:inherit;cursor:pointer}
   .loader.ready .ld-bar,.loader.ready .ld-msg{display:none}
   @media (orientation:landscape) and (max-height:500px){ .ld-in{gap:8px;padding:10px} .ld-door{width:84px;margin-bottom:0} .ld-logo{font-size:2rem} .ld-bar{margin-top:6px} .ld-slot{height:calc(1lh + 29px);font-size:1.05rem;margin-top:2px} }
   @media (prefers-reduced-motion:reduce){ .ld-door i,.ld-logo,.ld-enter{animation:none} .ld-door i{opacity:.7} .loader{transition:opacity .2s} .loader.out{transform:none} }
@@ -1427,6 +1441,15 @@
   }
   #mcard .seed-save {box-shadow:inset 0 2px rgba(255,250,222,.65),0 0 16px rgba(245,170,50,.4),0 -14px 14px -2px rgba(28,19,9,.94),0 26px 0 0 #1c1309}
   #scrim .wonbox .pf {font:600 13px/1.3 var(--designer-ui);color:#b5ef91;margin-top:3px;letter-spacing:.01em}
+  @media (min-width:701px) and (max-width:1050px) and (min-height:501px) {
+    .frame > .wallet {top:max(66px, calc(env(safe-area-inset-top, 0px) + 66px))}
+  }
+  /* Short landscape: reserve side space for the payout and top toolbar. */
+  @media (orientation:landscape) and (max-height:410px) {
+    .frame #plaque {left:13%;top:76px}
+    .frame #bets:has(#bet1:not(.off)) {width:min(48%,450px)}
+    .frame #addBet {top:max(0px, 350px - 100dvh)}
+  }
 </style>
 <link rel="stylesheet" href="desktop-ledger.css">
 </head>
@@ -1438,6 +1461,10 @@
     <div class="ld-tag">HOW DEEP WILL YOU GO?</div>
     <div class="ld-bar" id="ldBar" role="progressbar" aria-label="Loading" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><b id="ldFill"></b></div>
     <div class="ld-msg" id="ldMsg" aria-live="polite">Lighting the torches…</div>
+    <div class="ld-options" id="ldOptions" hidden>
+      <button id="ldRetry" hidden>Retry 3D</button>
+      <button id="ld2d">Continue in 2D</button>
+    </div>
     <div class="ld-slot"><button class="ld-enter" id="ldEnter" hidden>ENTER THE VAULT</button></div>
   </div>
   <div class="ld-foot">DEMO — fun credits only · 18+ · RTP 98%</div>
@@ -1526,8 +1553,7 @@
 
 <script src="desktop-ledger.js?v=perf1"></script>
 <script src="audio.js?v=embers-v001-perf1"></script>
-<script type="importmap">{"imports":{"three":"./vendor/three/three.module.min.js"}}</script>
-<script type="module" src="scene3d.js?v=perf1"></script>
+<script type="module" src="scene3d.js?v=load3"></script>
 <script>
 // true once the 3D scene (scene3d.js) has loaded and taken over from the 2D picture scene
 const S3D = () => !!(window.SCENE3D && window.SCENE3D.ready);
@@ -1572,6 +1598,7 @@ const roundTook=()=>bets.reduce((s,b)=>s+b.took,0);
 let youFeedAmt=0;
 let inRound=false, pos=0, collapseAt=0, busy=false, turbo=false, soundOn=true;
 let serverSeed='', serverHash='', clientSeed='', nonce=0, lastReveal=null;
+let nextClientSeed='';
 
 const $ = id => document.getElementById(id);
 const fmt = n => '€'+n.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
@@ -2021,6 +2048,8 @@ async function enterVault(){
   const stake=roundStake();
   if(balance<stake){sfx.denied();toast(bets[1].on?'Not enough balance for both bets':'Not enough balance — top up below');return;}
   accepted=Object.freeze(bets.map(b=>b.on?selectedStake(b):null));
+  // Lock the client seed before async setup. Later edits belong to the next round.
+  if(nextClientSeed){clientSeed=nextClientSeed;nextClientSeed='';}
   busy=true; sfx.enter();
   bets.forEach(b=>{b.live=false;b.took=0;b.tookAt=0;});
   nonce++;
@@ -2178,17 +2207,19 @@ function closeOverlay(){
 function openVerify(){
   const r=lastReveal; sfx.card(true); $('modal').classList.add('show');
   $('mcard').innerHTML=`<h2>🛡️ PROVABLY FAIR</h2>
-    <p>Every round's outcome is locked <b>before</b> you play. We show the SHA-256 hash of the server seed up front; after the round we reveal the seed so you can work out for yourself the exact room where the vault falls.</p>
+    <p>This demo generates both seeds locally unless you supply a client seed. It calculates the collapse room before you enter the first room. The seed and its SHA-256 hash are shown after the round.</p>
     ${r?`<div class="mrow"><span>Nonce</span><b>${r.nonce}</b></div><div class="mrow"><span>Room where it falls</span><b>${r.collapseAt>r.N?'never (max win)':r.collapseAt}</b></div><div class="mrow"><span>Level</span><b>${r.vault} · ${Math.round((1-r.p)*100)}% risk per room</b></div><div class="mrow"><span>Rooms you passed</span><b>${r.cleared}</b></div>
-    <p style="margin-top:10px">Server seed hash (shown before):</p><code>${r.serverHash}</code>
+    <p style="margin-top:10px">Server seed hash:</p><code>${r.serverHash}</code>
     <p style="margin-top:8px">Server seed (revealed):</p><code>${r.serverSeed}</code>
-    <p style="margin-top:8px">Client seed:</p><code>${r.clientSeed}</code>
+    <p style="margin-top:8px">Client seed:</p><code id="revealedClient"></code>
     <p style="margin-top:10px">For each room k: <code>HMAC_SHA256(serverSeed, clientSeed:nonce:k)</code> → first 8 hex / 2^32 = u. If u &ge; ${r.p} the vault falls as you enter room k.</p>`:`<p>Play a round, then come back to verify it.</p>`}
-    <p style="margin-top:10px">Set your own client seed (next round):</p><input class="seed" id="csIn" value="${clientSeed}">
+    <p style="margin-top:10px">Set your own client seed (next round):</p><input class="seed" id="csIn">
     <button class="mclose seed-save" onclick="saveSeed()">SAVE & CLOSE</button>`;
+  $('csIn').value=nextClientSeed||clientSeed;
+  if(r) $('revealedClient').textContent=r.clientSeed;
 }
 function closeModal(){if(!$('modal').classList.contains('show'))return;sfx.card(false);$('modal').classList.remove('show');}
-function saveSeed(){const v=$('csIn').value.trim();if(v)clientSeed=v;closeModal();toast('Client seed set');}
+function saveSeed(){const v=$('csIn').value.trim();if(v)nextClientSeed=v;closeModal();toast('Client seed set');}
 function openHelp(){
   sfx.card(true); $('modal').classList.add('show');
   $('mcard').innerHTML=`<h2>HOW TO PLAY · DEEPER</h2>
@@ -2217,8 +2248,6 @@ function openHelp(){
         <li>Sarcophagi: <a href="https://sketchfab.com/3d-models/sarcophagus-21st-dyn-chest-e05884-35b4da6330224fb1a255a48d04497ffe" target="_blank" rel="noopener">"Sarcophagus, 21st Dyn. Chest E.05884"</a> by the Royal Museums of Art and History</li>
         <li>Fire bowls: <a href="https://sketchfab.com/3d-models/brazier-snake-36d871d3fac3498980e17b0bf6f950c8" target="_blank" rel="noopener">"Brazier Snake"</a> by fly4xy</li>
         <li>Pillars: <a href="https://sketchfab.com/3d-models/egyptian-pillar-v2-419bd94cc1f8424ea5978dde97bb3b4d" target="_blank" rel="noopener">"Egyptian pillar V2"</a> by Kristiyan Marinov</li>
-        <li>Scorpions: <a href="https://sketchfab.com/3d-models/scorpion-4c0fd62d33ab4d2592ee0a1d985a480d" target="_blank" rel="noopener">"Scorpion"</a> by anthonyvanoo</li>
-        <li>Snakes: <a href="https://sketchfab.com/3d-models/snake-attack-animations-multiple-83c4290cd4b648fd942d4bbc2280a3f6" target="_blank" rel="noopener">"Snake attack Animations"</a> by Imagigoo</li>
         <li>Eye of Horus: <a href="https://sketchfab.com/3d-models/olho-de-horus-096e1889564d4e9c8836c7805c1ecebf" target="_blank" rel="noopener">"Olho de Hórus"</a> by Cayo Aguiar (3D Inclusivo)</li>
         <li>Ankh: <a href="https://sketchfab.com/3d-models/ankh-asset-fbeb7776320b47ff81060097d17d2669" target="_blank" rel="noopener">"Ankh Asset"</a> by scrampunk</li>
         <li>Uraeus: <a href="https://sketchfab.com/3d-models/uraeus-jrt-da7eee88b55d4347982cb7dffa50da38" target="_blank" rel="noopener">"Uraeus (jrt)"</a> by shimtimultimedia</li>
@@ -2277,21 +2306,83 @@ function botFeed(){if(HAS_AUDIO())AUDIO.feedTick();const name=NAMES[Math.floor(M
 // vault is ready, or the 3D scene cannot start and the 2D picture scene takes over, it offers one button.
 // That tap is also the gesture browsers need before sound may play, so the music starts as the vault appears.
 let LOADING=true, ldReady=false, ldShown=0;
-const LD_STEPS=[[0,'Lighting the torches…'],[.3,'Waking the pharaohs…'],[.6,'Sweeping away the sand…'],[.88,'Opening the vault…']];
-function ldSet(p){ p=Math.max(ldShown,Math.min(1,p)); ldShown=p; const pc=Math.round(p*100);
-  $('ldFill').style.width=pc+'%'; $('ldBar').setAttribute('aria-valuenow',pc);
-  let m=LD_STEPS[0][1]; for(const [at,text] of LD_STEPS) if(p>=at) m=text; $('ldMsg').textContent=m+' '+pc+'%'; }
-function ldDone(){ if(ldReady) return; ldReady=true; ldSet(1);
-  setTimeout(()=>{ if(!LOADING) return; $('loader').classList.add('ready'); $('ldEnter').hidden=false; try{$('ldEnter').focus({preventScroll:true});}catch(e){} },350); }
+let ldTimer;
+function ldWatch(){
+  clearTimeout(ldTimer);
+  ldTimer=setTimeout(()=>{if(!ldReady) $('ldOptions').hidden=false;},12000);
+}
+function ldSet({value,stage,unknown=false,stalled=false}){
+  if(ldReady || $('frame').dataset.fallback)return;
+  // Keep the 2D choice available after 12s even on a slow but flowing connection.
+  ldShown=Math.max(ldShown,Math.min(.99,value));
+  const pc=Math.floor(ldShown*100), bar=$('ldBar');
+  bar.classList.toggle('busy',unknown);
+  if(unknown) bar.removeAttribute('aria-valuenow');
+  else bar.setAttribute('aria-valuenow',pc);
+  $('ldFill').style.width=pc+'%';
+  const message=stalled?'Download interrupted':stage+(unknown?'…':'… '+pc+'%');
+  if($('ldMsg').textContent!==message)$('ldMsg').textContent=message;
+  $('ldRetry').hidden=!stalled;
+  if(stalled)$('ldOptions').hidden=false;
+}
+function ldDone(){
+  if(ldReady)return;
+  ldReady=true; clearTimeout(ldTimer); $('ldOptions').hidden=true;
+  $('ldBar').classList.remove('busy'); $('ldBar').setAttribute('aria-valuenow',100);
+  $('ldFill').style.width='100%';
+  $('ldMsg').textContent=$('frame').dataset.fallback?'2D ready · 100%':'3D ready · 100%';
+  $('loader').classList.add('ready');
+  $('ldEnter').hidden=false;
+  $('ldEnter').focus({preventScroll:true});
+}
 function ldEnter(){ if(!ldReady||!LOADING) return; LOADING=false; sfx.card(true);
   $('loader').classList.add('out'); setTimeout(()=>$('loader').remove(),700); }
-document.addEventListener('scene3d-progress',e=>ldSet(e.detail*.96));
+// Avoid repetitive layout work on every streamed chunk.
+let pendingProgress;
+document.addEventListener('scene3d-progress',e=>{
+  if(!pendingProgress) requestAnimationFrame(()=>{
+    if(pendingProgress) ldSet(pendingProgress);
+    pendingProgress=null;
+  });
+  pendingProgress=e.detail;
+});
+$('ldRetry').onclick=()=>{
+  if(ldReady || $('ldRetry').hidden)return;
+  $('ldRetry').hidden=$('ldOptions').hidden=true;
+  ldWatch();
+  ldSet({value:ldShown,stage:'Retrying download',unknown:true});
+  document.dispatchEvent(new Event('scene3d-retry'));
+};
+$('ldOptions').addEventListener('keydown',e=>e.stopPropagation());
+$('ld2d').onclick=useFallback;
 document.addEventListener('scene3d-ready',ldDone);
 function useFallback(){
   if(ldReady || $('frame').dataset.fallback)return;
   $('frame').dataset.fallback='true';
+  clearTimeout(ldTimer); $('ldOptions').hidden=true;
+  document.dispatchEvent(new Event('scene3d-cancel'));
+  $('ldMsg').textContent='Preparing 2D vault…';
+  $('ldEnter').textContent='ENTER THE VAULT · 2D';
   initSceneGL();glResize();curScene='';setScene(SCENES.entrance,false);
-  ldDone();
+  // Use the same texture promise as setScene, with the existing still as backup.
+  const still=()=>{
+    if(ldReady)return;
+    GLS.ok=false;
+    $('scenegl').style.display='none';
+    $('scene').style.display='block';
+    const background=new Image();
+    background.onload=ldDone;
+    background.onerror=()=>{
+      $('ldMsg').textContent='Vault image unavailable';
+      $('ld2d').textContent='Retry 2D';
+      $('ld2d').onclick=still;
+      $('ldRetry').hidden=true;
+      $('ldOptions').hidden=false;
+    };
+    background.src=SCENES.entrance;
+  };
+  if(GLS.ok)glScene(SCENES.entrance).then(ldDone,still);
+  else still();
 }
 document.addEventListener('scene3d-lost',()=>{
   $('frame').classList.add('lost'); $('scene3d').style.display='none';
@@ -2302,7 +2393,7 @@ document.addEventListener('scene3d-restored',()=>{
   $('scene').style.display=$('scene2').style.display='none';
 });
 document.addEventListener('scene3d-failed',useFallback);
-setTimeout(useFallback,25000);                       // never trap the player behind the loader
+ldWatch();                       // never trap the player behind the loader
 $('ldEnter').onclick=ldEnter;
 
 //============ INPUT ============
@@ -2428,7 +2519,7 @@ function typeBet(i){ if(betsLocked()) return sfx.denied(); const v=Math.round(pa
   HAS_AUDIO()?AUDIO.bet(b.idx,BETS.length-1,true):sfx.tap(); refreshBets(); $('modal').classList.remove('show'); }
 // the ladder step closest to an amount (for half and double)
 function nearBet(v){ let best=0; BETS.forEach((x,k)=>{ if(Math.abs(x-v)<Math.abs(BETS[best]-v)) best=k; }); return best; }
-function pickBet(i,k){ if(betsLocked()) return sfx.denied(); const b=bets[i], was=b.idx; b.custom=null; b.lastChip=0; b.idx=Math.max(0,Math.min(BETS.length-1,k));
+function pickBet(i,k){ if(betsLocked()) return sfx.denied(); const b=bets[i]; b.custom=null; b.lastChip=0; b.idx=Math.max(0,Math.min(BETS.length-1,k));
   HAS_AUDIO()?AUDIO.bet(b.idx,BETS.length-1,true):sfx.tap(); refreshBets(); $('modal').classList.remove('show'); }
 // any amount in cents inside the limits: a ladder step if it is one, otherwise a custom stake
 function setStake(i,v){ if(betsLocked()) return sfx.denied(); const b=bets[i]; v=Math.max(BET_MIN,Math.min(BET_MAX,Math.round(v*100)/100)); const k=BETS.indexOf(v);

@@ -19,7 +19,9 @@ def parse(b):
     return g,views
 
 files = list(Path('art/3d').rglob('*.glb.compact'))
-assert len(files)==6
+assert {path.name for path in files} == {
+    name + '.glb.compact' for name in ('torch', 'udjat', 'pillar', 'brazier-snake')
+}
 for path in files:
     original, src = parse(path.with_suffix('').read_bytes())
     model, dst = parse(gzip.decompress(path.read_bytes()))
