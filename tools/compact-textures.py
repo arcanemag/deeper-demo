@@ -48,7 +48,7 @@ def compact(path):
     return gzip.compress(struct.pack('<4sII', b'glTF', 2, 12+len(body)) + body, mtime=0)
 
 if __name__ == '__main__':
-    for name in ['torch','udjat','pillar','brazier-snake','scorpion','snakes']:
+    for name in ['torch','udjat','pillar','brazier-snake']:
         path, = Path('art/3d').rglob(name + '.glb')
         packed = compact(path)
         print(path, len(packed))

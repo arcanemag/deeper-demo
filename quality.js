@@ -6,10 +6,11 @@ const profileAt = i => i > 4 ? 'HIGH' : i > 2 ? 'MEDIUM' : 'LOW';
 
 export class Quality {
   constructor(mode, { limit, pixels, cores, memory, dpr }) {
-    this.auto = !Object.hasOwn(presets, mode);
+    this.ultra = mode === "ULTRA";
+    this.auto = !this.ultra && !Object.hasOwn(presets, mode);
     const constrained = limit <= 4096 || (memory <= 4 && cores <= 4);
     const large = pixels * Math.min(dpr, 2) ** 2 > 4000000;
-    this.index = this.auto ? (constrained ? 2 : large || cores <= 4 || memory <= 4 ? 4 : 6) : presets[mode];
+    this.index = this.auto ? (constrained ? 2 : large || cores <= 4 || memory <= 4 ? 4 : 6) : this.ultra ? 6 : presets[mode];
     // A 1366x768 @1.5 first run exceeded 20 ms/frame. Start near
     // 1.7 MP on large screens, then let measured headroom drive recovery.
     if (this.auto && large && !constrained) {
@@ -19,8 +20,8 @@ export class Quality {
     this.cooldown = 0;
     this.reset();
   }
-  get profile() { return profileAt(this.index); }
-  ratio(dpr) { return Math.min(dpr, steps[this.index]); }
+  get profile() { return this.ultra ? "ULTRA" : profileAt(this.index); }
+  ratio(dpr) { return this.ultra ? dpr : Math.min(dpr, steps[this.index]); }
   reset() { this.n = this.sum = this.good = this.bad = 0; }
   // Native DPR can cap multiple steps. Skip only visually identical steps.
   adjacent(direction, dpr) {

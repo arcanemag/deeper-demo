@@ -1,7 +1,7 @@
 // DEEPER — sound.
 // A small mixer on the Web Audio API: sampled one-shots (Kenney packs, public domain / CC0 — see
 // audio/KENNEY-LICENSE.txt) layered with sounds synthesized here (torch fire, tomb room tone, the rumble
-// that grows with depth, the collapse, the win motifs). play.html drives it through window.AUDIO.
+// that grows with depth, the collapse, the win motifs). index.html drives it through window.AUDIO.
 //
 // Rules built in (see reports/DEEPER game sound effects.md):
 //  - the outcome sound is chosen from (return, stake): a celebration only when the return is MORE than
@@ -41,7 +41,7 @@
   const note = i => ROOT * Math.pow(2, (SCALE[((i % 7) + 7) % 7] + 12 * Math.floor(i / 7)) / 12);
 
   let ctx = null, master, comp, bus = {}, buf = {}, last = {}, beds = null;
-  let muted = false, heat = 0, inRound = false, started = false, lastFeed = 0, detailT = null, collapsedUntil = 0;
+  let muted = false, heat = 0, inRound = false, started = false, lastFeed = 0, collapsedUntil = 0;
   let outcomeUntil = 0, duckUntil = 0, musicOn = false, meter = null;   // outcomeUntil: a result is sounding, so background ticks stay out of its way
   // footfalls in the running recording (seconds into the file) that have at least 1.6 s of clean running after them
   const RUN_STARTS = [1.08, 1.37, 2.06, 2.41, 2.81, 3.14, 3.88, 4.25, 5.29, 5.64, 6.05, 7.01, 7.36, 7.76, 8.10, 8.84, 9.20];

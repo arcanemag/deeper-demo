@@ -285,3 +285,60 @@ test('1000 consecutive controlled settlements retain full totals and bounded his
   near(g.totals.paid,wins*10*.98/.88);
   near(g.totals.stake,10000);
 });
+
+function seedGame(){
+  const g=game();
+  g.run(section('function openVerify()', 'function openHelp()'));
+  g.save=value=>{g.el('csIn').value=value;g.saveSeed()};
+  g.run("clientSeed='original'");
+  return g;
+}
+
+test('client seed stays fixed through initialization, each draw and verification',async()=>{
+  const g=seedGame(), messages=[];
+  g.run(section('async function drawCollapse()', '//============ LIVING SCENE'));
+  let resume;
+  g.newSeeds=()=>new Promise(ok=>resume=ok);
+  g.hmac=async (_,message)=>{
+    messages.push(message);
+    if(messages.length===1)g.save('during-draw');
+    return message.endsWith(':1')?'00000000':'ffffffff';
+  };
+  const starting=g.start();
+  g.save('during-init');
+  resume();await starting;
+  assert.deepEqual(messages,['original:1:1','original:1:2']);
+  g.save('next');await g.goDeeper();await g.doEscape(false);
+  g.openVerify();
+  assert.equal(g.el('revealedClient').textContent,'original');
+  assert.equal(g.el('csIn').value,'next');
+  g.closeOverlay();
+  g.newSeeds=async()=>{};
+  await g.start();
+  assert.deepEqual(messages.slice(2),['next:2:1','next:2:2']);
+  await g.goDeeper();await g.goDeeper();await g.drain();
+  assert.equal(g.run('lastReveal.clientSeed'),'next');
+});
+
+test('partial cash-out and loss reveal the same seed even after edits',async()=>{
+  const g=seedGame();
+  g.el('addBet').onclick();
+  g.save('first');
+  await g.start();await g.goDeeper();await g.doEscape(false,1);
+  g.save('second');g.save('   ');
+  await g.goDeeper();await g.drain();
+  g.openVerify();
+  assert.equal(g.el('revealedClient').textContent,'first');
+  assert.equal(g.el('csIn').value,'second');
+  g.closeOverlay();await g.start();
+  assert.equal(g.run('clientSeed'),'second');
+});
+
+test('failed initialization keeps the saved seed for retry without charging',async()=>{
+  const g=seedGame();
+  g.newSeeds=async()=>{g.save('retry');throw Error('fixture')};
+  await g.start();assert.equal(g.state().balance,100000);
+  g.newSeeds=async()=>{};await g.start();
+  assert.equal(g.run('clientSeed'),'retry');
+  assert.equal(g.state().balance,99990);
+});
