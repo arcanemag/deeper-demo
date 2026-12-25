@@ -24,7 +24,7 @@ test('scene model paths resolve to original GLBs, including the statue fallback'
   const scene = fs.readFileSync(path.join(__dirname,'../scene3d.js'),'utf8');
   const models = Array.from(scene.matchAll(/\bmodel\('([^']+)'(?=[,)])/g), match=>match[1]);
   const names = text=>text.split(',').map(name=>name.trim().replaceAll("'",""));
-  const emblems = scene.match(/\[([a-z', ]+)\]\.map\(n => model\('emblems\//);
+  const emblems = scene.match(/const EMBLEM_NAMES = \[([^\]]+)\]/);
   const later = scene.match(/const queue = \[([^\]]+)\]/);
   models.push(...names(emblems[1]).map(name=>'emblems/'+name), ...names(later[1]));
   assert.ok(models.includes('explorer/StatueBody.web'));

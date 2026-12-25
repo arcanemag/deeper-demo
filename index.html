@@ -6,7 +6,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <script type="importmap">{"imports":{"three":"./vendor/three/three.module.min.js"}}</script>
 <link rel="modulepreload" href="vendor/three/three.module.min.js">
-<link rel="modulepreload" href="scene3d.js?v=load3">
+<link rel="modulepreload" href="scene3d.js?v=load6">
+<link rel="modulepreload" href="vendor/three/loaders/GLTFLoader.js">
+<link rel="modulepreload" href="vendor/three/utils/BufferGeometryUtils.js">
+<link rel="preload" as="font" type="font/woff2" crossorigin href="art/fonts/NotoSansEgyptianHieroglyphs.woff2">
 <link rel="preload" as="fetch" crossorigin href="art/textures/wall-hieroglyphs.jpg">
 <link rel="preload" as="fetch" crossorigin href="art/textures/wall-hieroglyphs-normal.jpg">
 <title>DEEPER — Playable Prototype · Vaultic Games</title>
@@ -871,8 +874,8 @@
   }
   .frame .actions #deeperBtn::before {display:none}
   .frame .actions #deeperBtn.betmode small {display:none}
-  .ld-enter:hover, #mcard :is(.seed-save,.help-close):hover, .frame .actions #deeperBtn:hover {filter:brightness(1.09)}
-  .ld-enter:active, #mcard :is(.seed-save,.help-close):active, .frame .actions #deeperBtn:active {transform:translateY(2px);filter:brightness(.92)}
+  .ld-enter:hover, #mcard :is(.seed-save,.help-close,.stake-close):hover, .frame .actions #deeperBtn:hover {filter:brightness(1.09)}
+  .ld-enter:active, #mcard :is(.seed-save,.help-close,.stake-close):active, .frame .actions #deeperBtn:active {transform:translateY(2px);filter:brightness(.92)}
   .frame #bets {bottom:calc(var(--dock-bottom) + 179px);gap:8px;justify-content:center}
   .frame #bets .betbox {flex:1;min-width:0;width:auto}
   .frame #bets .betbox:not(.live,.took) {padding:0;border:0;background:none;box-shadow:none;gap:4px}
@@ -992,7 +995,7 @@
   .frame #bets .bstep[data-d="-1"] {--mark:url(art/ui/designer/minus.svg)}
   .frame #bets .bstep[data-d="1"] {--mark:url(art/ui/designer/plus.svg)}
   .frame #bets .bv .v {color:white;text-shadow:none}
-  .ld-enter, #mcard :is(.seed-save,.help-close), .frame .actions #deeperBtn.betmode, .frame.playing .actions #deeperBtn:not(.betmode) {
+  .ld-enter, #mcard :is(.seed-save,.help-close,.stake-close), .frame .actions #deeperBtn.betmode, .frame.playing .actions #deeperBtn:not(.betmode) {
     border:2px solid #f3cf82;background:var(--designer-gold);letter-spacing:.01em;text-shadow:none;
     box-shadow:inset 0 2px rgba(255,250,222,.65),inset 0 0 0 1px rgba(255,232,170,.35),inset 0 -3px 4px rgba(110,50,0,.35),0 0 16px rgba(245,170,50,.4),0 4px 14px rgba(0,0,0,.45);
   }
@@ -1427,17 +1430,26 @@
   /* ---------- UI/UX pass · panels: the close button stays in reach while the text scrolls ---------- */
   /* the last shadow fills the panel's bottom padding (the panel's own bottom colour) so no text shows under the button */
   #mcard .mclose {position:sticky;bottom:0;z-index:1;box-shadow:0 5px 0 #7a5510,0 -14px 14px -2px rgba(28,19,9,.94),0 26px 0 0 #1c1309}
-  #mcard .help-close {
+  #mcard :is(.help-close,.stake-close) {
     color:#321904;font:800 30px/1.05 "Gilroy Balance",sans-serif;
     box-shadow:inset 0 2px rgba(255,250,222,.65),inset 0 0 0 1px rgba(255,232,170,.35),
       inset 0 -3px 4px rgba(110,50,0,.35),0 0 16px rgba(245,170,50,.4),0 4px 14px rgba(0,0,0,.45),
       0 -14px 14px -2px rgba(28,19,9,.94),0 26px 0 0 #1c1309;
     height:44.5px;padding-block:0;transition:transform .08s,filter .2s;
   }
-  @media(max-width:1050px),(max-height:540px){#mcard .help-close {font-size:26px}}
-  @media(max-height:570px){#mcard .help-close {font-size:21px}}
+  @media(max-width:1050px),(max-height:540px){#mcard :is(.help-close,.stake-close) {font-size:26px}}
+  @media(max-height:570px){#mcard :is(.help-close,.stake-close) {font-size:21px}}
+  #mcard .stake-close {padding:0;border-radius:12px}
   @media(orientation:portrait) and (max-width:700px){
-    #mcard .help-close {font-size:calc(26 * var(--u))}
+    #mcard :is(.help-close,.stake-close) {font-size:calc(26 * var(--u))}
+    #mcard:has(> .stake-close) {width:min(95%,390px);padding:14px 12px}
+    #mcard:has(> .stake-close) h2 {margin-bottom:8px}
+    #mcard .chips {gap:6px}
+    #mcard .chips.quick,#mcard .custom {margin-top:8px;padding-top:8px}
+    #mcard .chip,#mcard .custom input.seed {height:44px}
+    #mcard .custom input.seed {min-width:0}
+    #mcard .custom .cerr:empty {display:none}
+    #mcard .stake-close {margin-top:10px;border-radius:9px}
   }
   #mcard .seed-save {box-shadow:inset 0 2px rgba(255,250,222,.65),0 0 16px rgba(245,170,50,.4),0 -14px 14px -2px rgba(28,19,9,.94),0 26px 0 0 #1c1309}
   #scrim .wonbox .pf {font:600 13px/1.3 var(--designer-ui);color:#b5ef91;margin-top:3px;letter-spacing:.01em}
@@ -1553,7 +1565,7 @@
 
 <script src="desktop-ledger.js?v=perf1"></script>
 <script src="audio.js?v=embers-v001-perf1"></script>
-<script type="module" src="scene3d.js?v=load3"></script>
+<script type="module" src="scene3d.js?v=load6"></script>
 <script>
 // true once the 3D scene (scene3d.js) has loaded and taken over from the 2D picture scene
 const S3D = () => !!(window.SCENE3D && window.SCENE3D.ready);
@@ -1977,6 +1989,8 @@ function refreshDepthBar(){
     cells.push(maxWin);
   }
   // The strip is a moving window. Its first cell is the next playable room.
+  // Preview the next room only between rounds. During play setMult owns the HUD.
+  if(!inRound && !ending) $('mult').textContent = cells[0].textContent;
   cells[0].className = 'next';
   cells[0].setAttribute('aria-current', 'step');
   // Show only actual preceding rooms to the left of the pointer.
@@ -2509,7 +2523,7 @@ function openBetPicker(i){
       <div class="crow"><input class="seed" id="betIn" type="number" inputmode="decimal" min="${BET_MIN}" max="${BET_MAX}" step="0.01" placeholder="e.g. 37.50" value="${b.custom!=null?b.custom:''}" onkeydown="if(event.key==='Enter'){typeBet(${i});event.preventDefault();}event.stopPropagation();"><button class="chip sel" onclick="typeBet(${i})">SET</button></div>
       <div class="cerr" id="betErr"></div></div>
     <p style="margin-top:12px">Balance: <b style="color:#ffd75a">${fmt(balance)}</b></p>
-    <button class="mclose" onclick="closeModal()">CLOSE</button>`;
+    <button class="mclose stake-close" onclick="closeModal()">CLOSE</button>`;
 }
 // a typed amount: any value in cents between the smallest and largest step
 const BET_MIN=1, BET_MAX=1000;

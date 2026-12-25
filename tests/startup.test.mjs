@@ -1,0 +1,145 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import vm from 'node:vm';
+import { Group } from '../vendor/three/three.module.min.js';
+import { VaultLoader } from '../vault-loader.js';
+
+const scene = readFileSync(new URL('../scene3d.js', import.meta.url), 'utf8');
+function section(start, end) {
+  const from = scene.indexOf(start), to = scene.indexOf(end, from);
+  assert.ok(from >= 0 && to > from, start);
+  return scene.slice(from, to);
+}
+
+// Exercise the production placement code with real Three.js object hierarchies.
+function hall() {
+  const segs = Array.from({length:5}, () => new Group());
+  const controller = new AbortController();
+  const ctx = vm.createContext({
+    THREE: {Group}, segs, SEGMENTS:5, ROOM:14, KITS:5, API:{ready:false},
+    signal:controller.signal, room:0, runTween:null, fitEmblem:g=>g, tex:{}
+  });
+  vm.runInContext(section('const EMBLEM_NAMES', 'function fitEmblem') +
+    'for (const g of segs) {g.userData.kits=[];' +
+    section('  g.userData.emblems =', '  addGlint(g, 0, 5.16') + '}' +
+    section('const kitOf =', '// ---------- particles'), ctx);
+  const put = i => { const scene = new Group(); scene.name = ['horus','udjat','ankh','uraeus'][i]; ctx.installEmblem(i,{scene}); };
+  const move = n => {ctx.room = n; ctx.placeSegments()};
+  return {ctx,controller,segs,put,move};
+}
+
+test('failed and reversed model completions never renumber the five recycled segments', () => {
+  const {put,move,segs} = hall();
+  put(3); put(0); put(2); put(2);
+  for (const n of [0,1,3,4,5,11,41,72,226,0]) {
+    move(n);
+    for (const s of segs) {
+      const r = -s.position.z / 14;
+      const active = s.userData.emblems.filter(slot=>slot.visible);
+      assert.equal(active.length,1);
+      assert.deepEqual(active[0].position.toArray(),[0,5.2,-12.735]);
+      const name = ['horus',undefined,'ankh','uraeus'][(r+4)%4];
+      assert.equal(active[0].children.length, name ? 1 : 0);
+      assert.equal(active[0].children[0]?.name,name);
+    }
+  }
+});
+
+test('a late emblem respects current visibility and reset, without inserting into a visible doorway', () => {
+  const {put,move,segs,ctx} = hall();
+  move(2); ctx.API.ready=true;
+  put(2);
+  assert.equal(segs[2].userData.emblems[2].children.length,0);
+  move(0); put(3); move(3);
+  assert.equal(segs[2].userData.emblems[2].children[0].name,'ankh');
+  assert.equal(segs[3].userData.emblems[3].children[0].name,'uraeus');
+});
+
+test('fallback cancellation prevents a late model from touching any segment', () => {
+  const {controller,move,segs,put} = hall();
+  move(0); controller.abort(); put(3);
+  for (const s of segs) assert.equal(s.userData.emblems[3].children.length,0);
+});
+
+test('the near doors gate preparation and turbo doors gate gameplay', async () => {
+  const release = new Map(), jobs = new Map();
+  const model = name => {
+    const job = new Promise(resolve=>release.set(name,resolve));
+    jobs.set(name,job);
+    return job;
+  };
+  const ctx = vm.createContext({model,signal:{aborted:false},document:{dispatchEvent(){}},Event,
+    location:{search:''},URLSearchParams,assets:{load:async()=>null}});
+  vm.runInContext(section('const EMBLEM_NAMES','const emblemIndex') +
+    section('  const packChoice =','  await loadHieroglyphs()') +
+    'this.start = models;this.doors=upcoming;',ctx);
+  let prepared=false;
+  ctx.start.then(()=>prepared=true);
+  for(const [name,done] of release) if(name!=='emblems/udjat' && name!=='explorer/Moves') done({});
+  await new Promise(ok=>setImmediate(ok));assert.equal(prepared,false);
+  release.get('emblems/udjat')({});
+  await new Promise(ok=>setImmediate(ok));assert.equal(prepared,false);
+  release.get('explorer/Moves')({});await ctx.start;assert.equal(prepared,true);
+  assert.ok(scene.indexOf('await upcoming') < scene.indexOf('await finishHero()'));
+  assert.deepEqual([...jobs.keys()].slice(-2),['emblems/ankh','emblems/uraeus']);
+  release.get('emblems/uraeus')({});release.get('emblems/ankh')({});await ctx.doors;
+});
+
+test('background slot retries a corrupt pack once and shares the successful decode', async t => {
+  const loader = new VaultLoader(()=>assert.fail('background progress leaked'), new AbortController().signal);
+  const calls=[];
+  t.mock.method(globalThis,'fetch',async url=>{calls.push(url);return new Response(url)});
+  let successes=0;
+  const load=()=>loader.load('emblems/uraeus',['pack','raw'],async blob=>{
+    if(await blob.text()==='pack')throw Error('invalid pack');
+    return ++successes;
+  },{background:true});
+  const a=load();assert.equal(a,load());assert.equal(await a,1);
+  assert.equal(await load(),1);assert.deepEqual(calls,['pack','raw']);
+});
+
+test('a stalled packed response is cancelled before trying the original exactly once', async t => {
+  const loader = new VaultLoader(()=>{},new AbortController().signal);
+  const calls=[];
+  t.mock.method(globalThis,'fetch',async (url,{signal})=>{
+    calls.push(url);
+    if(url==='raw')return new Response('original');
+    return new Promise((_,reject)=>signal.addEventListener('abort',()=>{
+      calls.push('cancel');
+      reject(signal.reason);
+    }));
+  });
+  const load=()=>loader.load('door',['packed','raw'],blob=>blob.text(),{required:true,firstResponseMs:10});
+  const job=load();assert.equal(job,load());
+  assert.equal(await job,'original');
+  assert.deepEqual(calls,['packed','cancel','raw']);
+  assert.equal(loader.active,0);
+});
+
+test('idle HUD follows the selected room preview without replacing the active multiplier', () => {
+  const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+  const part = (from,to) => html.slice(html.indexOf(from),html.indexOf(to,html.indexOf(from)));
+  const mult = {textContent:'1.00x'};
+  const ctx = vm.createContext({
+    document:{createElement:()=>({style:{},setAttribute(){}})}, stripSide:()=>2, stripMotion:{matches:true},
+    stripCell:textContent=>({textContent,style:{},setAttribute(){}}),
+    stripStart:mult.textContent, inRound:false, ending:false, pos:0,
+    stripLevel:0,stripRoom:0,stripSideNow:0
+  });
+  const strip={replaceChildren(first){this.current=first.textContent}};
+  ctx.$=id=>id==='mult'?mult:strip;
+  vm.runInContext(part('const RTP =','const HEAT_ROOMS')+
+    part('const mulOf','const clamp=')+part('const fmtX=', 'const stripStart')+
+    part('function refreshDepthBar()', 'function floaty('),ctx);
+  for (const i of [0,1,2,3,2,1,0,3]) {
+    ctx.vaultIdx=i;
+    ctx.refreshDepthBar();
+    assert.equal(mult.textContent,strip.current);
+    assert.equal(strip.current,vm.runInContext('fmtX(mul(1))',ctx));
+  }
+  mult.textContent='1.00x';
+  ctx.inRound=true;
+  ctx.refreshDepthBar();
+  assert.equal(mult.textContent,'1.00x');
+});

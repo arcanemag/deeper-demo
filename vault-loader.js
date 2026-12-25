@@ -20,7 +20,7 @@ export class VaultLoader {
   retry() {
     for (const resume of [...this.waiting]) resume();
   }
-  load(name, urls, decode, { background = false, required = false } = {}) {
+  load(name, urls, decode, { background = false, required = false, firstResponseMs = 0 } = {}) {
     if (this.jobs.has(name)) return this.jobs.get(name).promise;
     const slot = { background, progress: 0 };
     this.jobs.set(name, slot);
@@ -29,6 +29,7 @@ export class VaultLoader {
       for (;;) {
         for (const url of urls) {
           this.signal.throwIfAborted();
+          slot.responseLimit = url === urls[0] && urls.length > 1 ? firstResponseMs : 0;
           try {
             const bytes = await this.read(url, slot);
             slot.fetched = true;
@@ -86,14 +87,15 @@ export class VaultLoader {
     const cancel = () => controller.abort();
     this.signal.addEventListener('abort', cancel, { once: true });
     let timer;
-    const arm = () => {
+    const arm = (limit = 0) => {
       clearTimeout(timer);
       // Later-room art can tolerate a longer first-byte delay without blocking play.
-      timer = setTimeout(() => controller.abort(new DOMException('No data', 'TimeoutError')),
-        slot.background ? 60000 : this.timeout);
+      timer = setTimeout(() => controller.abort(new DOMException('No data', limit ? 'VariantError' : 'TimeoutError')),
+        limit || (slot.background ? 60000 : this.timeout));
     };
     try {
-      arm();
+      // Switch once to the original only before headers. Never interrupt a flowing body.
+      arm(slot.responseLimit);
       const response = await fetch(url, { signal: controller.signal, priority: slot.background ? 'low' : 'high' });
       if (!response.ok) { controller.abort(); throw Error(response.statusText); }
       const total = !response.headers.has('Content-Encoding') && Number(response.headers.get('Content-Length'));

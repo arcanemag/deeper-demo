@@ -1,4 +1,4 @@
-import { VaultLoader } from './vault-loader.js?v=3';
+import { VaultLoader } from './vault-loader.js?v=4';
 import { Quality } from './quality.js?v=3';
 // DEEPER — real-time 3D scene (three.js).
 // A torch-lit tomb corridor made of repeating rooms, and an animated 3D explorer who really runs
@@ -1384,7 +1384,32 @@ function makeSconce(intensity = 12) {
 // bands gilded. Fitted on load to stand from the platform to the ceiling, a little slimmer than modelled.
 const COLUMN = { src: null };
 // emblems over the doorways, one per room in turn (art/3d/emblems/CREDITS.txt): Eye of Horus, Udjat Eye of Ra, ankh, cobra
-const EMBLEMS = { list: [] };
+// The current and adjacent lintels can be visible at entry. The next two
+// are beyond the 34-unit fog plane. Never renumber doors on a failed load.
+const EMBLEM_NAMES = ['horus', 'udjat', 'ankh', 'uraeus'];
+const emblemIndex = r => ((r % EMBLEM_NAMES.length) + EMBLEM_NAMES.length) % EMBLEM_NAMES.length;
+const emblemSources = EMBLEM_NAMES.map(() => null);
+function addEmblem(segment, index, source) {
+  const slot = segment.userData.emblems[index];
+  if (!source || slot.children.length) return;
+  // A late download must not change a doorway already on screen. Reconsider
+  // that slot at the next placement, using the segment's current room.
+  const ahead = segment.userData.room - room;
+  if (API.ready && slot.visible && ahead >= 0 && ahead <= (runTween ? 2 : 1)) return;
+  slot.add(source.clone(true));
+}
+function installEmblem(index, asset) {
+  if (!asset || signal.aborted) return;
+  const source = fitEmblem(asset.scene, .78);
+  source.traverse(m => {
+    if (m.isMesh && m.material) {
+      m.material.envMap = tex.env;
+      m.material.envMapIntensity = .7;
+    }
+  });
+  emblemSources[index] = source;
+  for (const segment of segs) addEmblem(segment, index, source);
+}
 function fitEmblem(scene, h) {                         // stand an emblem flat on the wall, facing +z, h tall, centred
   const w = new THREE.Group(); w.add(scene); w.updateMatrixWorld(true); let b = new THREE.Box3().setFromObject(w), sz = b.getSize(new THREE.Vector3());
   if (sz.z > sz.x) { scene.rotation.y = Math.PI / 2; w.updateMatrixWorld(true); b.setFromObject(w); sz = b.getSize(new THREE.Vector3()); }
@@ -1580,7 +1605,15 @@ function buildSegment() {
     mats.plaque = new THREE.MeshStandardMaterial({ color: 0x0c2a2b, roughness: .55, metalness: .1 });
     mats.plaqueRim = new THREE.MeshStandardMaterial({ color: 0xc99a44, roughness: .35, metalness: .85, envMap: tex.env, envMapIntensity: .6 }); }
   put(g, G.plaqueRim, mats.plaqueRim, 0, 5.2, -ROOM + 1.2); put(g, G.plaque, mats.plaque, 0, 5.2, -ROOM + 1.215);
-  g.userData.emblems = EMBLEMS.list.map(e => { const o = e.clone(true); o.position.set(0, 5.2, -ROOM + 1.265); o.visible = false; g.add(o); return o; });
+  // Reserve draw order before asynchronous completion. Each slot travels
+  // with its segment, including across jumps and resets.
+  g.userData.emblems = EMBLEM_NAMES.map(() => {
+    const slot = new THREE.Group();
+    slot.position.set(0, 5.2, -ROOM + 1.265);
+    slot.visible = false;
+    g.add(slot);
+    return slot;
+  });
   addGlint(g, 0, 5.16, -ROOM + 1.4, .9);
   { // a cool beam from a gap in the roof: a real light making a pool on the floor, and its shaft in the haze
     const z = -ROOM * .58, x = 0, sp = new THREE.SpotLight(0x7fe0e0, 22, 9, .38, .9, 1.2);   // centred over the walkway
@@ -1643,7 +1676,12 @@ function placeSegments() {
       if (!k.visible && k.parent && i !== 4) s.remove(k); // keep torch emitters in world space
       else if (k.visible && !k.parent) s.add(k);
     });
-    (s.userData.emblems || []).forEach((e, i, a) => e.visible = i === ((r % a.length) + a.length) % a.length);   // a different emblem over every doorway
+    s.userData.room = r;
+    const selected = emblemIndex(r);
+    s.userData.emblems.forEach((slot, i) => {
+      slot.visible = i === selected;
+      if (!slot.children.length) addEmblem(s, i, emblemSources[i]);
+    });
   }
 }
 
@@ -2079,15 +2117,28 @@ async function init() {
       try { return await new THREE.TextureLoader().loadAsync(url); }
       finally { URL.revokeObjectURL(url); }
     })));
-  const models = Promise.all([
-    moves, explorer,
+  const core = Promise.all([moves, explorer]);
+  // Start the substitute as soon as the main statue variants fail.
+  const guardian = model('anubis/anubis').then(async anubis => ({
+    anubis, statueBody: anubis ? null : await model('explorer/StatueBody.web')
+  }));
+  const entrance = Promise.all([
     packChoice === 'traveler' ? model('backpack/traveler') : null,
-    model('anubis/anubis'), model('pottery/vases'), model('torch/torch'), model('brazier/brazier-snake'),
+    guardian, model('pottery/vases'), model('torch/torch'), model('brazier/brazier-snake'),
     model('column/pillar'),
-    ...['horus','udjat','ankh','uraeus'].map(n => model('emblems/' + n))
+    ...EMBLEM_NAMES.slice(0, 2).map(name => model('emblems/' + name, required))
   ]);
+  // Turbo can reach either lintel immediately. Queue them last and overlap
+  // with scene construction, but require both before the first playable draw.
+  const upcoming = Promise.all(EMBLEM_NAMES.slice(2).map(name =>
+    model('emblems/' + name, { required: true, firstResponseMs: 800 })));
+  upcoming.catch(() => {}); // cancellation while constructing the foreground
   // A user can select 2D while the font or procedural textures are still being prepared.
+  const models = Promise.all([core, entrance]);
   models.catch(() => {}); walls.catch(() => {});
+  core.then(() => {
+    if (!signal.aborted) document.dispatchEvent(new Event('scene3d-core'));
+  }, () => {});
   await loadHieroglyphs();
   signal.throwIfAborted();
   quality = new Quality(mode, { limit: renderer.capabilities.maxTextureSize, pixels: innerWidth * innerHeight,
@@ -2265,13 +2316,12 @@ async function init() {
   { const envTex = tex.env = torchlitEnvironment();
     for (const [m, k] of [[mats.gold, .8], [mats.goldSmooth, .9], [mats.pillarGold, .55], [mats.coin, 1.2], [mats.coinPile, 1.1], [mats.heap, 1], [mats.heapCore, .5], [mats.brass, .9], [mats.bronze, .8],
       [mats.column, .3], [mats.jamb, .3], [mats.lintel, .3], [mats.columnRound, .06], [mats.papyrus, .3], [mats.coffin, .8], [mats.nemes, .6], [mats.lapis, .6], [mats.turq, .6], [mats.carnelian, .6], [mats.lapisGold, .6], [mats.eyeWhite, .4], [mats.marble, .4], [mats.chest, .6], [mats.capital, .35], [mats.binding, .35], [mats.pillar, .3], [mats.cornice, .35], [mats.ceil, .35], [mats.slab, .42], ...mats.walls.map(w => [w, .5])]) { m.envMap = envTex; m.envMapIntensity = k; m.needsUpdate = true; } }
-  const [lib, gltf, backpack, anubis, vases, torchGltf, bSnake, pillarGltf, ...emblemGltfs] = await models;
+  const [[lib, gltf], [backpack, { anubis, statueBody }, vases, torchGltf, bSnake, pillarGltf, ...emblemGltfs]] = await models;
   signal.throwIfAborted();
-  report({ stage: 'Preparing scene', value: .94 });
+
   if (bSnake) BRAZ.snake = fitModel(bSnake.scene, .55);
   if (pillarGltf) { const f = fitModel(pillarGltf.scene, HEIGHT - PLAT_H - .01); f.g.scale.set(.78, 1, .78); COLUMN.src = f.g;
     f.g.traverse(m => { if (m.isMesh) { m.material.envMap = tex.env; m.material.envMapIntensity = .1; tealBands(m.material); } }); }
-  for (const e of emblemGltfs) if (e) { const f = fitEmblem(e.scene, .78); f.traverse(m => { if (m.isMesh && m.material) { m.material.envMap = tex.env; m.material.envMapIntensity = .7; } }); EMBLEMS.list.push(f); }
   if (torchGltf) {     // wall plate at x = 0, reaching out along +x, TORCH.H tall, centred on y
     const o = torchGltf.scene, w = new THREE.Group(); w.add(o); let b = new THREE.Box3().setFromObject(w);
     const k = TORCH.H / b.getSize(new THREE.Vector3()).y; w.scale.setScalar(k); w.rotation.y = TORCH.TURN || 0; b.setFromObject(w);
@@ -2288,7 +2338,6 @@ async function init() {
     const tallest = Math.max(...POTS.list.map(m => new THREE.Box3().setFromObject(m).getSize(V).y));
     POTS.list = POTS.list.map(m => { m.parent.remove(m); m.position.set(0, 0, 0); return m; }); POTS.k = POTS.H / tallest;
   }
-  const statueBody = anubis ? null : await model('explorer/StatueBody.web', { background: true });
   if (statueBody) prepareStatue(statueBody, lib.animations.find(c => c.name === 'Sitting_Idle_Loop'));
   if (anubis) {
     anubis.scene.traverse(o => { if (o.isMesh) { o.castShadow = o.receiveShadow = true; const m = o.material; if (m && m.envMapIntensity !== undefined) m.envMapIntensity = .6; } });
@@ -2299,6 +2348,8 @@ async function init() {
     await new Promise(resolve => setTimeout(resolve, 0));
     segs.push(buildSegment());
   }
+  signal.throwIfAborted();
+  emblemGltfs.forEach((asset, i) => installEmblem(i, asset));
   for (const f of flames) f.wall = true;
 
   farGlow = sprite(tex.far, { fog: false, opacity: .9 }); farGlow.scale.set(30, 22, 1); farGlow.renderOrder = -1; scene.add(farGlow);
@@ -2359,6 +2410,10 @@ async function init() {
   } else { torch.position.set(.3, 1.1, 0); hero.add(torch); }
   API._torch = torch; torchObj = torch; torchHome = { parent: torch.parent, p: torch.position.clone(), q: torch.quaternion.clone(), s: torch.scale.clone(), base: torch.userData.rec.base };
   dressHero();
+  const nextDoors = await upcoming;
+  signal.throwIfAborted();
+  report({ stage: 'Preparing scene', value: .94 });
+  nextDoors.forEach((asset, i) => installEmblem(i + 2, asset));
   document.removeEventListener('scene3d-retry', retry);
   await finishHero();
   if (!API.ready) return;
@@ -2368,7 +2423,7 @@ async function init() {
     while (queue.length) {
       const path = queue.shift();
       const asset = await model(path, { background: true });
-      if (!asset) continue;
+      if (!asset) return false;
       await spareFrame();
       if (path === 'chest/chest') prepareChest(asset);
       else prepareCoffin(asset);
@@ -2383,7 +2438,11 @@ async function init() {
       }
     }
   }
-  for (let i = 0; i < 2; i++) decorate().catch(e => console.warn('Room decoration unavailable', e));
+  document.dispatchEvent(new Event('scene3d-background'));
+  const decorations = await Promise.allSettled([decorate(), decorate()]);
+  if (!signal.aborted) document.dispatchEvent(new CustomEvent('scene3d-complete', {
+    detail: { degraded: decorations.some(job => job.status === 'rejected' || job.value === false) }
+  }));
 }
 // his kit, restyled as a pulp adventurer: the big hiking pack and bedroll give way to a leather satchel on a strap
 // across his body, and a coiled bullwhip hangs at his right hip. Everything is placed in his idle pose and then
@@ -2711,6 +2770,7 @@ async function finishHero() {
   draw(); // compile and upload before announcing readiness
   if (lost || frame.dataset.fallback) { renderer.dispose(); document.dispatchEvent(new Event('scene3d-failed')); return; }
   addEventListener('resize', () => { resizePending = true; });
+  document.dispatchEvent(new Event('scene3d-rendered'));
   // take over from the 2D picture scene
   canvas.style.display = 'block';
   for (const id of ['scenegl', 'scene', 'scene2', 'torch']) { const el = document.getElementById(id); if (el) el.style.display = 'none'; }
