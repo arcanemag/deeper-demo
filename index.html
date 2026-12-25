@@ -887,8 +887,12 @@
   .frame #addBet {position:absolute;bottom:calc(100% + 9px);width:88px;height:32px;border-radius:9px;padding:0;
     border:1px solid #c9a35c;background:linear-gradient(#26190e,#120b06);color:white;font:800 14px "Gilroy Balance",sans-serif}
   .frame #bets:has(#bet1:not(.off)) {width:min(92%,450px)}
-  .frame.playing .actions {translate:none;bottom:calc(var(--dock-bottom) + 54px)}
-  .frame.playing #bets {bottom:calc(var(--dock-bottom) + 128px)}
+  .frame.playing {
+    --lower-row:calc(var(--dock-bottom) + 54px);
+    --upper-row:calc(var(--dock-bottom) + 128px);
+  }
+  .frame.playing .actions {translate:none;bottom:var(--lower-row)}
+  .frame.playing #bets {bottom:var(--upper-row)}
   .frame #bets .take,.frame #bets .tookv {min-width:0}
   .frame #bets:has(#bet1:not(.off)) .bv .v {font-size:14px}
   @media(min-width:1051px) {
@@ -896,6 +900,11 @@
   }
   @media(max-width:1050px),(max-height:540px){
     .frame {--dock-bottom:44px;--dock-width:min(92%,360px)}
+    /* Mobile rounds put DEEPER above the CASH OUT row for either bet count. */
+    .frame.playing .actions {bottom:var(--upper-row)}
+    .frame.playing #bets {bottom:var(--lower-row)}
+    /* Let the remaining live button set the row height after a partial cash-out. */
+    .frame.playing #bets .betbox.took, .frame.playing #bets .tookv {padding-block:0}
     .wallet {left:14px;top:40px;font-size:11px}
     .wallet #bal {font-size:clamp(13px,4.4vw,18px)}
     .ledger,.ledger.compact {inset:auto 0 0;width:100%;height:min(70%,540px);border-radius:16px 16px 0 0;padding:0 12px 10px;
@@ -934,8 +943,7 @@
     .frame #bets {bottom:154px}
     .frame #bets .brow {height:36px}
     .frame #addBet {bottom:calc(100% + 4px);height:26px}
-    .frame.playing .actions {bottom:66px}
-    .frame.playing #bets {bottom:118px}
+    .frame.playing {--lower-row:66px;--upper-row:118px}
     .ledger .summary {padding:0}
   }
   /* Portrait phone controls, above the existing bets sheet handle. */
@@ -946,7 +954,10 @@
       --action-height:clamp(44px, 5.4dvh, 48px);
       --action-bottom:calc(var(--dock-bottom) + 73px);
     }
-    .frame.playing {--action-bottom:calc(var(--dock-bottom) + 37px)}
+    .frame.playing {
+      --lower-row:var(--action-bottom);
+      --upper-row:calc(var(--action-bottom) + var(--action-height) + 6px);
+    }
     .frame #steps {height:28px; padding:0; width:min(90%, 312px)}
     .frame #steps i {height:26px; font-size:11px}
     .frame #levels {
@@ -954,10 +965,10 @@
       width:var(--dock-width); padding:1px; border-radius:10px;
     }
     .frame #levels .lv {height:28px}
-    .frame .actions, .frame.playing .actions {bottom:var(--action-bottom)}
+    .frame .actions {bottom:var(--action-bottom)}
     #mcard .seed-save, .frame .actions #deeperBtn {height:var(--action-height); font-size:22px; line-height:1}
     .frame .actions #deeperSub {font-size:11px; line-height:1.1; margin-top:2px}
-    .frame #bets, .frame.playing #bets {
+    .frame #bets {
       bottom:calc(var(--action-bottom) + var(--action-height) + 6px);
       gap:6px;
     }
@@ -1360,7 +1371,7 @@
     .frame #levels {padding:2px}
     .frame #levels .lv {height:36px}
     .frame #addBet {height:32px;bottom:calc(100% + 8px)}
-    .frame.playing #bets {bottom:calc(var(--action-bottom) + var(--action-height) + 16px)}
+    .frame.playing {--upper-row:calc(var(--action-bottom) + var(--action-height) + 16px)}
   }
   /* Phones on their side: no height to spare, so BET 2 moves beside the stake and the rows share what it frees. */
   @media (pointer:coarse) and (orientation:landscape) and (max-height:500px) {
@@ -1371,7 +1382,7 @@
     .frame #levels .lv {height:30px}
     .frame:not(.playing) .actions {bottom:calc(var(--dock-bottom) + 34px + 34px + 6px)}
     .frame:not(.playing) #bets {bottom:calc(var(--dock-bottom) + 34px + 34px + 6px + 44px + 8px)}
-    .frame.playing #bets {bottom:calc(66px + 44px + 14px)}
+    .frame.playing {--upper-row:calc(var(--lower-row) + 44px + 14px)}
   }
 
   /* ---------- UI/UX pass · readable small print ---------- */
