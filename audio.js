@@ -67,7 +67,7 @@
       for (const [name, send] of [['hit', .42], ['win', .13]]) { const g = ctx.createGain(); g.gain.value = send; bus[name].connect(g).connect(rev); }
     } catch (e) { /* no convolver: the sounds simply play dry */ }
     load();
-    setTimeout(makeTings, 1500);   // build the coin sounds while nothing is happening, not at the moment of a win
+    prepareTings();
   }
   async function load() {
     const all = [...new Set(Object.values(FILES).flat())];
@@ -158,22 +158,58 @@
   function pluck(i, at, vol = .2, dur = .5) { tone(note(i), dur, { type: 'triangle', vol, at }); tone(note(i) * 2, dur * .6, { type: 'sine', vol: vol * .35, at, detune: 6 }); }
   // Coins. Each "ting" is a small metal disc ringing: a few partials that are not in tune with each other, dying fast,
   // with the click of metal on metal at the front. Ten of them are computed once and then played like samples.
-  let tings = null;
-  function makeTings() {
-    if (tings || !ctx) return; tings = []; const sr = ctx.sampleRate;
-    for (let v = 0; v < 10; v++) {
-      const len = (sr * .42) | 0, b = ctx.createBuffer(1, len, sr), d = b.getChannelData(0), f0 = 3100 + v * 340 + Math.random() * 220;
-      const parts = [[1, 1, 17], [1.513, .62, 23], [2.27, .46, 31], [2.94, .3, 42], [4.12, .18, 58]].map(([r, amp, dec]) => [f0 * r * (1 + (Math.random() - .5) * .012), amp, dec, Math.random() * 6.2832]).filter(q => q[0] < sr * .45);
-      for (let i = 0; i < len; i++) { const t = i / sr; let x = 0; for (const [f, amp, dec, ph] of parts) x += amp * Math.exp(-dec * t) * Math.sin(6.2832 * f * t + ph);
-        if (t < .004) x += (Math.random() * 2 - 1) * (1 - t / .004) * 1.3;
-        d[i] = x * Math.min(1, t / .0005) * .3; }
-      tings.push(b);
+  const tings = [], pendingTings = [];
+  // boot runs once per context. Publish completed buffers only. Capture the
+  // requested start time and bus if a win beats the first worker message.
+  function publishTing(pcm) {
+    const b = ctx.createBuffer(1, pcm.length, ctx.sampleRate);
+    b.copyToChannel(pcm, 0);
+    tings.push(b);
+    for (const args of pendingTings) playTing(...args);
+    pendingTings.length = 0;
+  }
+  let synthFailed = false;
+  function prepareTings() {
+    let worker;
+    async function fallback() {
+      if (worker) {
+        worker.onmessage = worker.onerror = null;
+        worker.terminate();
+      }
+      try {
+        const { coinSamples } = await import('./coin-synth.js?v=1');
+        const samples = coinSamples(ctx.sampleRate, tings.length);
+        let deadline = performance.now() + 2;
+        for (const pcm of samples) {
+          if (pcm) publishTing(pcm);
+          if (performance.now() >= deadline) {
+            await new Promise(resolve => setTimeout(resolve, 0));
+            deadline = performance.now() + 2;
+          }
+        }
+      } catch {
+        // The recorded coins and other win layers still play offline.
+        synthFailed = true;
+        pendingTings.length = 0;
+      }
     }
+    try {
+      worker = new Worker('./coin-synth.js?v=1', { type: 'module' });
+      worker.onmessage = ({ data }) => publishTing(data);
+      worker.onerror = fallback;
+      worker.postMessage(ctx.sampleRate);
+    } catch { fallback(); }
   }
   function ting(at, vol, pan, rate) {
-    if (!ctx || !tings) return; const s = ctx.createBufferSource(); s.buffer = tings[(Math.random() * tings.length) | 0]; s.playbackRate.value = rate;
+    if (!ctx) return;
+    const when = now() + Math.max(0, at);
+    if (!tings.length) { if (!synthFailed) pendingTings.push([when, vol, pan, rate, defBus]); return; }
+    playTing(when, vol, pan, rate, defBus);
+  }
+  function playTing(when, vol, pan, rate, to) {
+    const s = ctx.createBufferSource(); s.buffer = tings[(Math.random() * tings.length) | 0]; s.playbackRate.value = rate;
     const g = ctx.createGain(); g.gain.value = vol; let out = g; if (ctx.createStereoPanner) { const pn = ctx.createStereoPanner(); pn.pan.value = pan; g.connect(pn); out = pn; }
-    s.connect(g); out.connect(bus[defBus]); s.start(now() + Math.max(0, at));
+    s.connect(g); out.connect(bus[to]); s.start(Math.max(now(), when));
   }
   // A long recording (coins pouring) played from `offset` for `dur` seconds, faded in and out. The ones still
   // sounding are remembered so a new round or a collapse can fade them away.
@@ -190,6 +226,7 @@
   // A new round or a collapse ends a win that is still sounding: the pours fade, and the whole win bus closes so the
   // coins already scheduled after this moment stay silent. The next win opens the bus again.
   function stopPours(fade = .18) {
+    pendingTings.length = 0;
     if (!ctx) return; const t = now();
     for (const x of pours) if (x.end > t) { try { x.g.gain.cancelScheduledValues(t); x.g.gain.setTargetAtTime(.0001, t, fade / 3); } catch (e) { } }
     pours = []; try { bus.win.gain.cancelScheduledValues(t); bus.win.gain.setTargetAtTime(.0001, t, fade / 3); } catch (e) { }
@@ -201,7 +238,7 @@
    */
   const WIN_LEN = [2.0, 3.4, 4.9, 6.6];
   function coinsWin(level, at = 0) {
-    makeTings(); const L = Math.max(0, Math.min(3, level | 0)), len = WIN_LEN[L], punch = [.8, 1, 1.15, 1.3][L];
+    const L = Math.max(0, Math.min(3, level | 0)), len = WIN_LEN[L], punch = [.8, 1, 1.15, 1.3][L];
     // the splash
     play('splash', { vol: [.7, .85, 1, 1][L], at }); play('splash2', { vol: .7 * punch, at: at + .02, pan: .3 }); if (L >= 2) play('splash', { vol: .8, at: at + .09, pan: -.5, rate: .93 });
     for (let i = 0; i < [6, 9, 13, 17][L]; i++) ting(at + Math.random() * .07, rnd(.4, .75) * punch, rnd(-.9, .9), rnd(.8, 1.25));
@@ -215,7 +252,6 @@
   }
   /** n coins over `span` seconds: a hard splash as the first handful lands at once, then a shower that thins out, coins bouncing */
   function coinsBurst(n, span, at = 0, punch = 1) {
-    makeTings();
     const hit = Math.min(n, Math.round(6 + n * .22));
     for (let i = 0; i < hit; i++) ting(at + Math.random() * .07, rnd(.5, .9) * punch, rnd(-.9, .9), rnd(.8, 1.25));
     noise(.14, { vol: .2 * punch, type: 'bandpass', freq: 6500, q: .6, at, attack: .002 }); noise(.32, { vol: .08 * punch, type: 'highpass', freq: 8000, at: at + .02, attack: .01 });

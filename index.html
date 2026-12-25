@@ -6,7 +6,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <script type="importmap">{"imports":{"three":"./vendor/three/three.module.min.js"}}</script>
 <link rel="modulepreload" href="vendor/three/three.module.min.js">
-<link rel="modulepreload" href="scene3d.js?v=load6">
+<link rel="modulepreload" href="scene3d.js?v=load7">
 <link rel="modulepreload" href="vendor/three/loaders/GLTFLoader.js">
 <link rel="modulepreload" href="vendor/three/utils/BufferGeometryUtils.js">
 <link rel="preload" as="font" type="font/woff2" crossorigin href="art/fonts/NotoSansEgyptianHieroglyphs.woff2">
@@ -1461,6 +1461,11 @@
     .frame #plaque {left:13%;top:76px}
     .frame #bets:has(#bet1:not(.off)) {width:min(48%,450px)}
     .frame #addBet {top:max(0px, 350px - 100dvh)}
+    /* Use the add-bet side gutter when there is no headroom above bet 2. */
+    .frame #bet1 .bdel {
+      left:calc(100% + 10px);right:auto;
+      top:max(calc(50% - 14px),env(safe-area-inset-top, 0px));
+    }
   }
 </style>
 <link rel="stylesheet" href="desktop-ledger.css">
@@ -1564,8 +1569,8 @@
 </div>
 
 <script src="desktop-ledger.js?v=perf1"></script>
-<script src="audio.js?v=embers-v001-perf1"></script>
-<script type="module" src="scene3d.js?v=load6"></script>
+<script src="audio.js?v=embers-v001-perf2"></script>
+<script type="module" src="scene3d.js?v=load7"></script>
 <script>
 // true once the 3D scene (scene3d.js) has loaded and taken over from the 2D picture scene
 const S3D = () => !!(window.SCENE3D && window.SCENE3D.ready);

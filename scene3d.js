@@ -935,6 +935,22 @@ function makeHeap(r, parent, x, z, { spill: spills = true } = {}) {
 // What the gold reflects: a warm, dark room with a few torches in it. Metals without something to mirror
 // look like flat orange paint; with this they get bright glints and dark edges, like real gold.
 let environmentTarget;
+// Three installs fresh GPU caches on contextrestored. Detach target dispose
+// listeners while the old context still owns them, before a resize can call
+// them against the new context. Keep the passes, CPU textures and shared
+// materials. Three allocates their backing stores again on the next draw.
+function releaseLostTargets() {
+  environmentTarget?.dispose();
+  environmentTarget = null;
+  if (composer) {
+    composer.renderTarget1.dispose();
+    composer.renderTarget2.dispose();
+    bloom.renderTargetBright.dispose();
+    for (const target of bloom.renderTargetsHorizontal) target.dispose();
+    for (const target of bloom.renderTargetsVertical) target.dispose();
+  }
+  key?.shadow.map?.dispose();
+}
 function torchlitEnvironment() {
   const env = new THREE.Scene(); env.background = new THREE.Color(0x1a0d06);
   const blob = (x, y, z, s, r, g, b) => { const m = new THREE.Mesh(new THREE.SphereGeometry(s, 12, 8), new THREE.MeshBasicMaterial({ color: new THREE.Color(r, g, b) })); m.position.set(x, y, z); env.add(m); };
@@ -1033,7 +1049,7 @@ function upgradeKit(k) {
     const a = CHEST.open.clone(true), b = CHEST.closed.clone(true);
     a.position.copy(open.position); a.rotation.y = Math.PI - .55;
     b.position.copy(closed.position); b.rotation.y = 1.3;
-    for (const pile of coins) { a.add(pile); pile.position.y = CHEST.top - .1; }
+    for (const pile of coins) { a.add(pile); pile.position.y = CHEST.top - .1; pile.updateMatrix(); }
     k.remove(open, closed); k.add(a, b);
     delete data.chests;
   }
@@ -1657,7 +1673,7 @@ function buildSegment() {
   }
   // The shell and props move only with the room. Keep sprites, mixers and bones live.
   g.traverse(m => {
-    if (m.isMesh && !m.isSkinnedMesh && !m.children.length) {
+    if (m.isGroup || (m.isMesh && !m.isSkinnedMesh && !m.children.length)) {
       m.updateMatrix();
       m.matrixAutoUpdate = false;
     }
@@ -1668,7 +1684,11 @@ const kitOf = r => r <= 0 ? 0 : (r * 3 + (r >> 2)) % KITS;
 function placeSegments() {
   // rooms room-1 .. room+3 are on stage; each segment object keeps showing the same room until it scrolls off
   for (let r = room - 1; r < room - 1 + SEGMENTS; r++) {
-    const s = segs[((r % SEGMENTS) + SEGMENTS) % SEGMENTS]; s.position.z = -r * ROOM;
+    const s = segs[((r % SEGMENTS) + SEGMENTS) % SEGMENTS];
+    if (s.userData.room !== r) {
+      s.position.z = -r * ROOM;
+      s.updateMatrix();
+    }
     const kit = kitOf(r); s.userData.kits.forEach((k, i) => {
       if (k.visible && i !== kit) k.visible = false;
       upgradeKit(k);
@@ -1698,12 +1718,101 @@ function cloud(x, y, z, size, life, vx = 0, vy = .4, vz = 0, opacity = .5, color
   c.s.visible = true; c.s.position.set(x, y, z); c.s.material.color.setHex(color); c.s.material.rotation = Math.random() * 6;
   Object.assign(c, { t: 0, life, size, vx, vy, vz, op: opacity });
 }
+// A floor slot is reserved on release, including for pebbles still in flight.
+// Only ambient debris shares this budget. Collapse pieces keep their own poses.
+const FLOOR_LIMIT = 384;
+const floorRocks = [], floorBatches = new Map(), collapseRocks = [];
+let lastSweepZ = Infinity;
+function sweepFloor() {
+  if (camera.position.z > lastSweepZ - 1) return;
+  lastSweepZ = camera.position.z;
+  for (let i = floorRocks.length - 1; i >= 0; i--) {
+    const { z, batch, index } = floorRocks[i];
+    if (!batch || z <= lastSweepZ + 6) continue;
+    const last = --batch.count;
+    if (index !== last) {
+      batch.instanceMatrix.copyAt(index, batch.instanceMatrix, last);
+      const moved = batch.slots[last];
+      batch.slots[index] = moved;
+      moved.index = index;
+      batch.instanceMatrix.needsUpdate = true;
+    }
+    batch.slots.pop();
+    batch.boundingSphere = null;
+    batch.visible = last > 0;
+    floorRocks.splice(i, 1);
+  }
+}
+function reserveFloor(m, size) {
+  sweepFloor();
+  const { x, z } = m.position;
+  if (floorRocks.length < FLOOR_LIMIT) {
+    const slot = { x, z, size };
+    floorRocks.push(slot);
+    m.userData.slot = slot;
+    return;
+  }
+  // A full floor still gets falling debris. Aim at the nearest covering
+  // stone before the fall starts, never evict a visible settled stone.
+  let best, distance = Infinity;
+  for (const slot of floorRocks) {
+    if (!slot.batch) continue;
+    const d = (slot.x - x) ** 2 + (slot.z - z) ** 2 + (slot.size < size ? 1 : 0);
+    if (d < distance) { best = slot; distance = d; }
+  }
+  if (best) {
+    m.position.set(best.x, m.position.y, best.z);
+    const fit = Math.min(1, .7 * best.size / size);
+    m.scale.multiplyScalar(fit);
+    m.userData.rest *= fit;
+  }
+}
+function settleRock(m) {
+  if (m.userData.collapse) { collapseRocks.push(m); return; }
+  const slot = m.userData.slot;
+  if (slot) {
+    let batch = floorBatches.get(m.geometry);
+    if (!batch) {
+      batch = new THREE.InstancedMesh(m.geometry, mats.rubble, FLOOR_LIMIT);
+      batch.count = 0; batch.castShadow = true;
+      batch.slots = [];
+      floorBatches.set(m.geometry, batch);
+      scene.add(batch);
+    }
+    slot.batch = batch; slot.index = batch.count++;
+    batch.slots.push(slot);
+    m.updateMatrix();
+    batch.setMatrixAt(slot.index, m.matrix);
+    batch.instanceMatrix.needsUpdate = true;
+    batch.boundingSphere = null;
+    batch.visible = true;
+  }
+  scene.remove(m);
+  if (rubblePool.length < 128) rubblePool.push(m);
+}
+function resetRocks() {
+  for (const list of [rocks, collapseRocks]) {
+    for (const r of list) {
+      scene.remove(r);
+      if (!r.userData.settle && rubblePool.length < 128) rubblePool.push(r);
+    }
+    list.length = 0;
+  }
+  for (const batch of floorBatches.values()) {
+    batch.count = batch.slots.length = 0;
+    batch.visible = false; batch.boundingSphere = null;
+  }
+  floorRocks.length = 0; lastSweepZ = Infinity;
+}
+
 function dropRock(x, y, z, s, mesh) {
   const m = mesh || rubblePool.pop() || new THREE.Mesh(G.rocks[0], mats.rubble);
   if (!mesh) m.geometry = G.rocks[(Math.random() * G.rocks.length) | 0];
   if (!mesh) m.scale.set(s * rnd(.8, 1.2), s * rnd(.55, 1.0), s * rnd(.8, 1.2));
   m.position.set(x, y, z); m.rotation.set(rnd(0, 6), rnd(0, 6), rnd(0, 6)); m.castShadow = true;
   m.userData = { vy: -rnd(0, 3), spin: rnd(-3, 3), rest: mesh ? mesh.userData.rest : s * .35, big: !!mesh || s > .7 };
+  m.userData.collapse = collapsed || !!mesh;
+  if (!m.userData.collapse) reserveFloor(m, s);
   scene.add(m); rocks.push(m);
 }
 
@@ -1832,11 +1941,7 @@ const API = {
   /** back to the vault entrance for a new round */
   reset() {
     collapsed = false; cheering = false; shake = 0; runTween = null; eventT = 0; nextRumble = 6;
-    for (const r of rocks) {
-      scene.remove(r);
-      if (!r.userData.settle && rubblePool.length < 128) rubblePool.push(r);
-    }
-    rocks.length = 0;
+    resetRocks(); trickle = 2;
     for (const c of coins) { scene.remove(c); coinPool.push(c); } coins.length = 0;
     for (const c of clouds) { c.t = c.life; c.s.visible = false; c.s.material.opacity = 0; }
     if (torchObj && torchHome) { torchHome.parent.add(torchObj); torchObj.position.copy(torchHome.p); torchObj.quaternion.copy(torchHome.q); torchObj.scale.copy(torchHome.s); torchObj.userData.rec.base = torchHome.base; torchObj.userData.fire.scale.setScalar(1); }
@@ -1849,6 +1954,15 @@ const API = {
   _view(o, face) { Object.assign(camT, o); Object.assign(cam, o); if (face !== undefined) facing = facingT = face; },
   _advance(s) { for (let t = 0; t < s; t += 1 / 60) step(1 / 60); draw(); },
 };
+
+// EffectComposer already calls setSize on every pass. Scale the bloom
+// chain there, without first allocating a full-resolution chain.
+class VaultBloom extends UnrealBloomPass {
+  setSize(width, height) {
+    const k = quality.profile === 'LOW' ? .5 : quality.profile === 'MEDIUM' ? .75 : 1;
+    super.setSize(Math.ceil(width * k), Math.ceil(height * k));
+  }
+}
 
 let quality, lastWidth, lastHeight, lastRatio, lastProfile, resizePending = false;
 function resize() {
@@ -1865,11 +1979,8 @@ function resize() {
   if (composer) {
     // Composer uses physical sizes at a fixed pixel ratio of one.
     if (resized) composer.setSize(canvas.width, canvas.height);
+    else bloom.setSize(canvas.width, canvas.height);
     grade.uniforms.aspect.value = r.width / r.height;
-    if (!resized || quality.profile !== 'HIGH') {
-      const k = quality.profile === 'LOW' ? .5 : quality.profile === 'MEDIUM' ? .75 : 1;
-      bloom.setSize(Math.ceil(canvas.width * k), Math.ceil(canvas.height * k));
-    }
   }
   motes.pts.geometry.setDrawRange(0, quality.profile === 'LOW' ? 160 : motes.n);
   canvas.dataset.quality = quality.profile;
@@ -1954,7 +2065,6 @@ function step(dt, real = dt) {
       if (window.AUDIO) setTimeout(() => window.AUDIO.pebble(heat > .6 && Math.random() < .3), 520);   // it takes about half a second to reach the floor
       if (heat > .45 && Math.random() < .5) cloud(x, HEIGHT - 1.6, z, .5 + heat * .5, 1.4, 0, -3.2, 0, .14 + heat * .14);   // and a thread of dust after it
     }
-    if (rocks.length > 140) { for (let i = rocks.length - 1; i >= 0; i--) { const r = rocks[i]; if (r.userData.done && r.position.z > heroZ + 16) { scene.remove(r); rocks.splice(i, 1); } } }
   }
   shake *= Math.pow(collapsed ? .45 : .25, dt); const sh = shake * .35 + heat * .012;
   const bob = running ? Math.sin(now * .021) * .05 : 0, orbit = cheering ? Math.sin(eventT * .7) * .9 : 0;
@@ -2033,19 +2143,11 @@ function step(dt, real = dt) {
 
   for (let i = rocks.length - 1; i >= 0; i--) {
     const r = rocks[i], u = r.userData;
-    if (u.done) {
-      // After passing the doorway the camera never travels back until reset.
-      if (r.position.z > camera.position.z + 6 && !u.settle) {
-        scene.remove(r); rocks.splice(i, 1);
-        if (rubblePool.length < 128) rubblePool.push(r);
-      }
-      continue;
-    }
     u.vy -= 26 * dt; r.position.y += u.vy * dt; r.rotation.x += u.spin * dt; r.rotation.z += u.spin * .6 * dt;
     if (r.position.y <= u.rest) {
       r.position.y = u.rest;
       if (Math.abs(u.vy) > 3) { if (u.big) { shake = Math.min(1.2, shake + (u.settle ? .45 : .14)); cloud(r.position.x, u.rest + .4, r.position.z, u.settle ? 4 : 2, 1.5, rnd(-.6, .6), 1.2, rnd(-.4, .8), .5); } u.vy *= u.settle ? -.08 : -.22; if (u.settle) { r.rotation.copy(u.settle); u.spin = 0; } }
-      else u.done = true;
+      else { u.done = true; rocks.splice(i, 1); settleRock(r); }
     }
   }
   for (const c of coins) {
@@ -2145,11 +2247,12 @@ async function init() {
     cores: navigator.hardwareConcurrency, memory: navigator.deviceMemory, dpr: devicePixelRatio || 1 });
   canvas.addEventListener('webglcontextlost', e => {
     e.preventDefault(); lost = true;
+    releaseLostTargets();
     if (API.ready) document.dispatchEvent(new Event('scene3d-lost'));
   }, { signal });
   canvas.addEventListener('webglcontextrestored', () => {
     lost = false; resetSampling(); clock.getDelta();
-    if (API.ready) {
+    if (tex.env) {
       const old = tex.env;
       tex.env = torchlitEnvironment();
       const restore = m => { if (m?.envMap === old) { m.envMap = tex.env; m.needsUpdate = true; } };
@@ -2157,16 +2260,24 @@ async function init() {
       scene.traverse(visit);
       for (const s of segs) for (const k of s.userData.kits) k.traverse(visit);
       Object.values(mats).flat().forEach(restore);
-      draw(); document.dispatchEvent(new Event('scene3d-restored')); }
+    }
+    if (API.ready) {
+      resize(); draw();
+      document.dispatchEvent(new Event('scene3d-restored'));
+    }
   }, { signal });
   document.addEventListener('visibilitychange', () => { clock.getDelta(); resetSampling(); }, { signal });
   renderer.outputColorSpace = THREE.SRGBColorSpace; renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = .9;
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-  scene = new THREE.Scene(); scene.background = new THREE.Color(0x0f3436); scene.fog = new THREE.Fog(0x0f3436, 12, 34);
+  scene = new THREE.Scene();
+  // A recomposed identity root forces every static descendant to multiply
+  // its world matrix every frame. Children still update normally.
+  scene.matrixAutoUpdate = false;
+  scene.background = new THREE.Color(0x0f3436); scene.fog = new THREE.Fog(0x0f3436, 12, 34);
   camera = new THREE.PerspectiveCamera(50, 16 / 9, .1, 36); clock = new THREE.Clock();
   try {
     composer = new EffectComposer(renderer); composer.addPass(new RenderPass(scene, camera));
-    bloom = new UnrealBloomPass(new THREE.Vector2(512, 512), .45, .55, 1.7); composer.addPass(bloom);
+    bloom = new VaultBloom(new THREE.Vector2(512, 512), .45, .55, 1.7); composer.addPass(bloom);
     grade = new ShaderPass(GradeShader); composer.addPass(grade); composer.addPass(new OutputPass());
   } catch (e) { console.warn('post-processing unavailable', e); composer = null; }
   scene.add(new THREE.HemisphereLight(0xece4dc, 0x5a3c2c, .17));             // warm fill: shadows stay readable, the edges sink into gloom
