@@ -68,7 +68,7 @@ let simNow = 0, died = false, carry = null, carryW = 1, trickle = 2;
 let torchObj = null, torchHome = null, torchFall = null, loot = null;
 const LIE = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, .7, Math.PI / 2 - .06));   // a torch lying on the floor
 const Q = new THREE.Quaternion();
-let shake = 0, heat = 0, collapsed = false, cheering = false, eventT = 0, nextRumble = 6, stepT = 0;
+let heat = 0, collapsed = false, cheering = false, eventT = 0, nextRumble = 6, stepT = 0;
 let packModel = null;     // his rucksack: "Traveler's backpack Dnd" by efforya (art/3d/backpack/CREDITS.txt); ?pack=built for the one built to fit
 let key, keyTarget, rim, winLight, farGlow, eyeMat, motes, embers, grit, mats, tex = {};
 const coinPool = [], rubblePool = [];
@@ -1933,7 +1933,7 @@ const API = {
   jump() { room++; heroZ = -room * ROOM - STAND; camZ = heroZ; placeSegments(); play('Idle'); },
   /** the ceiling comes down on him */
   collapse() {
-    collapsed = true; eventT = 0; shake = 1; runTween = null;
+    collapsed = true; eventT = 0; runTween = null;
     Object.assign(camT, { y: 3.6, z: 5.8, ly: .6, lz: -2.0, fov: 56 });
     play('Hit_B', { once: true, fade: .06 });
     died = false;
@@ -1975,7 +1975,7 @@ const API = {
   },
   /** back to the vault entrance for a new round */
   reset() {
-    collapsed = false; cheering = false; shake = 0; runTween = null; eventT = 0; nextRumble = 6;
+    collapsed = false; cheering = false; runTween = null; eventT = 0; nextRumble = 6;
     resetRocks(); trickle = 2;
     for (const c of coins) { scene.remove(c); coinPool.push(c); } coins.length = 0;
     for (const c of clouds) { c.t = c.life; c.s.visible = false; c.s.material.opacity = 0; }
@@ -2086,10 +2086,11 @@ function step(dt, real = dt) {
 
   // chase camera: he pulls ahead, the camera catches up
   camZ += (heroZ - camZ) * (1 - Math.exp(-dt * 3.0));
+  if (!running && Math.abs(heroZ - camZ) < .0001) camZ = heroZ;
   const ck = 1 - Math.exp(-dt * 2.6); for (const p in cam) cam[p] += (camT[p] - cam[p]) * ck;
   if (Math.abs(camera.fov - cam.fov * fovK) > .01) { camera.fov = cam.fov * fovK; camera.updateProjectionMatrix(); }
-  // the deeper he is, the more the vault grumbles
-  if (heat > .3 && !collapsed && !cheering) { nextRumble -= dt; if (nextRumble <= 0) { nextRumble = rnd(4, 9) - heat * 2.5; shake = Math.min(1, shake + .1 + heat * .18); for (let i = 0; i < 3; i++) dropRock(rnd(-1, 1) * (KX - .6), HEIGHT, heroZ - rnd(1.5, 8), rnd(.08, .2)); cloud(rnd(-2, 2), HEIGHT - .5, heroZ - rnd(1, 7), 1.6, 1.3, 0, -1.2, 0, .3); } }
+  // Depth increases falling debris and dust without moving the camera.
+  if (heat > .3 && !collapsed && !cheering) { nextRumble -= dt; if (nextRumble <= 0) { nextRumble = rnd(4, 9) - heat * 2.5; for (let i = 0; i < 3; i++) dropRock(rnd(-1, 1) * (KX - .6), HEIGHT, heroZ - rnd(1.5, 8), rnd(.08, .2)); cloud(rnd(-2, 2), HEIGHT - .5, heroZ - rnd(1, 7), 1.6, 1.3, 0, -1.2, 0, .3); } }
   if (heat > .06 && !collapsed && !cheering) {
     trickle -= dt;
     if (trickle <= 0) {
@@ -2101,15 +2102,9 @@ function step(dt, real = dt) {
       if (heat > .45 && Math.random() < .5) cloud(x, HEIGHT - 1.6, z, .5 + heat * .5, 1.4, 0, -3.2, 0, .14 + heat * .14);   // and a thread of dust after it
     }
   }
-  shake *= Math.pow(collapsed ? .45 : .25, dt); const sh = shake * .35 + heat * .012;
   const bob = running ? Math.sin(now * .021) * .05 : 0, orbit = cheering ? Math.sin(eventT * .7) * .9 : 0;
-  // The steady unease that grows with depth is a smooth sway. The frame-by-frame random tremble belongs to real jolts only
-  // (a rumble, the collapse): applied all the time it made the walls shimmer whenever he stood still deep in the vault.
-  const jolt = shake * .35 * .25;
-  const rx = (Math.sin(now * .047) + Math.sin(now * .083 + 1.3) * .6) * sh * .5 + (Math.random() - .5) * jolt, ry = (Math.sin(now * .061 + .7) + Math.sin(now * .029) * .7) * sh * .5 + (Math.random() - .5) * jolt;
-  camera.position.set(cam.x + orbit + rx, cam.y + bob + ry, camZ + cam.z);
+  camera.position.set(cam.x + orbit, cam.y + bob, camZ + cam.z);
   camera.lookAt(cam.lx, cam.ly, camZ + cam.lz);
-  camera.rotation.z += Math.sin(now * .038 + 2) * sh * .035;
 
   // key light with the only real shadow: it follows him
   key.position.set(1.6, HEIGHT - .5, heroZ + 3.2); keyTarget.position.set(0, .6, heroZ - .6);
@@ -2181,7 +2176,7 @@ function step(dt, real = dt) {
     u.vy -= 26 * dt; r.position.y += u.vy * dt; r.rotation.x += u.spin * dt; r.rotation.z += u.spin * .6 * dt;
     if (r.position.y <= u.rest) {
       r.position.y = u.rest;
-      if (Math.abs(u.vy) > 3) { if (u.big) { shake = Math.min(1.2, shake + (u.settle ? .45 : .14)); cloud(r.position.x, u.rest + .4, r.position.z, u.settle ? 4 : 2, 1.5, rnd(-.6, .6), 1.2, rnd(-.4, .8), .5); } u.vy *= u.settle ? -.08 : -.22; if (u.settle) { r.rotation.copy(u.settle); u.spin = 0; } }
+      if (Math.abs(u.vy) > 3) { if (u.big) cloud(r.position.x, u.rest + .4, r.position.z, u.settle ? 4 : 2, 1.5, rnd(-.6, .6), 1.2, rnd(-.4, .8), .5); u.vy *= u.settle ? -.08 : -.22; if (u.settle) { r.rotation.copy(u.settle); u.spin = 0; } }
       else { u.done = true; rocks.splice(i, 1); settleRock(r); }
     }
   }

@@ -13,12 +13,63 @@ function section(text, start, end) {
   return text.slice(i, j);
 }
 
+test('3D camera settles after a run and stays fixed through repeated debris drops',()=>{
+  const camera=new THREE.PerspectiveCamera(50,16/9,.1,36);
+  const ctx=vm.createContext({
+    camera,camZ:-285,heroZ:-285,fovK:1,heat:1,window:{},KX:4,HEIGHT:6,
+    collapsed:false,cheering:false,nextRumble:1,trickle:2,
+    rnd:(a,b)=>(a+b)/2,cloud(){},drops:0,dropRock(){ctx.drops++}
+  });
+  vm.runInContext(section(scene,'const cam =','const CAM_HOME')+
+    'function advance(dt,now,running){'+section(scene,'  // chase camera:', '  // key light')+'}',ctx);
+  ctx.heroZ-=14;
+  ctx.advance(1/60,50,true);
+  assert.notEqual(camera.position.y,3.1);
+  assert.ok(ctx.camZ < -285 && ctx.camZ > ctx.heroZ);
+  for(let i=1;i<=300;i++)ctx.advance(1/60,50+i*1000/60,false);
+  assert.equal(ctx.camZ,ctx.heroZ);
+  camera.updateMatrixWorld();
+  const idle=camera.matrixWorld.clone(), before=ctx.drops;
+  for(let i=1;i<=900;i++){
+    ctx.advance(1/30,5050+i*1000/30,false);
+    camera.updateMatrixWorld();
+    assert.ok(camera.matrixWorld.equals(idle));
+  }
+  assert.ok(ctx.drops>before);
+});
+
+test('room depth never moves the idle stage in either renderer',()=>{
+  const html=source('index.html');
+  for(const three of [true,false]){
+    const stage={style:{},classList:{toggle(){}}};
+    const c=vm.createContext({
+      $:()=>stage,S3D:()=>three,SCENE3D:{setHeat(){}},HAS_AUDIO:()=>false,
+      document:{},LOADING:false,inRound:true,ending:false,particles:[],CW:400,CH:800,
+      performance:{now:()=>c.time},requestAnimationFrame(){},ctx:{clearRect(){}},
+      drawSceneGL(){},drawHero(){},spawnEmber(){},spawnDust(){},spawnDebris(){},
+      lerp:(a,b,t)=>a+(b-a)*t,clamp:(v,a,b)=>Math.max(a,Math.min(b,v))
+    });
+    vm.runInContext(section(html,'const HEAT_ROOMS','const SCENES')+
+      section(html,'// camera state','//============ SCENE / UI')+
+      section(html,'function updateDanger()', '// Plain hint'),c);
+    for(const room of [1,9,19,20,21,100,225]){
+      c.pos=room; c.updateDanger();
+      const transforms=new Set();
+      for(let i=0;i<120;i++){
+        c.time=i*1000/60; c.tick();
+        transforms.add(stage.style.transform);
+      }
+      assert.equal(transforms.size,1,'Room '+room);
+    }
+  }
+});
+
 function rubble() {
   const ctx = vm.createContext({
     scene:new THREE.Scene(), camera:new THREE.Camera(), THREE, rocks:[], rubblePool:[],
     mats:{rubble:new THREE.MeshBasicMaterial()},
     G:{rocks:[1,2,3].map(()=>new THREE.IcosahedronGeometry(1))},
-    rnd:(a,b)=>(a+b)/2, collapsed:false, shake:0, cloud(){}
+    rnd:(a,b)=>(a+b)/2, collapsed:false, cloud(){}
   });
   vm.runInContext(section(scene, 'const FLOOR_LIMIT', '// ---------- explorer') +
     'function advance(dt){' + section(scene,'  for (let i = rocks.length - 1;', '  for (const c of coins)') +

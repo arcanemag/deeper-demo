@@ -79,6 +79,7 @@ for(const [level,rooms] of [226,72,41,18].entries()){
           const move=g.goDeeper();
           await new Promise(resolve=>setImmediate(resolve));
           assert.equal(g.state().pos,N);
+          assert.ok(g.el('take0').disabled && g.el('take1').disabled);
           const beforeTimers=g.state().balance;
           if(extra){
             await g.goDeeper();
@@ -112,6 +113,97 @@ for(const [level,rooms] of [226,72,41,18].entries()){
     });
   }
 }
+test('both stake fields reject invalid edits and mixed pastes without submitting a different amount',()=>{
+  const g=game();
+  g.el('addBet').onclick();
+  for(const i of [0,1]){
+    const field=Object.assign(g.el('betIn'),{
+      value:'12.50',selectionStart:0,selectionEnd:5,validity:{},
+      setCustomValidity(message){this.validity.customError=!!message},
+      setSelectionRange(start,end){this.selectionStart=start;this.selectionEnd=end}
+    });
+    g.openBetPicker(i);
+    for(const data of ['a','ж','ა','!@#','-25','+5','1e2','2 3','1.2.3','12,50','€10','2\n5']){
+      let prevented=false;
+      const preventDefault=()=>{prevented=true};
+      field.onbeforeinput({data,preventDefault});
+      assert.ok(prevented,data);
+      prevented=false;
+      field.onpaste({clipboardData:{getData:()=>data},preventDefault});
+      assert.ok(prevented,data);
+      assert.equal(field.value,'12.50');
+      assert.match(g.el('betErr').textContent,/digits/);
+      g.typeBet(i);g.typeBet(i,2);g.typeBet(i,0.5);
+      assert.equal(g.run('stakeOf(bets['+i+'])'),10);
+    }
+    field.selectionStart=field.selectionEnd=2;
+    let blocked=false;
+    field.onbeforeinput({data:'.',preventDefault(){blocked=true}});
+    assert.ok(blocked,'a second decimal point must not be inserted');
+    field.value='12abc.50';field.oninput({});
+    assert.equal(field.value,'12.50');
+    assert.deepEqual([field.selectionStart,field.selectionEnd],[2,2]);
+    field.selectionEnd=5;
+    field.onbeforeinput({data:'.75',preventDefault:()=>assert.fail('valid replacement blocked')});
+    field.value='12.75';field.oninput({});
+    assert.equal(g.el('betErr').textContent,'');
+    g.typeBet(i);
+    assert.equal(g.run('stakeOf(bets['+i+'])'),12.75);
+  }
+});
+
+test('stake entry rejects out-of-range and over-precision amounts before rounding',()=>{
+  const g=game();
+  g.el('addBet').onclick();
+  for(const i of [0,1]){
+    for(const raw of ['0.99','0.9999','1000.00001','1000.1','23.00001','1.000','2.345','1e2','2abc','-1','']){
+      g.el('betIn').value=raw;
+      g.el('betErr').textContent='';
+      g.typeBet(i);
+      assert.ok(g.el('betErr').textContent,raw);
+      assert.equal(g.state().stake,20,raw);
+    }
+  }
+  for(const raw of ['1','1.00','1.01','2.5','37.50','999.99','1000.00']){
+    g.el('betIn').value=raw;
+    g.el('betErr').textContent='';
+    g.typeBet(0);
+    assert.equal(g.el('betErr').textContent,'');
+    assert.equal(g.run('stakeOf(bets[0])'),Number(raw));
+  }
+});
+
+test('stake adjustments use cents, respect limits and keep each slot independent',async()=>{
+  const g=game();
+  g.el('addBet').onclick();
+  g.drawLevels=()=>{};
+  g.run(section('function refreshBets(){','function refreshBet(){'));
+  for(const i of [0,1]){
+    const other=g.run('stakeOf(bets['+(1-i)+'])');
+    for(const [amount,factor,expected] of [
+      [2,2,4],[3,2,6],[5,0.5,2.50],[2.01,0.5,1.01],[4.35,0.5,2.18],
+      [2.49,2,4.98],[1,0.5,1],[1.99,0.5,1],[500.01,2,1000],[1000,2,1000]
+    ]){
+      g.setStake(i,amount);
+      g.el('betIn').value='';
+      g.typeBet(i,factor);
+      assert.equal(g.run('stakeOf(bets['+i+'])'),expected);
+      assert.equal(g.state().stake,expected+other);
+      if([4,6,2.50].includes(expected))assert.equal(g.el('betVal'+i).textContent,money(expected));
+    }
+  }
+  g.el('betIn').value='2.001';g.typeBet(0,2);
+  assert.ok(g.el('betErr').textContent);
+  assert.equal(g.state().stake,2000);
+  g.el('betIn').value='3';g.typeBet(0,2);
+  g.el('betIn').value='5';g.typeBet(1,0.5);
+  assert.equal(g.el('plaqueAmt').textContent,'€8.50');
+  await g.start();
+  assert.equal(g.state().balance,99991.50);
+  await g.goDeeper();await g.doEscape(false,0);await g.doEscape(false,1);
+  near(g.state().balance,99991.50+8.50*.98/.88);
+});
+
 function mutate(g){
   g.stepBet(0,1);g.pickBet(0,8);g.typeBet(0);g.chipBet(0,500);
   g.setStake(0,1);g.el('delBet').onclick();g.el('addBet').onclick();
@@ -128,6 +220,57 @@ for(const direction of [1,-1])test('002 pending step '+direction,async()=>{
   assert.equal(g.el('bal').textContent,'€100,001.14');
   assert.equal(g.state().nonce,1);
 });
+test('Cash Out stays disabled on both bets until the first room clears',async()=>{
+  const g=game();
+  g.el('addBet').onclick();
+  g.run(section('function refreshBets(){','function refreshBet(){'));
+  await g.start();
+  const buttons=[g.el('take0'),g.el('take1')];
+  assert.deepEqual(buttons.map(b=>b.disabled),[true,true]);
+  const balance=g.state().balance;
+  for(const button of buttons){button.onclick();button.onclick();}
+  assert.equal(g.state().balance,balance);
+  assert.equal(g.state().pos,0);
+  await g.goDeeper();
+  assert.equal(g.state().pos,1);
+  assert.deepEqual(buttons.map(b=>b.disabled),[false,false]);
+});
+
+test('Cash Out follows live slots through movement, partial payout, settlement and collapse',async()=>{
+  for(const level of [0,1,2,3]) for(const first of [0,1]){
+    const g=game(level,false);
+    g.el('addBet').onclick();
+    g.drawLevels=()=>{};
+    g.run(section('function refreshBets(){','function refreshBet(){'));
+    const enabled=()=>[0,1].filter(i=>!g.el('take'+i).disabled);
+    for(const collapse of [false,true]){
+      g.fall=collapse?2:3;
+      await g.start();
+      assert.deepEqual(enabled(),[]);
+      await g.goDeeper();
+      assert.deepEqual(enabled(),[0,1]);
+      await g.doEscape(false,first);
+      assert.deepEqual(enabled(),[1-first]);
+      const balance=g.state().balance;
+      const move=g.goDeeper();
+      assert.ok(g.state().busy);
+      assert.deepEqual(enabled(),[]);
+      g.el('take'+(1-first)).onclick();
+      assert.equal(g.state().balance,balance);
+      await move;
+      if(!collapse){
+        assert.deepEqual(enabled(),[1-first]);
+        await g.doEscape(false,1-first);
+      }
+      assert.ok(g.state().ending);
+      assert.deepEqual(enabled(),[]);
+      await g.drain();
+      g.closeOverlay();
+      assert.deepEqual(enabled(),[]);
+    }
+  }
+});
+
 test('002 dual stakes stay locked through draw, play, partial cash-out and collapse',async()=>{
   const g=game();g.el('addBet').onclick();g.setStake(1,20.25);
   let resume;g.drawCollapse=()=>new Promise(r=>resume=r);
@@ -274,7 +417,8 @@ test('002 every editing path is locked until the result is dismissed',async()=>{
     const snapshot=()=>g.state().bets.map(b=>[b.on,b.idx,b.custom,b.lastChip]);
     const before=snapshot();
     for(const action of [()=>g.stepBet(0,-1),()=>g.pickBet(0,2),()=>g.chipBet(0,500),
-      ()=>g.openBetPicker(0),()=>g.typeBet(0),()=>g.setStake(0,37.50),g.el('addBet').onclick]){
+      ()=>g.openBetPicker(0),()=>g.typeBet(0),()=>g.typeBet(0,2),()=>g.typeBet(0,0.5),
+      ()=>g.setStake(0,37.50),g.el('addBet').onclick]){
       action();assert.deepEqual(snapshot(),before);
     }
     assert.equal(g.el('mcard').innerHTML,'');

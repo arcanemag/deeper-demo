@@ -6,7 +6,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <script type="importmap">{"imports":{"three":"./vendor/three/three.module.min.js"}}</script>
 <link rel="modulepreload" href="vendor/three/three.module.min.js">
-<link rel="modulepreload" href="scene3d.js?v=trim1">
+<link rel="modulepreload" href="scene3d.js?v=steady1">
 <link rel="modulepreload" href="vendor/three/loaders/GLTFLoader.js">
 <link rel="modulepreload" href="vendor/three/utils/BufferGeometryUtils.js">
 <link rel="preload" as="font" type="font/woff2" crossorigin href="art/fonts/NotoSansEgyptianHieroglyphs.woff2">
@@ -37,6 +37,16 @@
 
   /* STAGE — everything that moves with the camera */
   .stage{position:absolute;inset:0;transform-origin:50% 42%;will-change:transform,filter}
+  /* One short impact for both renderers, independent of depth and frame rate. */
+  @media (prefers-reduced-motion:no-preference){
+    .stage.collapse-impact,.stage.escape-impact{animation:stage-impact 240ms ease-out}
+    .stage.escape-impact{--impact:1px}
+    @keyframes stage-impact{
+      0%,100%{translate:0 0}
+      20%{translate:0 var(--impact,2px)}
+      55%{translate:0 calc(-.5 * var(--impact,2px))}
+    }
+  }
   .scene{position:absolute;inset:-4%;background-size:cover;background-position:center 32%;
     filter:saturate(1.1) contrast(1.05)}
   .scene2{position:absolute;inset:-4%;background-size:cover;background-position:center 32%;
@@ -394,7 +404,10 @@
   .betbox.live{border-color:#174a10;background:linear-gradient(180deg,#a4f06a 0%,#55bb3a 55%,#2f8a25 100%);box-shadow:0 0 0 2px #c8fa9a inset,0 5px 0 #1d5a14,0 10px 20px rgba(0,0,0,.5)}
   .betbox.live .take{display:block;width:100%;min-width:150px;height:54px;padding:0 14px;font-size:1.05rem;letter-spacing:1px;color:#0c2a06;text-shadow:0 1px 0 rgba(255,255,255,.35)}
   .betbox .take small{display:block;font-family:var(--ft);font-weight:800;font-size:.74rem;letter-spacing:.5px;color:#103a08}
-  .betbox .take.dim{opacity:.45;pointer-events:none}
+  /* Block double-tap zoom on disabled Cash Out and its rim while keeping pinch zoom. */
+  .betbox.live:has(.take:disabled),.betbox .take:disabled{touch-action:manipulation}
+  .betbox .take:disabled > *{pointer-events:none}
+  .betbox .take:disabled{cursor:default}
   .betbox.took{opacity:.8;justify-content:center}
   .betbox.took .tookv{display:block;padding:0 16px;min-width:150px;text-align:center}
   .tookv .v{font-size:1.15rem;color:#9be07a;letter-spacing:1px;font-variant-numeric:tabular-nums}
@@ -538,8 +551,7 @@
   .betbox.live .take{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;width:100%;height:auto;min-width:0;min-height:72px;padding:6px 10px 9px;
     color:#0c2a06;font-size:.82rem;letter-spacing:1.5px;text-shadow:0 1px 0 rgba(255,255,255,.35);position:relative}
   .betbox .take small{font-family:var(--fh);font-weight:900;font-size:1.3rem;letter-spacing:.5px;color:#0c2a06;font-variant-numeric:tabular-nums}
-  .betbox .take.dim{opacity:.78}   /* before the first room the button is not active yet, but its label must stay readable */
-  .bets.urge .betbox.live{animation:urgeo 1s infinite}
+  .bets.urge .betbox.live:has(.take:enabled){animation:urgeo 1s infinite}
   @keyframes urgeo{50%{box-shadow:0 0 0 2px #c8fa9a inset,0 6px 0 #1d5a14,0 12px 22px rgba(0,0,0,.55),0 0 38px rgba(120,235,85,.8);transform:scale(1.03)}}
   .betbox.took{opacity:.85;padding:0}
   .betbox.took .tookv{min-width:0;padding:6px 10px}
@@ -1043,6 +1055,7 @@
     .ledger,.ledger.compact {border-radius:20px 20px 0 0;background:linear-gradient(rgba(34,22,12,.97),rgba(14,9,5,.98));box-shadow:0 -10px 30px rgba(0,0,0,.5),inset 0 1px rgba(255,220,150,.1)}
     .ledger .tabs>* {font-size:15px;line-height:34px}
     .frame #bets .bstep[data-d] {width:59px}
+    .frame #bets:has(#bet1:not(.off)) .bstep[data-d] {width:min(25%,38px)}
   }
   @media(orientation:portrait) and (max-width:700px) {
     .frame #levels .lv {font-size:clamp(11px,3.33vw,13px);letter-spacing:.08em}
@@ -1050,7 +1063,6 @@
     .frame #bets .bstep[data-d] {width:46px}
     .frame #bets .bv .v {font-size:19px}
   }
-  .frame #bets:has(#bet1:not(.off)) .bstep[data-d] {width:min(25%,38px)}
 
   /* Clip the moving reel at the prototype's faded edges. */
   .frame #steps {
@@ -1339,6 +1351,16 @@
     transform:none;
   }
   .frame.playing #bets .betbox.live::before {display:none}
+  /* The green surface belongs to the slot, so grey the whole slot with its button. */
+  .frame.playing #bets .betbox.live:has(.take:disabled) {
+    background:linear-gradient(180deg,#cbcbcb,#a3a3a3 55%,#858585);
+    border-color:#d4d4d4;
+    box-shadow:inset 0 2px rgba(255,255,255,.5),inset 0 -3px 4px rgba(0,0,0,.18);
+    transition:none;
+  }
+  .frame.playing #bets .take:disabled,.frame.playing #bets .take:disabled small {
+    color:#242424;-webkit-text-fill-color:currentColor;opacity:1;
+  }
   .frame.playing #bets .betbox.live .take {
     height:100%;min-height:0;padding:0;gap:0;text-shadow:none;
     font:800 30px/1.05 "Gilroy Balance",sans-serif;letter-spacing:.01em;
@@ -1347,8 +1369,8 @@
   .frame.playing .actions #deeperSub {
     font:800 14px/1.1 "Gilroy Balance",sans-serif;letter-spacing:.01em;margin-top:2px;white-space:nowrap;
   }
-  .frame.playing #bets .betbox.live:has(.take:not(.dim,:disabled):hover) {filter:brightness(1.09)}
-  .frame.playing #bets .betbox.live:has(.take:not(.dim,:disabled):active) {transform:translateY(2px);filter:brightness(.92)}
+  .frame.playing #bets .betbox.live:has(.take:enabled:hover) {filter:brightness(1.09)}
+  .frame.playing #bets .betbox.live:has(.take:enabled:active) {transform:translateY(2px);filter:brightness(.92)}
   .frame.playing #bets:has(#bet1:not(.off)) .live .take {font-size:clamp(14px,4vw,21px)}
   @media(max-height:570px) {
     .frame.playing #bets .betbox.live,.frame.playing .actions #deeperBtn:not(.betmode) {height:44px}
@@ -1399,18 +1421,6 @@
     .frame #addBet {height:32px;bottom:calc(100% + 8px)}
     .frame.playing {--upper-row:calc(var(--action-bottom) + var(--action-height) + 16px)}
   }
-  /* Phones on their side: no height to spare, so BET 2 moves beside the stake and the rows share what it frees. */
-  @media (pointer:coarse) and (orientation:landscape) and (max-height:500px) {
-    .frame #addBet {left:calc(100% + 10px);bottom:auto;top:0;height:44px}
-    .frame #bets .brow {height:44px}
-    .frame #bets .bq button {height:30px}
-    .frame #levels {bottom:calc(var(--dock-bottom) + 34px);padding:2px}
-    .frame #levels .lv {height:30px}
-    .frame:not(.playing) .actions {bottom:calc(var(--dock-bottom) + 34px + 34px + 6px)}
-    .frame:not(.playing) #bets {bottom:calc(var(--dock-bottom) + 34px + 34px + 6px + 44px + 8px)}
-    .frame.playing {--upper-row:calc(var(--lower-row) + 44px + 14px)}
-  }
-
   /* ---------- UI/UX pass · readable small print ---------- */
   .frame .rgline {font-size:11px;line-height:1.3;color:rgba(244,226,184,.62);letter-spacing:.02em;text-shadow:0 1px 2px #000}
   #plaque .cap {font-size:12px;letter-spacing:1.5px}
@@ -1493,19 +1503,124 @@
   @media (min-width:701px) and (max-width:1050px) and (min-height:501px) {
     .frame > .wallet {top:max(66px, calc(env(safe-area-inset-top, 0px) + 66px))}
   }
-  /* Short landscape: reserve side space for the payout and top toolbar. */
-  @media (orientation:landscape) and (max-height:410px) {
-    .frame #plaque {left:13%;top:76px}
-    .frame #bets:has(#bet1:not(.off)) {width:min(48%,450px)}
-    .frame #addBet {top:max(0px, 350px - 100dvh)}
-    /* Use the add-bet side gutter when there is no headroom above bet 2. */
-    .frame #bet1 .bdel {
-      left:calc(100% + 10px);right:auto;
-      top:max(calc(50% - 14px),env(safe-area-inset-top, 0px));
+  /* Short landscape viewports use two lower corners instead of a single tall stack. */
+  @media (orientation:landscape) and (max-height:540px) {
+    .frame {
+      --edge-l:max(10px, env(safe-area-inset-left));
+      --edge-r:max(10px, env(safe-area-inset-right));
+      --edge-t:max(6px, env(safe-area-inset-top));
+      --edge-b:max(4px, env(safe-area-inset-bottom));
+      --usable:calc(100vw - var(--edge-l) - var(--edge-r));
+      --controls:clamp(236px, 34vw, 316px);
+      --stakes:var(--controls);
+      --sheet-height:60px;
+      --hud-h:clamp(58px,23dvh,81px);
+      --row-base:calc(var(--edge-b) + var(--sheet-height) + 8px);
+      --row-height:clamp(44px, 12dvh, 52px);
+      --row-gap:8px;
+      width:100vw;height:100dvh;aspect-ratio:auto;border:0;border-radius:0;
+    }
+    .frame > .logo {display:none}
+    .frame > .wallet {top:calc(var(--edge-t) + 4px);left:var(--edge-l)}
+    .frame .ledger .topright {top:var(--edge-t);right:var(--edge-r)}
+    .frame #plaque {
+      zoom:1;left:50%;top:var(--edge-t);width:clamp(138px,21vw,166px);
+      height:var(--hud-h);padding:1px 9px 4px;border-width:2px;
+      grid-template-rows:39fr 19fr 11fr;
+    }
+    .frame #plaque::before,.frame #plaque::after {display:none}
+    .frame #plaque #plaqueAmt {font-size:clamp(21px,8.5dvh,33.6px)}
+    .frame #plaque #mult {font-size:clamp(13px,4.6dvh,16px);letter-spacing:0}
+    .frame #plaque .cap {font-size:clamp(10px,3.6dvh,11px);letter-spacing:.6px}
+
+    /* Stake controls and progression share the left edge, with room for BET 2. */
+    .frame:not(.playing) {
+      --left-space:min(calc(var(--usable) - var(--controls) - 12px), max(300px, 50vw - var(--edge-l) - 24px));
+      --stakes:min(var(--controls), calc(var(--left-space) - 8px - 80px));
+    }
+    .frame:not(.playing):has(#bet1:not(.off)) {
+      --stakes:min(448px, calc(var(--left-space) - 8px - 34px));
+    }
+    .frame :is(#bets,.actions,#levels,#steps) {margin:0;transform:none}
+    .frame:not(.playing) #bets,.frame #steps {left:var(--edge-l);width:var(--stakes)}
+    .frame #bets:has(#bet1:not(.off)) {width:var(--stakes)}
+    .frame:not(.playing) #bets {bottom:var(--row-base)}
+    .frame #bets .betbox:not(.live,.took) {gap:var(--row-gap)}
+    .frame #bets .brow {height:var(--row-height)}
+    .frame #bets .bstep[data-d] {width:min(24%,50px)}
+    .frame #bets .bq {gap:4px}
+    .frame #bets .bq button {height:36px;font-size:12px}
+    .frame #addBet,.frame #bet1 .bdel {
+      left:calc(100% + 8px);right:auto;top:0;bottom:auto;height:var(--row-height)
+    }
+    .frame #addBet {width:80px}
+    .frame #bet1 .bdel {width:34px;height:34px;top:calc((var(--row-height) - 34px) / 2)}
+    .frame #steps {bottom:calc(var(--edge-b) + 7px);height:36px;--cell:68px}
+    .frame #steps i {height:30px}
+
+    /* Keep DEEPER above CASH OUT, in the same space as BET and difficulty. */
+    .frame .actions,.frame #levels,.frame.playing #bets {
+      left:auto;right:var(--edge-r);width:var(--controls)
+    }
+    .frame #levels {bottom:var(--row-base);padding:2px}
+    .frame #levels .lv {height:30px}
+    .frame:not(.playing) .actions {bottom:calc(var(--row-base) + 36px + var(--row-gap))}
+    .frame.playing #bets {bottom:var(--row-base)}
+    .frame.playing .actions {bottom:calc(var(--row-base) + var(--row-height) + var(--row-gap))}
+    .frame .actions #deeperBtn,.frame.playing .actions #deeperBtn:not(.betmode),
+    .frame.playing #bets .betbox.live {height:var(--row-height)}
+    .frame.playing #bets:has(#bet1:not(.off)) .live .take {font-size:clamp(15px,2.35vw,20px)}
+    .frame.playing #bets .tookv {padding:0 2px}
+    .frame.playing #bets .tookv .v {font-size:14px}
+
+    /* The compact sheet grows up the right edge. Scroll long records inside it. */
+    .frame .ledger {
+      inset:auto var(--edge-r) var(--edge-b) auto;width:var(--controls);
+      padding:0 6px 4px;gap:0;border-radius:14px
+    }
+    .frame .ledger .grab {height:19px;margin:0;background-size:36px 4px}
+    .frame .ledger .tabs {height:36px;padding:2px}
+    .frame .ledger .tabs button {padding:0;font-size:13px}
+    .frame .ledger.expanded {
+      width:min(364px,50%);height:min(410px,calc(100% - var(--edge-t) - var(--edge-b) - var(--hud-h) - 6px));
+      padding:0 8px 6px;gap:4px
+    }
+    .frame .ledger.expanded .desktop-panel {gap:4px;flex:1 0 auto}
+    .frame .ledger.expanded .desktop-panel > * {flex-shrink:0}
+    .frame .ledger.expanded .grab {top:0;background-color:#24180e}
+    .frame .ledger.expanded .tabs {position:sticky;top:19px;background:#170f08;z-index:1}
+    .frame .ledger.expanded .totals {padding:2px 6px;font-size:12px}
+    .frame .ledger.expanded .total-number {font-size:16px}
+    .frame .ledger.expanded .meter {margin-top:1px;height:4px}
+    .frame .ledger.expanded .columns {padding:3px 6px;font-size:12px}
+    .frame .ledger.expanded .records {min-height:42px;flex-basis:42px}
+    .frame .ledger.expanded .empty {padding:6px}
+    .frame .ledger.expanded .fair-link {height:34px}
+
+    @media (max-height:350px) {
+      /* Scroll the sheet as one list when there is too little space for a separate scroller. */
+      .frame .ledger.expanded .records {flex-basis:auto;overflow:visible}
+      .frame .ledger.expanded .totals {padding:0 4px;font-size:11px}
+      .frame .ledger.expanded .total-number {font-size:14px}
+      .frame .ledger.expanded .faces .avatar {width:18px;height:18px;font-size:10px}
+      .frame .ledger.expanded .columns {padding:1px 6px}
+    }
+    @media (max-width:580px) {
+      .frame {--controls:216px}
+      .frame #levels .lv {font-size:10px;letter-spacing:0}
+      .frame #bets .bq {gap:2px}
+      .frame #bets .bq button {font-size:11px}
+      .frame #bets:has(#bet1:not(.off)) .bv .v,.frame.playing #bets .tookv .v {font-size:12px}
+      .frame #steps {--cell:58px}
+    }
+    @media (max-height:250px) {
+      .frame {--row-height:40px;--sheet-height:54px}
+      .frame .ledger:not(.expanded) .grab {height:15px}
+      .frame .ledger:not(.expanded) .tabs {height:34px}
     }
   }
 </style>
-<link rel="stylesheet" href="desktop-ledger.css">
+<link rel="stylesheet" href="desktop-ledger.css?v=stepper1">
 </head>
 <body>
 <div class="loader" id="loader">
@@ -1608,7 +1723,7 @@
 
 <script src="desktop-ledger.js?v=perf1"></script>
 <script src="audio.js?v=embers-v001-perf2"></script>
-<script type="module" src="scene3d.js?v=trim1"></script>
+<script type="module" src="scene3d.js?v=steady1"></script>
 <script>
 // true once the 3D scene (scene3d.js) has loaded and taken over from the 2D picture scene
 const S3D = () => !!(window.SCENE3D && window.SCENE3D.ready);
@@ -1644,7 +1759,7 @@ const selectedStake=b=>b.custom!=null?b.custom:BETS[b.idx];
 const stakeOf=b=>accepted?.[bets.indexOf(b)]??selectedStake(b);
 const placed=(b,i)=>accepted ? accepted[i]!=null : b.on;
 const betsLocked=()=>accepted!==null||busy||inRound||ending;
-const stakeText=b=>{const v=stakeOf(b);return '€'+(Number.isInteger(v)?v:v.toFixed(2));};
+const stakeText=b=>{const v=stakeOf(b);return '€'+(b.custom==null?v:v.toFixed(2));};
 const placedBets=()=>bets.filter(placed);
 const liveBets=()=>bets.filter(b=>b.live);
 const liveStake=()=>liveBets().reduce((s,b)=>s+stakeOf(b),0);
@@ -1869,14 +1984,14 @@ function spawnCollapse(){for(let i=0;i<46;i++)P({type:'rock',x:Math.random()*CW,
 function spawnCoins(count){const n=Math.min(140,count);for(let i=0;i<n;i++)P({type:'coin',x:CW*.5+(Math.random()-.5)*80,y:CH*.78,vx:(Math.random()-.5)*7,vy:-(5+Math.random()*8),g:.28,size:3+Math.random()*4,rot:Math.random()*6,vrot:(Math.random()-.5)*.4,max:90,life:90,hue:45});}
 
 // camera state
-let camZoom=1.03, camZoomT=1.03, camBlur=0, camBlurT=0, baseShake=0, hitShake=0;
+let camZoom=1.03, camZoomT=1.03, camBlur=0, camBlurT=0;
 let running=false, bobPh=0, bobAmp=0;
 const wait = ms => new Promise(r=>setTimeout(r,ms));
 function tick(){
   if(document.hidden || LOADING){requestAnimationFrame(tick);return;}
-  if(S3D() && !particles.length && !baseShake && hitShake<.01){
-    if(hitShake || $('stage').style.transform!=='translate(0px, 0px)'){
-      hitShake=0; $('stage').style.transform='translate(0px, 0px)'; $('stage').style.filter='none';
+  if(S3D() && !particles.length){
+    if($('stage').style.transform!=='none'){
+      $('stage').style.transform='none'; $('stage').style.filter='none';
     }
     requestAnimationFrame(tick);return;
   }
@@ -1908,14 +2023,13 @@ function tick(){
   if(!S3D()){drawSceneGL(); drawHero();}
   // camera transform
   camZoom=lerp(camZoom,camZoomT,running?.07:.14); camBlur=lerp(camBlur,camBlurT,.18);
-  hitShake*=0.88;
-  const sh=baseShake+hitShake;
-  const sx=(Math.random()*2-1)*sh, sy=(Math.random()*2-1)*sh;
-  // running: footstep bob + shoulder sway; standing: slow breathing drift
+  if(Math.abs(camZoomT-camZoom)<.00001) camZoom=camZoomT;
+  // Keep the running animation and let it settle fully between rooms.
   if(running){bobPh+=0.42; bobAmp=lerp(bobAmp,1,.25);} else bobAmp=lerp(bobAmp,0,.2);
+  if(bobAmp<.001) bobAmp=0;
   const by=Math.abs(Math.sin(bobPh))*-3*bobAmp, sway=Math.sin(bobPh)*0.15*bobAmp;
-  const breath=Math.sin(performance.now()/1500)*0.005;
-  $('stage').style.transform = S3D() ? `translate(${sx}px,${sy}px)` : `scale(${camZoom+breath}) translate(${sx}px,${sy+by}px) rotate(${sway}deg)`;
+  const breath=inRound||ending ? 0 : Math.sin(performance.now()/1500)*0.005;
+  $('stage').style.transform = S3D() ? 'none' : `scale(${camZoom+breath}) translateY(${by}px) rotate(${sway}deg)`;
   $('stage').style.filter = (!S3D()&&camBlur>.05)?`blur(${camBlur}px)`:'none';
   requestAnimationFrame(tick);
 }
@@ -1934,7 +2048,6 @@ function setScene(url,fade){
 function updateDanger(){
   const f=heat();
   const danger=f>=0.55;
-  baseShake = inRound ? clamp((f-0.4)*6,0,3.2) : 0;
   $('vig').classList.toggle('danger',danger);
   $('plaque').classList.toggle('danger',danger);
   $('hz').classList.toggle('danger',danger);
@@ -2081,6 +2194,14 @@ function toast(m){const t=$('toast');t.textContent=m;t.classList.add('show');cle
 const BETS=[1,2,3,5,10,15,20,25,50,75,100,150,200,250,500,1000];   // demo stake ladder; a real operator sets its own limits
 
 //============ IDLE / ROUND ============
+function syncCashOutButtons(){
+  const available=inRound && !ending && !busy && pos>0;
+  bets.forEach((b,i)=>{
+    const take=$('take'+i);
+    take.disabled=!available || !b.live;
+    take.classList.toggle('dim',take.disabled);
+  });
+}
 function setIdleUI(){
   if(window.AUDIO) AUDIO.setRound(false);
   bets.forEach(b=>b.live=false); refreshBets();
@@ -2137,7 +2258,7 @@ async function enterVault(){
 let betAt=0;
 async function goDeeper(){
   if(busy||!inRound||pos>=VAULTS[vaultIdx].N||performance.now()-betAt<450)return;
-  busy=true; sfx.deeper();
+  busy=true; syncCashOutButtons(); sfx.deeper();
   const target=pos+1;
   // RUN: the explorer runs away from the camera into the corridor; the camera only drifts after him.
   // Then a dip to dark through the doorway and the next room starts with him in front again.
@@ -2163,7 +2284,8 @@ async function goDeeper(){
   if(target>=collapseAt){
     // COLLAPSE
     pos=target-1; sfx.collapse(); setHero('fall'); if(S3D()){ SCENE3D.collapse(); $('frame').classList.add('over'); }
-    setScene(SCENES.collapse,false); if(!S3D()){ spawnCollapse(); setTimeout(spawnCollapse,180); } hitShake=S3D()?6:18; camBlurT=2.5; camZoomT=1.12;
+    setScene(SCENES.collapse,false); if(!S3D()){ spawnCollapse(); setTimeout(spawnCollapse,180); }
+    $('stage').classList.add('collapse-impact'); camBlurT=2.5; camZoomT=1.12;
     $('flash').classList.add('go'); setTimeout(()=>{ if(!S3D()) $('pass').className='pass fall'; },160);
     inRound=false; ending=true;
     const lost=liveStake(); bets.forEach(b=>b.live=false);
@@ -2182,7 +2304,7 @@ async function goDeeper(){
   $('deeperSub').textContent=(pos+1<=VAULTS[vaultIdx].N)?`NEXT ROOM · ${mul(pos+1).toFixed(2)}x`:'MAX WIN!';
   setScene(tierScene(),true); updateDanger(); hazardText(); refreshDepthBar();
   if(pos===VAULTS[vaultIdx].N) return doEscape(true);
-  busy=false;
+  busy=false; syncCashOutButtons();
 }
 
 // which = 0 or 1 takes that one bet; leave it out to take everything still inside.
@@ -2202,6 +2324,7 @@ async function doEscape(auto,which){
   const win=roundTook(); youFeedAmt=win;
   const perfect=(pos===collapseAt-1);
   inRound=false; ending=true;
+  syncCashOutButtons();
   // The maximum is paid immediately. Only the celebration waits for the HUD.
   const round=accepted;
   if(auto){
@@ -2210,7 +2333,8 @@ async function doEscape(auto,which){
   }
   if(perfect)sfx.perfect();else sfx.escape();
   setHero('cheer'); if(S3D()) SCENE3D.cheer();
-  if(!S3D()) spawnCoins(Math.round(20+mul(pos)*6)); hitShake=4;
+  if(!S3D()) spawnCoins(Math.round(20+mul(pos)*6));
+  $('stage').classList.add('escape-impact');
   lastReveal={serverSeed,serverHash,clientSeed,nonce,collapseAt,cleared:pos,vault:VAULTS[vaultIdx].name,p:VAULTS[vaultIdx].p,N:VAULTS[vaultIdx].N};
   pushFeed('YOU',mul(pos),true,perfect);
   if(S3D()){ $('frame').classList.add('over'); await wait(950); }   // let him turn and cheer first
@@ -2284,7 +2408,8 @@ function closeOverlay(){
   accepted=null;
   sfx.dismiss();
   $('frame').classList.remove('over'); ending=false; if($('feedList').querySelector('.fi.pin')) youPinUntil=performance.now()+6000;   // the feed is visible again: keep the player's line up a while longer
-  $('scrim').className='scrim'; pos=0; setMult(0,false); hitShake=0; camBlurT=0; setIdleUI();
+  $('stage').classList.remove('collapse-impact','escape-impact');
+  $('scrim').className='scrim'; pos=0; setMult(0,false); camBlurT=0; setIdleUI();
 }
 
 //============ VERIFY / HELP ============
@@ -2489,6 +2614,7 @@ $('escapeBtn').onclick=()=>{if(!$('escapeBtn').classList.contains('dim'))doEscap
 function setCap(t){ $('plaqueCap').textContent=t; $('plaque').dataset.c=t.length>=17?'long':''; }
 function refreshBets(){
   const dual=placed(bets[1],1), m=pos>0?mul(pos):1;
+  syncCashOutButtons();
   $('levels').classList.toggle('locked',inRound);
   $('frame').classList.toggle('playing',inRound||ending);   // the level row is hidden and the controls sit lower until the result card is closed
   betIdx=bets[0].idx;
@@ -2498,7 +2624,6 @@ function refreshBets(){
     el.classList.toggle('live',inRound&&b.live);
     el.classList.toggle('took',inRound&&placed(b,i)&&!b.live);
     $('takeLbl'+i).textContent=dual?'CASH OUT '+(i+1):'CASH OUT';
-    $('take'+i).classList.toggle('dim',pos===0);
     $('takeSub'+i).textContent=fmt(stakeOf(b)*m);
     $('tookVal'+i).textContent='✓ '+fmt(b.took);
   });
@@ -2588,25 +2713,76 @@ function openBetPicker(i){
   const b=bets[i]; sfx.card(true); $('modal').classList.add('show');
   $('mcard').innerHTML=`<h2>${bets[1].on?'BET '+(i+1):'YOUR BET'}</h2>
     <div class="chips">${BETS.map((v,k)=>`<button class="chip${b.custom==null&&k===b.idx?' sel':''}" onclick="pickBet(${i},${k})">€${v}</button>`).join('')}</div>
-    <div class="chips quick"><button class="chip" onclick="pickBet(${i},0)">MIN</button><button class="chip" onclick="pickBet(${i},nearBet(${stakeOf(b)}/2))">½</button><button class="chip" onclick="pickBet(${i},nearBet(${stakeOf(b)}*2))">2×</button><button class="chip" onclick="pickBet(${i},${BETS.length-1})">MAX</button></div>
+    <div class="chips quick"><button class="chip" onclick="pickBet(${i},0)">MIN</button><button class="chip" onclick="typeBet(${i},0.5)">½</button><button class="chip" onclick="typeBet(${i},2)">2×</button><button class="chip" onclick="pickBet(${i},${BETS.length-1})">MAX</button></div>
     <div class="custom"><label for="betIn">Or type an amount (€${BET_MIN} to €${BET_MAX})</label>
-      <div class="crow"><input class="seed" id="betIn" type="number" inputmode="decimal" min="${BET_MIN}" max="${BET_MAX}" step="0.01" placeholder="e.g. 37.50" value="${b.custom!=null?b.custom:''}" onkeydown="if(event.key==='Enter'){typeBet(${i});event.preventDefault();}event.stopPropagation();"><button class="chip sel" onclick="typeBet(${i})">SET</button></div>
-      <div class="cerr" id="betErr"></div></div>
+      <div class="crow"><input class="seed" id="betIn" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" aria-describedby="betErr" placeholder="e.g. 37.50" value="${b.custom!=null?b.custom:''}" onkeydown="if(event.key==='Enter'&&!event.isComposing){typeBet(${i});event.preventDefault();}event.stopPropagation();"><button class="chip sel" onclick="typeBet(${i})">SET</button></div>
+      <div class="cerr" id="betErr" role="alert"></div></div>
     <p style="margin-top:12px">Balance: <b style="color:#ffd75a">${fmt(balance)}</b></p>
     <button class="mclose stake-close" onclick="closeModal()">CLOSE</button>`;
+  guardStakeInput($('betIn'));
+}
+function guardStakeInput(input){
+  // Reject the whole edit. Stripping characters could turn a paste like "-25" into a valid bet.
+  const editable=/^\d*\.?\d*$/;
+  let previous=input.value, start=previous.length, end=start;
+  function feedback(message){
+    input.setCustomValidity(message);
+    $('betErr').textContent=message;
+  }
+  const formatError='Use digits and a single decimal point only.';
+  input.onpaste=input.onbeforeinput=event=>{
+    if(event.isComposing) return;
+    start=input.selectionStart; end=input.selectionEnd;
+    const text=event.clipboardData?.getData('text/plain') ?? event.data;
+    if(text!=null && !editable.test(input.value.slice(0,start)+text+input.value.slice(end))){
+      event.preventDefault();
+      feedback(formatError);
+    }
+  };
+  // Some input methods only expose the finished edit after insertion.
+  input.oninput=input.oncompositionend=event=>{
+    if(event.isComposing) return;
+    if(!editable.test(input.value)){
+      input.value=previous;
+      input.setSelectionRange(start,end);
+      feedback(formatError);
+      return;
+    }
+    previous=input.value;
+    feedback('');
+  };
 }
 // a typed amount: any value in cents between the smallest and largest step
 const BET_MIN=1, BET_MAX=1000;
-function typeBet(i){ if(betsLocked()) return sfx.denied(); const v=Math.round(parseFloat($('betIn').value)*100)/100;
-  if(!isFinite(v)||v<BET_MIN||v>BET_MAX){ sfx.denied(); $('betErr').textContent=`Enter an amount from €${BET_MIN} to €${BET_MAX}.`; return; }
-  const b=bets[i]; b.lastChip=0; setStake(i,v);
-  HAS_AUDIO()?AUDIO.bet(b.idx,BETS.length-1,true):sfx.tap(); refreshBets(); $('modal').classList.remove('show'); }
-// the ladder step closest to an amount (for half and double)
+function typeBet(i,factor=1){
+  if(betsLocked()) return sfx.denied();
+  const b=bets[i], input=$('betIn');
+  if(input.validity?.customError) return sfx.denied();
+  // A blank field means “adjust this slot's current stake” only for ½ and 2×.
+  const useCurrent=factor!==1 && input.value==='';
+  const raw=useCurrent?String(stakeOf(b)):input.value;
+  const value=Number(raw);
+  if(!/^\d+(?:\.\d{1,2})?$/.test(raw) || value<BET_MIN || value>BET_MAX){
+    sfx.denied();
+    $('betErr').textContent=`Enter €${BET_MIN} to €${BET_MAX} with up to 2 decimal places.`;
+    return;
+  }
+  b.lastChip=0;
+  setStake(i,value,factor);
+  HAS_AUDIO()?AUDIO.bet(b.idx,BETS.length-1,true):sfx.tap();
+  refreshBets(); $('modal').classList.remove('show');
+}
+// Keep the nearest ladder index for custom stakes without changing their value.
 function nearBet(v){ let best=0; BETS.forEach((x,k)=>{ if(Math.abs(x-v)<Math.abs(BETS[best]-v)) best=k; }); return best; }
 function pickBet(i,k){ if(betsLocked()) return sfx.denied(); const b=bets[i]; b.custom=null; b.lastChip=0; b.idx=Math.max(0,Math.min(BETS.length-1,k));
   HAS_AUDIO()?AUDIO.bet(b.idx,BETS.length-1,true):sfx.tap(); refreshBets(); $('modal').classList.remove('show'); }
 // any amount in cents inside the limits: a ladder step if it is one, otherwise a custom stake
-function setStake(i,v){ if(betsLocked()) return sfx.denied(); const b=bets[i]; v=Math.max(BET_MIN,Math.min(BET_MAX,Math.round(v*100)/100)); const k=BETS.indexOf(v);
+function setStake(i,v,factor=1){
+  if(betsLocked()) return sfx.denied();
+  // Scale in whole cents so half-cent ties round up even for values like €4.35.
+  const cents=Math.round(v*100);
+  v=Math.max(BET_MIN,Math.min(BET_MAX,Math.round(cents*factor)/100));
+  const b=bets[i], k=BETS.indexOf(v);
   if(k>=0){ b.custom=null; b.idx=k; } else { b.custom=v; b.idx=nearBet(v); } }
 // quick amounts under the stepper: the first tap sets that amount, tapping the same one again adds it on
 function chipBet(i,v){ if(betsLocked()) return sfx.denied(); const b=bets[i], was=stakeOf(b);

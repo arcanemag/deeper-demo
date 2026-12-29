@@ -32,9 +32,10 @@
   }
   .frame:not(.playing) #bets {bottom:calc(165px + var(--film))}
   .frame #addBet {z-index:7;bottom:calc(100% + 10px);width:auto;padding:0 14px;white-space:nowrap;line-height:14px}
-  .frame #bets .brow {height:46px;display:grid;grid-template-columns:46px minmax(0,1fr) 46px;
+  /* Match the centered 255 × 46 SVG. Each 46px end button has a 1.5px stroke. */
+  .frame #bets .brow {height:46px;display:grid;justify-content:center;grid-template-columns:47.5px 160px 47.5px;
     background:url(art/ui/designer/stake-stepper.svg) center/contain no-repeat;border:0}
-  .frame #bets .bstep[data-d] {width:46px;height:44px;margin:0;background:none;border:0;box-shadow:none}
+  .frame #bets .bstep[data-d] {width:100%;height:100%;margin:0;background:none;border:0;border-radius:9.75px;box-shadow:none}
   .frame #bets .bstep[data-d]:hover {background:rgba(255,220,150,.12)}
   .frame #bets .bstep[data-d]:active {background:rgba(255,213,26,.2)}
   .frame #bets .bv .v {font-size:19px}
