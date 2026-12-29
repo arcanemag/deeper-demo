@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { Quality } from '../quality.js';
+import * as THREE from '../vendor/three/three.module.min.js';
 
 // Drive the actual resize and tick functions with a fake frame clock.
 const scene = readFileSync(new URL('../scene3d.js', import.meta.url),'utf8');
@@ -67,4 +68,47 @@ test('LOW and MEDIUM resizes size the bloom chain once, at its final resolution'
   vm.runInContext(source+'\nquality={profile:"LOW"}; const pass=new VaultBloom();pass.setSize(361,801);quality.profile="MEDIUM";pass.setSize(361,801)',ctx);
   assert.deepEqual(sizes,[[181,401],[271,601]]);
   assert.doesNotMatch(source,/if \(!resized \|\| quality.profile/);
+});
+
+test('pillar paint uses pixel coverage on the bundled Three.js standard shader',()=>{
+  const ctx=vm.createContext({THREE});
+  vm.runInContext(scene.slice(scene.indexOf('const bandGLSL'),scene.indexOf('function goldFoot')),ctx);
+  const shaderFor = apply => {
+    const mat=new THREE.MeshStandardMaterial();
+    apply(mat);
+    const shader={...THREE.ShaderLib.standard,uniforms:{}};
+    mat.onBeforeCompile(shader);
+    assert.match(shader.fragmentShader,/fwidth\(y\)/);
+    assert.ok(mat.depthWrite && mat.depthTest && !mat.transparent);
+    return shader;
+  };
+  const pedestal=shaderFor(ctx.pedestalBand), column=shaderFor(ctx.tealBands);
+  assert.match(pedestal.vertexShader,/belowCap =/);
+  assert.ok(pedestal.fragmentShader.includes('bandCoverage(belowCap, .025, .095)'));
+  assert.equal(pedestal.uniforms.trimColor.value.getHex(),0x16aaa6);
+  assert.match(column.fragmentShader,/float teal = \(bandCoverage/);
+  assert.match(column.fragmentShader,/float gold = \(bandCoverage/);
+});
+
+test('each brazier keeps one shaft and a separate flame with or without the imported bowl',()=>{
+  const ctx=vm.createContext({
+    THREE, G:{ball:new THREE.SphereGeometry(),firebowl:new THREE.SphereGeometry()},
+    mats:{pedStone:new THREE.MeshStandardMaterial()}, flames:[], BRAZ:{},
+    tex:{halo:null,flame:null,tongue:null}, rnd:(a,b)=>(a+b)/2
+  });
+  const part=(from,to)=>scene.slice(scene.indexOf(from),scene.indexOf(to,scene.indexOf(from)));
+  vm.runInContext(part('const BOX =','function addGlint')+part('function addFlame','function makeHandTorch')+
+    part('const PEDESTAL_HEIGHT','function pedestalBand')+part('function makePedestal','function pedestalStone'),ctx);
+  for(const bowl of [null,{g:new THREE.Group(),top:.55}]){
+    ctx.BRAZ.snake=bowl;
+    const group=ctx.makePedestal();
+    const shafts=group.children.filter(m=>m.geometry instanceof THREE.BoxGeometry);
+    assert.equal(shafts.length,1);
+    assert.equal(shafts[0].material,ctx.mats.pedStone);
+    const fire=ctx.flames.pop();
+    assert.equal(fire.tongues.length,6);
+    assert.equal(fire.size,.32);
+    assert.ok(group.getObjectById(fire.flame.id));
+    assert.equal(fire.flame.material.depthWrite,false);
+  }
 });

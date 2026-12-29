@@ -1433,19 +1433,55 @@ function fitEmblem(scene, h) {                         // stand an emblem flat o
   const c = b.getCenter(new THREE.Vector3()); scene.position.x -= c.x; scene.position.y -= c.y; scene.position.z -= b.min.z;
   w.traverse(m => { if (m.isMesh) { m.castShadow = false; m.receiveShadow = true; } }); return w;
 }
+// The composer renders without MSAA. Integrate each painted stripe over a pixel
+// so a subpixel camera movement doesn't toggle an entire row of trim.
+const bandGLSL = `
+  float bandCoverage(float y, float lo, float hi) {
+    float pixel = max(fwidth(y), 1e-5);
+    return clamp((y - lo) / pixel + .5, 0., 1.) - clamp((y - hi) / pixel + .5, 0., 1.);
+  }`;
+
 // painted turquoise bands on the pillar, edged in gold: one under the capital, one above the base ring
 function tealBands(mat) {
   mat.onBeforeCompile = sh => {
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vBand;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvBand = position;');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
       varying vec3 vBand;
-      float bandK(float y0, float y1) { return step(y0, vBand.y) * step(vBand.y, y1); }`)
+      ${bandGLSL}`)
       .replace('#include <color_fragment>', `#include <color_fragment>
-      { float shaft = 1. - step(1.02, length(vBand.xz));
-        float teal = (bandK(3.62, 4.02) + bandK(.62, 1.0)) * shaft, gold = (bandK(3.56, 3.62) + bandK(4.02, 4.08) + bandK(.56, .62) + bandK(1.0, 1.06)) * shaft;
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.05, .62, .66), teal); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.78, .56, .2), gold); }`);
+      { float y = vBand.y, radius = length(vBand.xz);
+        float shaft = clamp((1.02 - radius) / max(fwidth(radius), 1e-5) + .5, 0., 1.);
+        float teal = (bandCoverage(y, 3.62, 4.02) + bandCoverage(y, .62, 1.0)) * shaft;
+        float gold = (bandCoverage(y, 3.56, 4.08) + bandCoverage(y, .56, 1.06)) * shaft - teal;
+        diffuseColor.rgb = diffuseColor.rgb * (1. - teal - gold)
+                         + vec3(.05, .62, .66) * teal + vec3(.78, .56, .2) * gold; }`);
   };
   mat.customProgramCacheKey = () => 'tealBands'; mat.needsUpdate = true;
+}
+// Paint the 7 cm strip directly on the four faces of the fire pedestal.
+// The shaft and its trim now share a depth surface, even in distant rooms.
+const PEDESTAL_HEIGHT = 1.05;
+function pedestalBand(mat) {
+  mat.onBeforeCompile = sh => {
+    sh.uniforms.trimColor = { value: new THREE.Color(0x16aaa6) };
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying float belowCap;')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        belowCap = (.5 - position.y) * ${PEDESTAL_HEIGHT};`);
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', `#include <common>
+        varying float belowCap;
+        uniform vec3 trimColor;
+        ${bandGLSL}`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        float trim = bandCoverage(belowCap, .025, .095);
+        diffuseColor.rgb = mix(diffuseColor.rgb, trimColor, trim);`)
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+        roughnessFactor = mix(roughnessFactor, .8, trim);`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+        normal = normalize(mix(normal, nonPerturbedNormal, trim));`);
+  };
+  mat.customProgramCacheKey = () => 'pedestalBand';
 }
 // the pillar's wide flared foot in solid satin gold, so it stands out against the platform: picked in the shader by
 // the model's own coordinates (wider than the shaft, in its lower part), with a soft edge where it meets the shaft
@@ -1462,11 +1498,10 @@ function goldFoot(mat) {
 // the colonnade stands outside the explorer's pool of light: it need not draw itself into the shadow map
 function noShadow(o) { o.traverse(m => { if (m.isMesh) m.castShadow = m.receiveShadow = false; }); }   // nor take his shadow: at that grazing angle it only crawls
 function makePedestal() {
-  const g = new THREE.Group(), H = 1.05;
+  const g = new THREE.Group(), H = PEDESTAL_HEIGHT;
   put(g, bevelSlab(.8, .14, .8), mats.pedCap, 0, 0, 0, true);                         // base slab
   box(g, mats.pedStone, .6, H, .6, 0, .14 + H / 2, 0, true);                          // the shaft, carved on all four faces
   put(g, bevelSlab(.76, .13, .76), mats.pedCap, 0, .14 + H, 0, true);                 // capping slab
-  box(g, mats.tealPaint, .62, .07, .62, 0, .14 + H - .06, 0);                            // a painted turquoise band under it
   const top = .14 + H + .13;
   if (BRAZ.snake) { const b = BRAZ.snake.g.clone(true); b.scale.setScalar(.8); b.position.y = top; g.add(b);
     const coals = put(g, G.ball, mats.coal, 0, top + BRAZ.snake.top * .8 - .1, 0); coals.scale.set(.2, .04, .2);
@@ -2372,7 +2407,6 @@ async function init() {
   { const pool = (rgb, op) => new THREE.MeshBasicMaterial({ map: radialTexture([[0, `rgba(${rgb},1)`], [.45, `rgba(${rgb},.35)`], [1, `rgba(${rgb},0)`]]), transparent: true, opacity: op,
       blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, fog: true });
     mats.firePool = pool('255,140,60', .55); mats.beamPool = pool('120,220,215', .28); }
-  mats.tealPaint = std({ color: 0x16aaa6, roughness: .8 });
   { // the turquoise frieze: gold rules, a row of lotus flowers and buds in cream and gold on turquoise
     const W = 1024, H = 64, c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d');
     g.fillStyle = '#16aaa6'; g.fillRect(0, 0, W, H); g.fillStyle = '#c9963a'; g.fillRect(0, 0, W, 5); g.fillRect(0, H - 5, W, 5);
@@ -2381,6 +2415,7 @@ async function init() {
     const t = finish(c, 8); t.repeat.set(2, 1); mats.frieze = std({ map: t, roughness: .85 }); }
   { const shaft = pedestalStone(true), cap = pedestalStone(false); cap.map.wrapS = cap.map.wrapT = cap.nrm.wrapS = cap.nrm.wrapT = THREE.RepeatWrapping;
     mats.pedStone = std({ map: shaft.map, normalMap: shaft.nrm, normalScale: new THREE.Vector2(1.6, 1.6), roughness: .9, color: 0xd8c4a8 });
+    pedestalBand(mats.pedStone);
     mats.pedCap = std({ map: cap.map, normalMap: cap.nrm, normalScale: new THREE.Vector2(1.6, 1.6), roughness: .9, color: 0xb8a488 }); }
   mats.pillarGold = new THREE.MeshStandardMaterial({ color: 0xe8b450, metalness: 1, roughness: .48 });   // satin gold: thin polished rings sparkle in motion
   mats.platform = std({ map: carved, bumpMap: carved, bumpScale: .5, roughness: .7, color: 0xa88c68 });
