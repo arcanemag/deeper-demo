@@ -1632,13 +1632,13 @@
     <div class="ld-msg" id="ldMsg" aria-live="polite">Lighting the torches…</div>
     <div class="ld-options" id="ldOptions" hidden>
       <button id="ldRetry" hidden>Retry 3D</button>
-      <button id="ld2d">Continue in 2D</button>
+      <button id="ld2d" hidden disabled>Continue in 2D</button>
     </div>
     <div class="ld-slot"><button class="ld-enter" id="ldEnter" hidden>ENTER THE VAULT</button></div>
   </div>
   <div class="ld-foot">DEMO — fun credits only · 18+ · RTP 98%</div>
 </div>
-<div class="frame" id="frame">
+<div class="frame" id="frame" inert>
   <div class="stage" id="stage">
     <div class="scene" id="scene" style="background-image:url('art/scene-1-entrance.png')"></div>
     <div class="scene2" id="scene2"></div>
@@ -1723,11 +1723,10 @@
 
 <script src="desktop-ledger.js?v=perf1"></script>
 <script src="audio.js?v=embers-v001-perf2"></script>
-<script type="module" src="scene3d.js?v=steady1"></script>
+<script type="module" id="vaultModule" src="scene3d.js?v=steady1"></script>
 <script>
 // true once the 3D scene (scene3d.js) has loaded and taken over from the 2D picture scene
 const S3D = () => !!(window.SCENE3D && window.SCENE3D.ready);
-document.addEventListener('scene3d-ready',()=>document.getElementById('frame').classList.add('s3d'));
 //============ CONFIG (locked math — unchanged & verified) ============
 const RTP = 0.98;
 // Four risk levels, picked on the game screen. A level is the chance that the vault survives each room (p);
@@ -2515,14 +2514,29 @@ function botFeed(){if(HAS_AUDIO())AUDIO.feedTick();const name=NAMES[Math.floor(M
 // vault is ready, or the 3D scene cannot start and the 2D picture scene takes over, it offers one button.
 // That tap is also the gesture browsers need before sound may play, so the music starts as the vault appears.
 let LOADING=true, ldReady=false, ldShown=0;
-let ldTimer;
-function ldWatch(){
+let ldTimer, ldStalled=false, sceneReady=false, gameReady=false, bootFailed=false;
+function ldRecovery(stalled){
   clearTimeout(ldTimer);
-  ldTimer=setTimeout(()=>{if(!ldReady) $('ldOptions').hidden=false;},12000);
+  ldStalled=stalled;
+  const allow2D=stalled && gameReady;
+  $('ldOptions').hidden=!stalled;
+  $('ldRetry').hidden=!stalled;
+  $('ld2d').hidden=!allow2D;
+  $('ld2d').disabled=!allow2D;
+}
+function ldWatch(){
+  // A silent module or decoder can be retried. Elapsed time alone must never unlock 2D.
+  clearTimeout(ldTimer);
+  ldTimer=setTimeout(()=>{
+    if(!ldReady && !ldStalled && !$('frame').dataset.fallback){
+      $('ldOptions').hidden=$('ldRetry').hidden=false;
+    }
+  },30000);
 }
 function ldSet({value,stage,unknown=false,stalled=false}){
-  if(ldReady || $('frame').dataset.fallback)return;
-  // Keep the 2D choice available after 12s even on a slow but flowing connection.
+  if(bootFailed || sceneReady || $('frame').dataset.fallback)return;
+  if(stalled!==ldStalled || (!stalled && !$('ldOptions').hidden))ldRecovery(stalled);
+  if(!stalled)ldWatch();
   ldShown=Math.max(ldShown,Math.min(.99,value));
   const pc=Math.floor(ldShown*100), bar=$('ldBar');
   bar.classList.toggle('busy',unknown);
@@ -2531,12 +2545,31 @@ function ldSet({value,stage,unknown=false,stalled=false}){
   $('ldFill').style.width=pc+'%';
   const message=stalled?'Download interrupted':stage+(unknown?'…':'… '+pc+'%');
   if($('ldMsg').textContent!==message)$('ldMsg').textContent=message;
-  $('ldRetry').hidden=!stalled;
-  if(stalled)$('ldOptions').hidden=false;
+}
+function ldSceneDone(){
+  if(bootFailed)return;
+  sceneReady=true;
+  ldRecovery(false);
+  ldDone();
+}
+function ldGameDone(){
+  gameReady=true;
+  if(ldStalled)ldRecovery(true);
+  ldDone();
+}
+function ldBootFailed(){
+  // If shared startup fails, neither renderer is playable.
+  bootFailed=true;
+  ldRecovery(false);
+  document.dispatchEvent(new Event('scene3d-cancel'));
+  $('ldMsg').textContent='Game initialization failed';
+  $('ldRetry').textContent='Reload game';
+  $('ldRetry').onclick=()=>location.reload();
+  $('ldOptions').hidden=$('ldRetry').hidden=false;
 }
 function ldDone(){
-  if(ldReady)return;
-  ldReady=true; clearTimeout(ldTimer); $('ldOptions').hidden=true;
+  if(ldReady || !sceneReady || !gameReady)return;
+  ldReady=true;
   $('ldBar').classList.remove('busy'); $('ldBar').setAttribute('aria-valuenow',100);
   $('ldFill').style.width='100%';
   $('ldMsg').textContent=$('frame').dataset.fallback?'2D ready · 100%':'3D ready · 100%';
@@ -2544,7 +2577,7 @@ function ldDone(){
   $('ldEnter').hidden=false;
   $('ldEnter').focus({preventScroll:true});
 }
-function ldEnter(){ if(!ldReady||!LOADING) return; LOADING=false; sfx.card(true);
+function ldEnter(){ if(!ldReady||!LOADING) return; LOADING=false; $('frame').inert=false; sfx.card(true);
   $('loader').classList.add('out'); setTimeout(()=>$('loader').remove(),700); }
 // Avoid repetitive layout work on every streamed chunk.
 let pendingProgress;
@@ -2556,41 +2589,54 @@ document.addEventListener('scene3d-progress',e=>{
   pendingProgress=e.detail;
 });
 $('ldRetry').onclick=()=>{
-  if(ldReady || $('ldRetry').hidden)return;
-  $('ldRetry').hidden=$('ldOptions').hidden=true;
-  ldWatch();
+  if(sceneReady || $('frame').dataset.fallback || $('ldRetry').hidden)return;
+  if(!ldStalled)return location.reload();
+  pendingProgress=null;
   ldSet({value:ldShown,stage:'Retrying download',unknown:true});
   document.dispatchEvent(new Event('scene3d-retry'));
 };
 $('ldOptions').addEventListener('keydown',e=>e.stopPropagation());
-$('ld2d').onclick=useFallback;
-document.addEventListener('scene3d-ready',ldDone);
+$('ld2d').onclick=()=>{
+  if(ldStalled && gameReady)useFallback();
+};
+document.addEventListener('scene3d-ready',()=>{
+  if(bootFailed || sceneReady || $('frame').dataset.fallback)return;
+  $('frame').classList.add('s3d');
+  ldSceneDone();
+});
 function useFallback(){
-  if(ldReady || $('frame').dataset.fallback)return;
+  if(bootFailed || sceneReady || $('frame').dataset.fallback)return;
   $('frame').dataset.fallback='true';
-  clearTimeout(ldTimer); $('ldOptions').hidden=true;
+  ldRecovery(false);
   document.dispatchEvent(new Event('scene3d-cancel'));
   $('ldMsg').textContent='Preparing 2D vault…';
   $('ldEnter').textContent='ENTER THE VAULT · 2D';
   initSceneGL();glResize();curScene='';setScene(SCENES.entrance,false);
   // Use the same texture promise as setScene, with the existing still as backup.
   const still=()=>{
-    if(ldReady)return;
+    if(bootFailed || sceneReady)return;
+    $('ldOptions').hidden=true;
+    $('ld2d').disabled=true;
     GLS.ok=false;
     $('scenegl').style.display='none';
     $('scene').style.display='block';
     const background=new Image();
-    background.onload=ldDone;
+    background.onload=()=>{
+      $('scene').style.backgroundImage=`url('${SCENES.entrance}')`;
+      ldSceneDone();
+    };
     background.onerror=()=>{
+      if(bootFailed)return;
       $('ldMsg').textContent='Vault image unavailable';
       $('ld2d').textContent='Retry 2D';
       $('ld2d').onclick=still;
       $('ldRetry').hidden=true;
+      $('ld2d').hidden=$('ld2d').disabled=false;
       $('ldOptions').hidden=false;
     };
     background.src=SCENES.entrance;
   };
-  if(GLS.ok)glScene(SCENES.entrance).then(ldDone,still);
+  if(GLS.ok)glScene(SCENES.entrance).then(ldSceneDone,still);
   else still();
 }
 document.addEventListener('scene3d-lost',()=>{
@@ -2602,6 +2648,11 @@ document.addEventListener('scene3d-restored',()=>{
   $('scene').style.display=$('scene2').style.display='none';
 });
 document.addEventListener('scene3d-failed',useFallback);
+$('vaultModule').addEventListener('error',()=>{
+  // A failed module import has no asset loader to receive a retry event.
+  ldSet({value:ldShown,stalled:true});
+  $('ldRetry').onclick=()=>location.reload();
+});
 ldWatch();                       // never trap the player behind the loader
 $('ldEnter').onclick=ldEnter;
 
@@ -2880,7 +2931,12 @@ const calmFeed=matchMedia('(orientation:portrait) and (max-width:700px), (orient
 (function nextBot(){ setTimeout(()=>{ botFeed(); nextBot(); }, 100+Math.random()*1100); })();
 
 //============ BOOT ============
-(async()=>{sizeCanvas();await loadHero();await newSeeds();for(let i=0;i<5;i++)botFeed();refreshBet();setIdleUI();requestAnimationFrame(tick);})();
+(async()=>{
+  sizeCanvas();await loadHero();await newSeeds();
+  for(let i=0;i<5;i++)botFeed();
+  refreshBet();setIdleUI();requestAnimationFrame(tick);
+  ldGameDone();
+})().catch(ldBootFailed);
 </script>
 </body>
 </html>

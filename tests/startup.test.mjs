@@ -6,11 +6,127 @@ import { Group } from '../vendor/three/three.module.min.js';
 import { VaultLoader } from '../vault-loader.js';
 
 const scene = readFileSync(new URL('../scene3d.js', import.meta.url), 'utf8');
+const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
 function section(start, end) {
   const from = scene.indexOf(start), to = scene.indexOf(end, from);
   assert.ok(from >= 0 && to > from, start);
   return scene.slice(from, to);
 }
+
+// Run the actual loader UI with controllable frame, boot and image readiness.
+function loadingScreen(t) {
+  t.mock.timers.enable({apis:['setTimeout']});
+  const elements = {}, frames = [], images = [], events = [];
+  const el = id => elements[id] ??= Object.assign(new EventTarget(), {
+    hidden:true, disabled:true, inert:true, style:{}, dataset:{},
+    classList:{add(){},remove(){},toggle(){}}, setAttribute(){}, removeAttribute(){},
+    focus(){}, remove(){}
+  });
+  const document = new EventTarget();
+  for(const name of ['scene3d-retry','scene3d-cancel'])
+    document.addEventListener(name,()=>events.push(name));
+  const ctx = vm.createContext({
+    document, Event, $:el, setTimeout, clearTimeout, requestAnimationFrame:f=>frames.push(f),
+    Image:class {constructor(){images.push(this)}}, SCENES:{entrance:'art/scene-1-entrance.png'},
+    GLS:{ok:false}, initSceneGL(){}, glResize(){}, curScene:'', setScene(){}, sfx:{card(){}},
+    location:{reload:()=>events.push('reload')}
+  });
+  vm.runInContext(html.slice(html.indexOf('let LOADING='),html.indexOf('//============ INPUT')),ctx);
+  const fire = name=>document.dispatchEvent(new Event('scene3d-'+name));
+  const progress = stalled=>{
+    const e = new Event('scene3d-progress');
+    e.detail={stage:'Downloading vault',value:.4,unknown:true,stalled};
+    document.dispatchEvent(e);
+  };
+  return {el, events, images, fire, progress, flush:()=>frames.splice(0).forEach(fn=>fn()),
+    boot:ctx.ldGameDone, failBoot:ctx.ldBootFailed};
+}
+
+test('slow downloads never enable 2D, and late clicks cannot cancel a ready vault',t=>{
+  const {el,events,boot,progress,flush,fire}=loadingScreen(t);
+  boot();
+  for(let i=0;i<5;i++){
+    progress(false);flush();t.mock.timers.tick(10000);
+    assert.ok(el('ldOptions').hidden && el('ld2d').disabled);
+    el('ld2d').onclick();el('ldEnter').onclick();
+    assert.ok(el('frame').inert);
+  }
+  t.mock.timers.tick(30000);
+  assert.ok(!el('ldRetry').hidden && el('ld2d').hidden && el('ld2d').disabled);
+  progress(false);flush();
+  assert.ok(el('ldOptions').hidden);
+  progress(true);fire('ready');flush();
+  el('ld2d').onclick();fire('failed');
+  assert.deepEqual(events,[]);
+  assert.equal(el('ldEnter').hidden,false);
+  el('ldEnter').onclick();
+  assert.equal(el('frame').inert,false);
+});
+
+test('retry revokes the stalled 2D choice immediately, including queued progress',t=>{
+  const {el,events,boot,progress,flush,fire}=loadingScreen(t);
+  boot();
+  for(let i=0;i<2;i++){
+    progress(true);flush();
+    assert.equal(el('ld2d').disabled,false);
+    progress(true);
+    el('ldRetry').onclick();flush();el('ld2d').onclick();
+    assert.ok(el('ldOptions').hidden && el('ld2d').disabled);
+  }
+  fire('ready');
+  assert.deepEqual(events,['scene3d-retry','scene3d-retry']);
+  assert.equal(el('ldMsg').textContent,'3D ready · 100%');
+});
+
+test('manual recovery waits for boot and the 2D entrance, ignoring late 3D completion',t=>{
+  const {el,events,images,boot,progress,flush,fire}=loadingScreen(t);
+  progress(true);flush();el('ld2d').onclick();
+  assert.ok(el('ld2d').disabled);
+  assert.deepEqual(events,[]);
+  boot();
+  assert.equal(el('ld2d').disabled,false);
+  el('ld2d').onclick();el('ld2d').onclick();
+  fire('ready');progress(true);flush();
+  assert.deepEqual(events,['scene3d-cancel']);
+  assert.ok(el('ldEnter').hidden && el('ldOptions').hidden);
+  assert.equal(images[0].src,'art/scene-1-entrance.png');
+  images[0].onerror();
+  assert.equal(el('ld2d').textContent,'Retry 2D');
+  assert.equal(el('ld2d').disabled,false);
+  el('ld2d').onclick();
+  assert.ok(el('ld2d').disabled && el('ldEnter').hidden);
+  images[1].onload();
+  assert.equal(el('ldMsg').textContent,'2D ready · 100%');
+  assert.equal(el('ldEnter').hidden,false);
+});
+
+test('unsupported WebGL can load 2D first but cannot open the game before boot',t=>{
+  const {el,images,boot,fire}=loadingScreen(t);
+  fire('failed');images[0].onload();
+  el('ldEnter').onclick();
+  assert.ok(el('ldEnter').hidden && el('frame').inert);
+  boot();
+  assert.equal(el('ldEnter').hidden,false);
+});
+
+test('late progress cannot unlock either mode if shared initialization fails',t=>{
+  const {el,events,failBoot,progress,flush,fire}=loadingScreen(t);
+  progress(true);failBoot();flush();fire('ready');fire('failed');
+  assert.ok(el('ldEnter').hidden && el('ld2d').disabled && el('frame').inert);
+  assert.equal(el('ldRetry').hidden,false);
+  el('ldRetry').onclick();
+  assert.deepEqual(events,['scene3d-cancel','reload']);
+});
+
+test('an unavailable 3D module offers recovery without auto-selecting 2D',t=>{
+  const {el,events,boot}=loadingScreen(t);
+  boot();
+  el('vaultModule').dispatchEvent(new Event('error'));
+  assert.ok(!el('ldOptions').hidden && !el('ld2d').disabled && el('ldEnter').hidden);
+  assert.deepEqual(events,[]);
+  el('ldRetry').onclick();
+  assert.deepEqual(events,['reload']);
+});
 
 // Exercise the production placement code with real Three.js object hierarchies.
 function hall() {
@@ -118,7 +234,6 @@ test('a stalled packed response is cancelled before trying the original exactly 
 });
 
 test('idle HUD follows the selected room preview without replacing the active multiplier', () => {
-  const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
   const part = (from,to) => html.slice(html.indexOf(from),html.indexOf(to,html.indexOf(from)));
   const mult = {textContent:'1.00x'};
   const ctx = vm.createContext({
