@@ -173,6 +173,24 @@ test('stake entry rejects out-of-range and over-precision amounts before roundin
   }
 });
 
+test('both stake fields show whole euros without decimals and keep two digits for cents',()=>{
+  const g=game();
+  g.el('addBet').onclick();
+  g.drawLevels=()=>{};
+  g.run(section('function refreshBets(){','function refreshBet(){'));
+  for(const i of [0,1]){
+    g.pickBet(i,g.run('BETS.indexOf(100)'));
+    const field=g.el('betVal'+i);
+    assert.equal(field.textContent,'€100');
+    for(const [raw,label] of [['19','€19'],['19.00','€19'],['19.5','€19.50'],['19.05','€19.05'],['100.00','€100']]){
+      g.el('betIn').value=raw;
+      g.typeBet(i);
+      assert.equal(field.textContent,label);
+      assert.equal(g.run('stakeOf(bets['+i+'])'),Number(raw));
+    }
+  }
+});
+
 test('stake adjustments use cents, respect limits and keep each slot independent',async()=>{
   const g=game();
   g.el('addBet').onclick();
@@ -180,16 +198,16 @@ test('stake adjustments use cents, respect limits and keep each slot independent
   g.run(section('function refreshBets(){','function refreshBet(){'));
   for(const i of [0,1]){
     const other=g.run('stakeOf(bets['+(1-i)+'])');
-    for(const [amount,factor,expected] of [
-      [2,2,4],[3,2,6],[5,0.5,2.50],[2.01,0.5,1.01],[4.35,0.5,2.18],
-      [2.49,2,4.98],[1,0.5,1],[1.99,0.5,1],[500.01,2,1000],[1000,2,1000]
+    for(const [amount,factor,expected,label] of [
+      [2,2,4,'€4'],[3,2,6,'€6'],[5,0.5,2.50,'€2.50'],[2.01,0.5,1.01,'€1.01'],[4.35,0.5,2.18,'€2.18'],
+      [2.49,2,4.98,'€4.98'],[1,0.5,1,'€1'],[1.99,0.5,1,'€1'],[500.01,2,1000,'€1000'],[1000,2,1000,'€1000']
     ]){
       g.setStake(i,amount);
       g.el('betIn').value='';
       g.typeBet(i,factor);
       assert.equal(g.run('stakeOf(bets['+i+'])'),expected);
       assert.equal(g.state().stake,expected+other);
-      if([4,6,2.50].includes(expected))assert.equal(g.el('betVal'+i).textContent,money(expected));
+      assert.equal(g.el('betVal'+i).textContent,label);
     }
   }
   g.el('betIn').value='2.001';g.typeBet(0,2);

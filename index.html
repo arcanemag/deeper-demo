@@ -1762,7 +1762,7 @@ const selectedStake=b=>b.custom!=null?b.custom:BETS[b.idx];
 const stakeOf=b=>accepted?.[bets.indexOf(b)]??selectedStake(b);
 const placed=(b,i)=>accepted ? accepted[i]!=null : b.on;
 const betsLocked=()=>accepted!==null||busy||inRound||ending;
-const stakeText=b=>{const v=stakeOf(b);return '€'+(b.custom==null?v:v.toFixed(2));};
+const stakeText=b=>{const v=stakeOf(b);return '€'+(Number.isInteger(v)?v:v.toFixed(2));};
 const placedBets=()=>bets.filter(placed);
 const liveBets=()=>bets.filter(b=>b.live);
 const liveStake=()=>liveBets().reduce((s,b)=>s+stakeOf(b),0);
