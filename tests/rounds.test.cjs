@@ -25,10 +25,10 @@ const code = [
 
 function game(level=1,turbo=true) {
   const elements={}, timers=[], noop=()=>{};
-  const el=id=>elements[id]??={
+  const el=id=>elements[id]??=Object.assign(new EventTarget(),{
     classList:{add:noop,remove:noop,toggle:noop,contains:()=>false},
     firstChild:{},querySelector:()=>null,value:'37.50',innerHTML:''
-  };
+  });
   const g={
     window:{},document:{getElementById:el,querySelectorAll:()=>[],
       addEventListener:(event,fn)=>{g.key=code=>fn({code,preventDefault:noop,repeat:true})}},
@@ -234,6 +234,42 @@ test('Cash Out stays disabled on both bets until the first room clears',async()=
   await g.goDeeper();
   assert.equal(g.state().pos,1);
   assert.deepEqual(buttons.map(b=>b.disabled),[false,false]);
+});
+
+test('disabled Cash Out consumes both taps without intercepting stake edits, pinch or enabled taps',async()=>{
+  const g=game();
+  g.el('addBet').onclick();
+  g.drawLevels=()=>{};
+  g.run(section('function refreshBets(){','function refreshBet(){'));
+  const slots=[g.el('bet0'),g.el('bet1')];
+  for(const slot of slots){
+    const classes=new Set();
+    slot.classList.toggle=(name,on)=>on?classes.add(name):classes.delete(name);
+    slot.classList.contains=name=>classes.has(name);
+  }
+  const tap=(slot,remaining=0,ended=1)=>{
+    const e=new Event('touchend',{cancelable:true});
+    e.touches=Array(remaining);
+    e.changedTouches=Array(ended);
+    slot.dispatchEvent(e);
+    return e.defaultPrevented;
+  };
+  g.refreshBets();
+  for(const slot of slots)assert.equal(tap(slot),false);
+  await g.start();
+  const balance=g.state().balance;
+  for(const slot of slots){
+    assert.equal(tap(slot),true);
+    assert.equal(tap(slot),true);
+    assert.equal(tap(slot,1),false);
+    assert.equal(tap(slot,0,2),false);
+  }
+  assert.equal(g.state().balance,balance);
+  assert.equal(g.state().pos,0);
+  await g.goDeeper();
+  for(const slot of slots)assert.equal(tap(slot),false);
+  await g.doEscape(false,0);
+  for(const slot of slots)assert.equal(tap(slot),false);
 });
 
 test('Cash Out follows live slots through movement, partial payout, settlement and collapse',async()=>{

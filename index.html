@@ -408,6 +408,10 @@
   .betbox.live:has(.take:disabled),.betbox .take:disabled{touch-action:manipulation}
   .betbox .take:disabled > *{pointer-events:none}
   .betbox .take:disabled{cursor:default}
+  /* Let the slot receive touches even on browsers that suppress events on disabled buttons. */
+  @media (any-pointer:coarse) {
+    .betbox.live .take:disabled{pointer-events:none}
+  }
   .betbox.took{opacity:.8;justify-content:center}
   .betbox.took .tookv{display:block;padding:0 16px;min-width:150px;text-align:center}
   .tookv .v{font-size:1.15rem;color:#9be07a;letter-spacing:1px;font-variant-numeric:tabular-nums}
@@ -2843,7 +2847,15 @@ document.querySelectorAll('.bq button').forEach(el=>el.onclick=()=>chipBet(+el.d
 document.querySelectorAll('.bv[data-pick]').forEach(el=>el.onclick=()=>openBetPicker(+el.dataset.pick));
 $('addBet').onclick=()=>{ if(betsLocked()) return sfx.denied(); bets[1].on=true; bets[1].idx=bets[0].idx; bets[1].custom=bets[0].custom; sfx.toggle(true); refreshBets(); };
 $('delBet').onclick=()=>{ if(betsLocked()) return sfx.denied(); bets[1].on=false; sfx.toggle(false); refreshBets(); };
-[0,1].forEach(i=>$('take'+i).onclick=()=>{ if(!inRound||pos===0||busy) return sfx.denied(); doEscape(false,i); });
+[0,1].forEach(i=>{
+  const slot=$('bet'+i), take=$('take'+i);
+  // Cancel each disabled tap before the browser can turn a pair into a zoom gesture.
+  slot.addEventListener('touchend',e=>{
+    if(take.disabled && slot.classList.contains('live') && e.cancelable &&
+       e.touches.length===0 && e.changedTouches.length===1) e.preventDefault();
+  },{passive:false});
+  take.onclick=()=>{ if(!inRound||pos===0||busy) return sfx.denied(); doEscape(false,i); };
+});
 const ledger = document.querySelector('.ledger');
 const desktopLedger = createDesktopLedger(ledger);
 const rail = ledger.querySelector('.rail');
