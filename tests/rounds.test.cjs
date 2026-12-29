@@ -142,6 +142,50 @@ test('002 dual stakes stay locked through draw, play, partial cash-out and colla
   assert.match(g.el('scrim').innerHTML,/− €20.25/);
   g.closeOverlay();g.stepBet(0,1);g.el('delBet').onclick();near(g.state().stake,15);
 });
+for(const [stakes,slot,room,fall,result] of [
+  [[1000,10],0,1,4,'NET PROFIT +€623.33'],
+  [[10,1000],1,1,3,'NET PROFIT +€623.33'],
+  [[10,10],1,1,2,'NET LOSS −€3.67'],
+  [[30,19],0,1,3,'BREAK EVEN €0.00'],
+  [[8.10,5.13],0,1,2,'BREAK EVEN €0.00'],
+  [[1000,633.33],0,1,2,'NET PROFIT <€0.01'],
+  [[20,12.67],0,1,2,'NET LOSS <€0.01'],
+  [[10,10],0,2,4,'NET PROFIT +€7.22'],
+]){
+  test('mixed collapse, Bet '+(slot+1)+' exits in room '+room+' / '+fall+' — '+result,async()=>{
+    const g=game(3);
+    g.el('addBet').onclick();stakes.forEach((stake,i)=>g.setStake(i,stake));g.fall=fall;
+    await g.start();
+    for(let i=1;i<=fall;i++){
+      await g.goDeeper();
+      if(i===room)g.el('take'+slot).onclick();
+    }
+    await g.drain();
+    const multiplier=.98/.6**room, paid=stakes[slot]*multiplier, total=stakes[0]+stakes[1];
+    const text=g.el('scrim').innerHTML.replace(/<[^>]*>/g,' ').replace(/&lt;/g,'<').replace(/\s+/g,' ').trim();
+    assert.ok(text.startsWith('ROUND COMPLETED '+result),text);
+    assert.ok(text.includes('Total bet '+money(total)+' Total payout '+money(paid)),text);
+    assert.ok(text.includes('Bet '+(slot+1)+' Cashed out at '+multiplier.toFixed(2)+'x '+money(paid)),text);
+    assert.ok(text.includes('Bet '+(2-slot)+' Trapped − '+money(stakes[1-slot])),text);
+    assert.ok(text.indexOf('Bet 1')<text.indexOf('Bet 2'));
+    assert.ok(text.includes('The vault collapsed in room '+fall));
+    assert.doesNotMatch(text,/YOU LOST|other bet had already/);
+    near(g.state().balance,100000-total+paid);
+    assert.equal(g.totals.rounds,1);near(g.totals.stake,total);near(g.totals.paid,paid);
+    assert.equal(g.run('lastReveal.collapseAt'),fall);
+  });
+}
+test('collapse without a cash-out keeps the original loss for all accepted stakes',async()=>{
+  for(const dual of [false,true]){
+    const g=game();
+    if(dual){g.el('addBet').onclick();g.setStake(1,20)}
+    g.fall=1;await g.start();await g.goDeeper();await g.drain();
+    const html=g.el('scrim').innerHTML;
+    assert.match(html,/THE VAULT FELL DOWN/);assert.match(html,/YOU LOST/);
+    assert.ok(html.includes('− '+money(dual?30:10)));
+    assert.doesNotMatch(html,/ROUND COMPLETED/);
+  }
+});
 for(const failure of ['newSeeds','drawCollapse']){
   test('003 retry after '+failure,async()=>{
     for(const opening of [100000,30]){
