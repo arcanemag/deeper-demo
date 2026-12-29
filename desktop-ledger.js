@@ -17,14 +17,21 @@ function createDesktopLedger(ledger) {
     return '<i class="avatar" aria-hidden="true" style="background:'+color+'">'+icon+'</i>';
   }
   const rows = new WeakMap();
-  function row(item) {
-    if (rows.has(item)) return rows.get(item);
+  function row(item, index) {
+    if (!rows.has(item)) rows.set(item, createRow(item));
+    const {el, rank} = rows.get(item);
+    // The same bet can change position or appear in an unranked tab.
+    const label = tab==='top' && desktop.matches ? '#'+(index+1) : '';
+    if (rank.textContent!==label) rank.textContent=label;
+    return el;
+  }
+  function createRow(item) {
     const {name,stake,x,paid} = item;
     const el = document.createElement('div');
     el.className = 'record' + (paid === 0 ? ' lost' : x ? ' won' : '');
     const player = document.createElement('div');
     player.className = 'who';
-    player.innerHTML = avatar(name)+'<span></span>';
+    player.innerHTML = '<span class="rank"></span>'+avatar(name)+'<span></span>';
     player.lastChild.textContent = name==='YOU' ? name : name.slice(0,2)+'***'+name.slice(-1);
     player.title = name==='YOU' ? 'Your demo bet' : 'Simulated player';
     el.append(player);
@@ -35,8 +42,7 @@ function createDesktopLedger(ledger) {
       else if(text.length>7) cell.style.fontSize='10px';
       el.append(cell);
     }
-    rows.set(item,el);
-    return el;
+    return {el, rank:player.firstChild};
   }
   function render() {
     if(desktop.matches ? ledger.classList.contains('compact') : !ledger.classList.contains('expanded')) return;

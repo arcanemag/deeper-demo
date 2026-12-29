@@ -62,6 +62,36 @@ function game(level=1,turbo=true) {
 }
 function near(actual,expected){assert.ok(Math.abs(actual-expected)<1e-8,actual+' != '+expected)}
 function money(v){return '€'+v.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2})}
+
+test('desktop Top renumbers cached rows and clears ranks in other views',()=>{
+  const g=game();
+  g.desktop={matches:true};
+  g.tab='top';
+  g.createRow=item=>{
+    const rank={textContent:''};
+    return {el:{item,rank},rank};
+  };
+  g.run(section('const rows = new WeakMap();','function createRow(',ledger));
+  const a={x:7.56,paid:7561.73}, b={x:7.56,paid:75.62}, higher={x:8.19,paid:null};
+  g.remember([a,b]);
+  const [first,second]=g.top.map(g.row);
+  assert.equal(first.rank.textContent,'#1');
+  g.remember([higher]);
+  const ranked=g.top.map(g.row);
+  assert.deepEqual(ranked.map(r=>r.item),[higher,a,b]);
+  assert.equal(ranked[1],first);
+  assert.equal(ranked[2],second);
+  assert.deepEqual(ranked.map(r=>r.rank.textContent),['#1','#2','#3']);
+  for(const tab of ['all','prev']){
+    g.tab=tab;
+    assert.equal(g.row(a,0).rank.textContent,'');
+    g.tab='top';
+    assert.equal(g.row(a,1).rank.textContent,'#2');
+  }
+  g.desktop.matches=false;
+  assert.equal(g.row(a,1).rank.textContent,'');
+});
+
 const maxBalances=['€199,513.91','€197,370.88','€192,148.76','€196,484.72'];
 for(const [level,rooms] of [226,72,41,18].entries()){
   for(const turbo of [false,true]){
