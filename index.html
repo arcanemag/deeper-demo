@@ -1625,6 +1625,7 @@
   }
 </style>
 <link rel="stylesheet" href="desktop-ledger.css?v=top1">
+<link rel="stylesheet" href="dock.css?v=dock1">
 </head>
 <body>
 <div class="loader" id="loader">
@@ -1684,38 +1685,43 @@
   <div class="plaque" id="plaque"><div class="x" id="mult">1.00x</div><div class="amt" id="plaqueAmt" aria-label="Your winnings now"></div><div class="cap" id="plaqueCap">ROOM 0</div></div>
 
   <div class="winbox" id="winbox"><div class="v" id="pwin">€0.00</div><div class="k">YOUR TREASURE</div></div>
-  <div class="hz" id="hz"></div>
-  <div class="steps" id="steps" aria-label="Multipliers of the next rooms"></div>
-
-  <div class="levels" id="levels" role="radiogroup" aria-label="Risk level"></div>
-  <div class="bets" id="bets">
-    <div class="betbox" id="bet0">
-      <div class="brow">
-        <button class="bstep" data-bet="0" data-d="-1" aria-label="Lower bet 1">−</button>
-        <button type="button" class="bv" data-pick="0" aria-label="Choose the amount of bet 1"><span class="v" id="betVal0">€10</span></button>
-        <button class="bstep" data-bet="0" data-d="1" aria-label="Raise bet 1">+</button>
+  <!-- The bet dock: one panel with the stake rows, quick amounts, BET, risk level and the multiplier strip (styled in dock.css). -->
+  <div class="dock" id="dock">
+    <div class="hz" id="hz"></div>
+    <div class="bets" id="bets">
+      <div class="betbox" id="bet0">
+        <span class="blabel">Bet 1</span>
+        <div class="brow">
+          <button class="bstep" data-bet="0" data-d="-1" aria-label="Lower bet 1">−</button>
+          <button type="button" class="bv" data-pick="0" aria-label="Choose the amount of bet 1"><span class="v" id="betVal0">€10</span></button>
+          <button class="bstep" data-bet="0" data-d="1" aria-label="Raise bet 1">+</button>
+        </div>
+        <button class="addbet" id="addBet" aria-label="Add a second bet">Bet</button>
+        <button class="take" id="take0"><span id="takeLbl0">CASH OUT</span><small id="takeSub0"></small></button>
+        <div class="tookv"><div class="v" id="tookVal0"></div><div class="k">CASHED OUT</div></div>
       </div>
-      <div class="bq"><button data-bet="0" data-q="10" aria-label="Bet 1: set or add 10">10</button><button data-bet="0" data-q="50" aria-label="Bet 1: set or add 50">50</button><button data-bet="0" data-q="100" aria-label="Bet 1: set or add 100">100</button><button data-bet="0" data-q="500" aria-label="Bet 1: set or add 500">500</button></div>
-      <button class="take" id="take0"><span id="takeLbl0">CASH OUT</span><small id="takeSub0"></small></button>
-      <div class="tookv"><div class="v" id="tookVal0"></div><div class="k">CASHED OUT</div></div>
-    </div>
-    <div class="betbox off" id="bet1">
-      <div class="brow">
-        <button class="bstep" data-bet="1" data-d="-1" aria-label="Lower bet 2">−</button>
-        <button type="button" class="bv" data-pick="1" aria-label="Choose the amount of bet 2"><span class="v" id="betVal1">€10</span></button>
-        <button class="bstep" data-bet="1" data-d="1" aria-label="Raise bet 2">+</button>
+      <div class="betbox off" id="bet1">
+        <span class="blabel">Bet 2</span>
+        <div class="brow">
+          <button class="bstep" data-bet="1" data-d="-1" aria-label="Lower bet 2">−</button>
+          <button type="button" class="bv" data-pick="1" aria-label="Choose the amount of bet 2"><span class="v" id="betVal1">€10</span></button>
+          <button class="bstep" data-bet="1" data-d="1" aria-label="Raise bet 2">+</button>
+        </div>
+        <button class="bdel" id="delBet" aria-label="Remove bet 2">✕</button>
+        <button class="take" id="take1"><span id="takeLbl1">CASH OUT</span><small id="takeSub1"></small></button>
+        <div class="tookv"><div class="v" id="tookVal1"></div><div class="k">CASHED OUT</div></div>
       </div>
-      <div class="bq"><button data-bet="1" data-q="10" aria-label="Bet 2: set or add 10">10</button><button data-bet="1" data-q="50" aria-label="Bet 2: set or add 50">50</button><button data-bet="1" data-q="100" aria-label="Bet 2: set or add 100">100</button><button data-bet="1" data-q="500" aria-label="Bet 2: set or add 500">500</button></div>
-      <button class="bdel" id="delBet" aria-label="Remove bet 2">✕</button>
-      <button class="take" id="take1"><span id="takeLbl1">CASH OUT</span><small id="takeSub1"></small></button>
-      <div class="tookv"><div class="v" id="tookVal1"></div><div class="k">CASHED OUT</div></div>
     </div>
-    <button class="addbet" id="addBet" aria-label="Add a second bet">BET 2</button>
-  </div>
+    <!-- quick amounts for the selected bet row (bet 1 unless bet 2 was touched last) -->
+    <div class="chips-row" id="chips" aria-label="Quick amounts"><button data-q="10">€10</button><button data-q="50">€50</button><button data-q="100">€100</button><button data-q="500">€500</button></div>
 
-  <div class="actions">
-    <button type="button" class="gbtn" id="escapeBtn">ESCAPE<small id="escapeSub">TAKE THE TREASURE</small></button>
-    <button type="button" class="abtn breathe betmode" id="deeperBtn">BET<small id="deeperSub">€10</small></button>
+    <div class="actions">
+      <button type="button" class="gbtn" id="escapeBtn">ESCAPE<small id="escapeSub">TAKE THE TREASURE</small></button>
+      <button type="button" class="abtn breathe betmode" id="deeperBtn">BET<small id="deeperSub">€10.00</small></button>
+    </div>
+
+    <div class="levels" id="levels" role="radiogroup" aria-label="Risk level"></div>
+    <div class="steps" id="steps" aria-label="Multipliers of the next rooms"></div>
   </div>
 
   <button type="button" id="ledgerBackdrop" tabindex="-1" aria-label="Close bet history"></button>
@@ -1727,7 +1733,7 @@
 
 <script src="desktop-ledger.js?v=top1"></script>
 <script src="audio.js?v=embers-v001-perf2"></script>
-<script type="module" id="vaultModule" src="scene3d.js?v=steady1"></script>
+<script type="module" id="vaultModule" src="scene3d.js?v=dock1"></script>
 <script>
 // true once the 3D scene (scene3d.js) has loaded and taken over from the 2D picture scene
 const S3D = () => !!(window.SCENE3D && window.SCENE3D.ready);
@@ -1755,6 +1761,7 @@ try{ const sv=localStorage.getItem('deeper.level'); if(sv!==null&&VAULTS[+sv]) v
 // taken out at the multiplier of the room it left from, or lost if it is still in when the vault falls.
 // `on` = part of the round, `live` = still inside, `took` = what it was paid, `tookAt` = the room it left from.
 const bets=[{idx:4,on:true,live:false,took:0,tookAt:0},{idx:4,on:false,live:false,took:0,tookAt:0}];   // idx 4 = €10
+let activeBet=0;   // the bet row the shared quick amounts apply to: the last row touched
 // One immutable stake per accepted slot, null for a slot that did not enter.
 // Keep it through the result card so the ledger and summary use the debit basis.
 let accepted=null;
@@ -2678,12 +2685,14 @@ function refreshBets(){
     $('betVal'+i).textContent=stakeText(b);
     el.classList.toggle('live',inRound&&b.live);
     el.classList.toggle('took',inRound&&placed(b,i)&&!b.live);
+    el.classList.toggle('focus',dual&&!inRound&&i===activeBet);   // the row the quick amounts go to
     $('takeLbl'+i).textContent=dual?'CASH OUT '+(i+1):'CASH OUT';
     $('takeSub'+i).textContent=fmt(stakeOf(b)*m);
     $('tookVal'+i).textContent='✓ '+fmt(b.took);
   });
   $('addBet').classList.toggle('hide',dual||inRound);
-  if(!inRound){ const t=roundStake(); $('deeperSub').textContent=`€${Number.isInteger(t)?t:t.toFixed(2)}`+(dual?' · 2 BETS':'');
+  $('chips').classList.toggle('hide',inRound);
+  if(!inRound){ const t=roundStake(); $('deeperSub').textContent=fmt(t);
     drawLevels();
     $('plaqueAmt').textContent=fmt(t);
     setCap(VAULTS[vaultIdx].name+' LEVEL');
@@ -2756,7 +2765,7 @@ drawLevels();
     document.fonts.ready.then(fit);
     fit();
   })();
-function stepBet(i,d){ if(betsLocked()) return sfx.denied(); const b=bets[i]; let was=b.idx; b.lastChip=0;
+function stepBet(i,d){ if(betsLocked()) return sfx.denied(); activeBet=i; const b=bets[i]; let was=b.idx; b.lastChip=0;
   if(b.custom!=null){   // from a typed amount, − and + go to the next ladder step below or above it
     const v=b.custom; b.custom=null; const k=d>0?BETS.findIndex(x=>x>v):BETS.map(x=>x<v).lastIndexOf(true); b.idx=k<0?(d>0?BETS.length-1:0):k; was=-1;
   } else b.idx=Math.max(0,Math.min(BETS.length-1,b.idx+d));
@@ -2765,6 +2774,7 @@ document.querySelectorAll('.bstep').forEach(el=>el.onclick=()=>stepBet(+el.datas
 // Tap the amount itself to pick any stake in one go: every step of the ladder, plus MIN, half, double and MAX.
 function openBetPicker(i){
   if(betsLocked()) return sfx.denied();
+  activeBet=i;
   const b=bets[i]; sfx.card(true); $('modal').classList.add('show');
   $('mcard').innerHTML=`<h2>${bets[1].on?'BET '+(i+1):'YOUR BET'}</h2>
     <div class="chips">${BETS.map((v,k)=>`<button class="chip${b.custom==null&&k===b.idx?' sel':''}" onclick="pickBet(${i},${k})">€${v}</button>`).join('')}</div>
@@ -2843,10 +2853,15 @@ function setStake(i,v,factor=1){
 function chipBet(i,v){ if(betsLocked()) return sfx.denied(); const b=bets[i], was=stakeOf(b);
   setStake(i, b.lastChip===v ? was+v : v); b.lastChip=v;
   if(stakeOf(b)===was&&was>=BET_MAX) sfx.denied(); else HAS_AUDIO()?AUDIO.bet(b.idx,BETS.length-1,true):sfx.tap(); refreshBets(); }
-document.querySelectorAll('.bq button').forEach(el=>el.onclick=()=>chipBet(+el.dataset.bet,+el.dataset.q));
+document.querySelectorAll('#chips button').forEach(el=>{
+  el.setAttribute('aria-label',`Set or add €${el.dataset.q}`);
+  el.onclick=()=>chipBet(bets[activeBet].on?activeBet:0,+el.dataset.q);
+});
 document.querySelectorAll('.bv[data-pick]').forEach(el=>el.onclick=()=>openBetPicker(+el.dataset.pick));
-$('addBet').onclick=()=>{ if(betsLocked()) return sfx.denied(); bets[1].on=true; bets[1].idx=bets[0].idx; bets[1].custom=bets[0].custom; sfx.toggle(true); refreshBets(); };
-$('delBet').onclick=()=>{ if(betsLocked()) return sfx.denied(); bets[1].on=false; sfx.toggle(false); refreshBets(); };
+$('addBet').onclick=()=>{ if(betsLocked()) return sfx.denied(); bets[1].on=true; bets[1].idx=bets[0].idx; bets[1].custom=bets[0].custom; activeBet=1; sfx.toggle(true); refreshBets(); };
+$('delBet').onclick=()=>{ if(betsLocked()) return sfx.denied(); bets[1].on=false; activeBet=0; sfx.toggle(false); refreshBets(); };
+// tapping a row's label also selects it for the quick amounts
+document.querySelectorAll('.blabel').forEach((el,i)=>el.onclick=()=>{ if(betsLocked()||!bets[i].on) return; activeBet=i; sfx.tap(); refreshBets(); });
 [0,1].forEach(i=>{
   const slot=$('bet'+i), take=$('take'+i);
   // Cancel each disabled tap before the browser can turn a pair into a zoom gesture.

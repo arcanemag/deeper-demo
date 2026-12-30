@@ -1,0 +1,164 @@
+/* Bet dock: one panel holding the stake rows, the quick amounts, BET, the risk level and the multiplier strip.
+   Loaded last. The #frame #dock prefix outranks the older per-control absolute positioning in index.html and
+   desktop-ledger.css, so the controls flow inside the panel instead of floating on their own. */
+
+#frame #dock {
+  --gap:8px;
+  --row:46px;          /* stake rows */
+  --chip:34px;         /* quick amounts */
+  --lv:34px;           /* risk level tabs */
+  --rim:rgba(217,179,106,.5);
+  position:absolute; z-index:7; top:auto; right:auto;
+  left:var(--dock-center,50%); bottom:calc(var(--dock-bottom,20px) + 10px); transform:translateX(-50%);   /* clear of the demo line */
+  width:min(600px, calc(100% - var(--panel-width,0px) - 40px));
+  display:grid; gap:var(--gap); padding:12px;
+  /* desktop: stakes and quick amounts on the left, a tall BET on the right, level and strip across */
+  grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);
+  grid-template-areas:"bets bet" "chips bet" "levels levels" "steps steps";
+  border:1px solid var(--rim); border-radius:20px;
+  background:linear-gradient(rgba(38,25,14,.9),rgba(15,10,5,.94));
+  box-shadow:0 14px 40px rgba(0,0,0,.55),inset 0 1px rgba(255,225,160,.1);
+  -webkit-backdrop-filter:blur(8px); backdrop-filter:blur(8px);
+  transition:left var(--panel-motion,0s);
+}
+
+/* every control flows in the panel: undo the old absolute placement, offsets, zoom and slide-down */
+#frame #dock > :is(#bets,#chips,.actions,#levels,#steps) {
+  position:relative; inset:auto; transform:none; translate:none; zoom:1;
+  width:auto; min-width:0; margin:0;
+}
+#frame #dock > #bets { grid-area:bets }
+#frame #dock > #chips { grid-area:chips }
+#frame #dock > .actions { grid-area:bet }
+#frame #dock > #levels { grid-area:levels }
+#frame #dock > #steps { grid-area:steps }
+
+/* the round's hint floats just above the panel */
+#frame #dock > .hz {
+  position:absolute; top:auto; left:50%; bottom:calc(100% + 12px); transform:translateX(-50%);
+  width:max-content; max-width:100%; margin:0;
+}
+#frame #dock > .hz:empty { display:none }
+
+/* ---------- stake rows: [Bet 1] [− €10 +] [+ Bet] ---------- */
+#frame #dock #bets { display:flex; flex-direction:column; gap:var(--gap); align-items:stretch; justify-content:flex-start }
+#frame #dock #bets .betbox:not(.live,.took) {
+  display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:center; gap:var(--gap);
+  flex:none; width:auto; min-height:0; padding:0; border:0; background:none; box-shadow:none;
+}
+#frame #dock #bets .betbox.off { display:none }
+
+#frame #dock .blabel {
+  display:flex; align-items:center; justify-content:center; height:var(--row); padding:0 14px;
+  border:1px solid rgba(201,163,92,.45); border-radius:12px; background:rgba(0,0,0,.28);
+  font:600 15px var(--designer-ui); color:#f4e2b8; white-space:nowrap; cursor:default;
+}
+#frame #dock #bets:has(#bet1:not(.off)) .blabel { cursor:pointer }
+#frame #dock .betbox.focus .blabel { border-color:#f3cf82; color:#ffd75a }
+/* in a round a bet row is only its CASH OUT button (or the cashed-out amount) */
+#frame #dock #bets .betbox:is(.live,.took) > :is(.blabel,.brow,.bdel,.addbet) { display:none }
+
+#frame #dock #bets .brow {
+  display:grid; grid-template-columns:var(--row) minmax(0,1fr) var(--row); align-items:stretch;
+  height:var(--row); padding:0; gap:0; overflow:hidden;
+  border:1px solid #c9a35c; border-radius:12px; background:linear-gradient(#26190e,#120b06);
+}
+#frame #dock .betbox.focus .brow { border-color:#ffd51a; box-shadow:0 0 0 1px rgba(255,213,26,.35), 0 0 14px rgba(255,190,40,.18) }
+#frame #dock #bets .bstep[data-d] {
+  width:auto; height:auto; margin:0; padding:0; border:0; border-radius:0; box-shadow:none; font-size:0; cursor:pointer;
+  background:var(--mark) center/18px 18px no-repeat, linear-gradient(#33231a,#170e07);
+}
+#frame #dock #bets .bstep[data-d="-1"] { --mark:url(art/ui/designer/minus.svg); border-right:1px solid #c9a35c }
+#frame #dock #bets .bstep[data-d="1"] { --mark:url(art/ui/designer/plus.svg); border-left:1px solid #c9a35c }
+#frame #dock #bets .bstep[data-d]:hover { filter:brightness(1.25) }
+#frame #dock #bets .bstep[data-d]:active { background-color:rgba(255,213,26,.2) }
+#frame #dock #bets .bv .v { font:800 20px "Gilroy Balance",sans-serif; color:#fff; letter-spacing:0; text-shadow:none }
+
+/* + Bet and ✕ share the third column */
+#frame #dock #addBet {
+  position:relative; inset:auto; display:flex; align-items:center; justify-content:center; gap:6px;
+  width:auto; height:var(--row); padding:0 16px; margin:0; white-space:nowrap;
+  border:1.5px solid #f3cf82; border-radius:12px; background:rgba(0,0,0,.25);
+  font:700 15px var(--designer-ui); color:#ffd75a; letter-spacing:0; text-shadow:none; cursor:pointer;
+}
+#frame #dock #addBet::before { content:""; width:12px; height:12px; background:url(art/ui/designer/plus.svg) center/contain no-repeat }
+#frame #dock #addBet:hover { background:rgba(255,213,26,.1) }
+#frame #dock #addBet.hide { display:none }
+#frame #dock #bets .bdel {
+  position:relative; inset:auto; width:38px; height:38px; margin:0 auto; padding:0; border-radius:50%;
+  border:1px solid rgba(201,163,92,.6); background:rgba(0,0,0,.3); color:#f4e2b8; font-size:15px; line-height:1; cursor:pointer;
+}
+#frame #dock #bets .bdel:hover { border-color:#f3cf82; color:#fff }
+/* keep the ✕ column as wide as the + Bet column so both stakes line up */
+#frame #dock #bets:has(#bet1:not(.off)) .betbox:not(.live,.took) { grid-template-columns:72px minmax(0,1fr) 72px }
+
+/* ---------- quick amounts ---------- */
+#frame #dock #chips { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:6px }
+#frame #dock #chips.hide { display:none }
+#frame #dock #chips button {
+  height:var(--chip); padding:0; border-radius:10px; cursor:pointer;
+  border:1px solid rgba(201,163,92,.45); background:rgba(0,0,0,.3);
+  font:700 14px var(--designer-ui); color:#f4e2b8; font-variant-numeric:tabular-nums;
+}
+#frame #dock #chips button:hover { border-color:#f3cf82; color:#fff }
+#frame #dock #chips button:active { background:rgba(255,213,26,.2) }
+
+/* ---------- BET / DEEPER ---------- */
+#frame #dock .actions { display:flex; gap:var(--gap); align-items:stretch }
+#frame #dock .actions #deeperBtn, #frame #dock .actions #escapeBtn { flex:1; min-width:0; width:auto; height:auto; min-height:60px }
+#frame #dock .actions #deeperBtn.betmode { flex-direction:row; gap:.3em; font-size:28px; animation:none }
+#frame #dock .actions #deeperBtn.betmode small { display:inline; margin:0; font:inherit; color:inherit; letter-spacing:inherit }
+
+/* ---------- risk level and multiplier strip sit flat inside the panel ---------- */
+#frame #dock #levels { padding:3px; border-radius:12px }
+#frame #dock #levels .lv { height:var(--lv) }
+#frame #dock #steps {
+  height:var(--film,44px); border:0; border-radius:0; background:none;
+  border-top:1px solid rgba(217,179,106,.18); padding-top:4px;
+}
+#frame #dock #steps::before, #frame #dock #steps::after { display:none }
+
+/* when the round ends (cashed out or trapped) the controls fade out one by one: fade the panel with them */
+#frame.over #dock { opacity:0; pointer-events:none; transition:opacity .2s, left var(--panel-motion,0s) }
+
+/* ---------- during a round: cash-out rows beside DEEPER, no quick amounts or level ---------- */
+#frame.playing #dock { grid-template-areas:"bets bet" "steps steps" }
+#frame.playing #dock #levels { display:none }
+#frame.playing #dock #bets { flex-direction:row }
+#frame.playing #dock #bets .betbox.live, #frame.playing #dock #bets .betbox.took { flex:1; min-width:0; height:auto; min-height:64px }
+#frame.playing #dock .actions #deeperBtn:not(.betmode) { height:auto; min-height:64px }
+
+/* ---------- phones and small tablets: one column, as in the mockup ---------- */
+@media (max-width:1050px), (max-height:540px) {
+  #frame #dock {
+    --row:44px; --chip:32px; --lv:32px; --gap:7px;
+    width:min(440px, calc(100% - 20px)); padding:9px; border-radius:18px;
+    bottom:calc(var(--sheet-height,0px) + 6px);
+    grid-template-columns:minmax(0,1fr);
+    grid-template-areas:"bets" "chips" "bet" "levels" "steps";
+  }
+  #frame.playing #dock { grid-template-areas:"bets" "bet" "steps" }
+  #frame #dock #steps { height:38px; padding-top:2px }
+  #frame #dock .actions #deeperBtn, #frame #dock .actions #escapeBtn { min-height:50px }
+  #frame #dock .actions #deeperBtn.betmode { font-size:24px }
+  #frame.playing #dock #bets .betbox.live, #frame.playing #dock #bets .betbox.took,
+  #frame.playing #dock .actions #deeperBtn:not(.betmode) { min-height:56px }
+}
+
+/* ---------- short landscape phones: back to two columns, everything a size smaller ---------- */
+@media (orientation:landscape) and (max-height:500px) {
+  #frame #dock {
+    --row:38px; --chip:30px; --lv:28px; --gap:6px;
+    width:min(560px, calc(100% - 20px)); padding:8px; border-radius:14px;
+    grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);
+    grid-template-areas:"bets bet" "chips bet" "levels levels" "steps steps";
+  }
+  #frame.playing #dock { grid-template-areas:"bets bet" "steps steps" }
+  #frame #dock #steps { height:32px }
+  #frame #dock .actions #deeperBtn, #frame #dock .actions #escapeBtn { min-height:44px }
+  #frame #dock .actions #deeperBtn.betmode { font-size:22px }
+  #frame.playing #dock #bets .betbox.live, #frame.playing #dock #bets .betbox.took,
+  #frame.playing #dock .actions #deeperBtn:not(.betmode) { min-height:44px }
+}
+
+@media (prefers-reduced-motion:reduce) { #frame #dock { transition:none } }
