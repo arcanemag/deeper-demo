@@ -1625,7 +1625,7 @@
   }
 </style>
 <link rel="stylesheet" href="desktop-ledger.css?v=top1">
-<link rel="stylesheet" href="dock.css?v=dock2">
+<link rel="stylesheet" href="dock.css?v=dock3">
 </head>
 <body>
 <div class="loader" id="loader">
@@ -1697,6 +1697,7 @@
           <button class="bstep" data-bet="0" data-d="1" aria-label="Raise bet 1">+</button>
         </div>
         <button class="addbet" id="addBet" aria-label="Add a second bet">Bet</button>
+        <button class="bdel hide" id="delBet0" aria-label="Remove bet 1">✕</button>
         <button class="take" id="take0"><span id="takeLbl0">CASH OUT</span><small id="takeSub0"></small></button>
         <div class="tookv"><div class="v" id="tookVal0"></div><div class="k">CASHED OUT</div></div>
       </div>
@@ -1732,7 +1733,7 @@
 </div>
 
 <script src="desktop-ledger.js?v=top1"></script>
-<script src="audio.js?v=embers-v001-perf2"></script>
+<script src="audio.js?v=egypt-ui2"></script>
 <script type="module" id="vaultModule" src="scene3d.js?v=entry2"></script>
 <script>
 // true once the 3D scene (scene3d.js) has loaded and taken over from the 2D picture scene
@@ -2720,7 +2721,9 @@ function refreshBets(){
     $('tookVal'+i).textContent='✓ '+fmt(b.took);
   });
   $('addBet').classList.toggle('hide',dual||inRound);
+  $('delBet0').classList.toggle('hide',!dual||inRound);
   $('chips').classList.toggle('hide',inRound);
+  if(typeof fitStakes==='function') fitStakes();   // layout only; the headless round tests run this without it
   if(!inRound){ const t=roundStake(); $('deeperSub').textContent=fmt(t);
     drawLevels();
     $('plaqueAmt').textContent=fmt(t);
@@ -2734,6 +2737,16 @@ function refreshBets(){
   showWin(fmt(liveStake()*m)); $('winbox').classList.toggle('solo',!dual);
 }
 function refreshBet(){ refreshBets(); }
+// Shrink a stake's text until it fits between − and +, so amounts like €999.99 are never cut off.
+function fitStakes(){
+  [0,1].forEach(i=>{ const v=$('betVal'+i), box=v.parentElement;
+    v.style.removeProperty('font-size');
+    const room=box.clientWidth-6;
+    if(room>0 && v.scrollWidth>room) v.style.fontSize=Math.max(11,Math.floor(parseFloat(getComputedStyle(v).fontSize)*room/v.scrollWidth))+'px';
+  });
+}
+window.addEventListener('resize',fitStakes);
+document.fonts?.ready.then(fitStakes);
 // The risk level: a slim row of four buttons at the bottom of the screen. It can be changed only between rounds.
 function drawLevels(){
   const levels = $('levels');
@@ -2889,6 +2902,9 @@ document.querySelectorAll('#chips button').forEach(el=>{
 document.querySelectorAll('.bv[data-pick]').forEach(el=>el.onclick=()=>openBetPicker(+el.dataset.pick));
 $('addBet').onclick=()=>{ if(betsLocked()) return sfx.denied(); bets[1].on=true; bets[1].idx=bets[0].idx; bets[1].custom=bets[0].custom; bets[1].lastChip=0; activeBet=1; sfx.toggle(true); refreshBets(); };
 $('delBet').onclick=()=>{ if(betsLocked()) return sfx.denied(); bets[1].on=false; activeBet=0; sfx.toggle(false); refreshBets(); };
+// removing bet 1 keeps bet 2's amount as the one remaining bet
+$('delBet0').onclick=()=>{ if(betsLocked()||!bets[1].on) return sfx.denied();
+  bets[0].idx=bets[1].idx; bets[0].custom=bets[1].custom; bets[0].lastChip=0; bets[1].on=false; activeBet=0; sfx.toggle(false); refreshBets(); };
 // tapping a row's label also selects it for the quick amounts
 document.querySelectorAll('.blabel').forEach((el,i)=>el.onclick=()=>{ if(betsLocked()||!bets[i].on) return; activeBet=i; sfx.tap(); refreshBets(); });
 [0,1].forEach(i=>{
