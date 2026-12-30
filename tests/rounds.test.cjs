@@ -252,6 +252,19 @@ test('stake adjustments use cents, respect limits and keep each slot independent
   near(g.state().balance,99991.50+8.50*.98/.88);
 });
 
+test('removing bet 1 keeps bet 2 as the one remaining bet; it is refused with a single bet or mid-round',async()=>{
+  const g=game();
+  g.el('delBet0').onclick();
+  assert.equal(g.state().bets[0].on,true);near(g.state().stake,10);           // nothing to remove with one bet
+  g.el('addBet').onclick();g.setStake(0,999.99);g.setStake(1,500);
+  g.el('delBet0').onclick();
+  assert.equal(g.state().bets[1].on,false);near(g.state().stake,500);         // bet 2's amount moved into bet 1
+  g.el('addBet').onclick();g.setStake(0,25);g.setStake(1,40);
+  await g.enterVault();
+  g.el('delBet0').onclick();
+  assert.equal(g.state().bets[1].on,true);                                    // locked while the round runs
+});
+
 function mutate(g){
   g.stepBet(0,1);g.pickBet(0,8);g.typeBet(0);g.chipBet(0,500);
   g.setStake(0,1);g.el('delBet').onclick();g.el('addBet').onclick();

@@ -40,8 +40,17 @@
   <button class="plain" data-s="steps">Footsteps<small>boots running on stone, as on the run to the next room</small></button>
   <button class="plain" data-s="even">Cash-out at the stake<small>no win, so no coins: one plain tone</small></button>
   <button class="plain" data-s="music">Music on / off<small>so you can hear the effects alone</small></button>
+  <h2>INTERFACE</h2>
+  <button class="plain" data-s="tap">Button<small>a soft rim stroke on the darbuka</small></button>
+  <button class="plain" data-s="betUp">Bet − / +<small>oud strings climbing the scale with the stake</small></button>
+  <button class="plain" data-s="denied">Not allowed<small>a muted deep darbuka stroke</small></button>
+  <button class="plain" data-s="toggle">Switch on / off<small>the sistrum rattle, higher for on</small></button>
+  <button class="plain" data-s="card">Panel open / close<small>two oud notes, rising then falling</small></button>
+  <button class="plain" data-s="deeper">BET / DEEPER<small>dum-tek on the darbuka</small></button>
+  <button class="plain" data-s="confirm">Cash out<small>two oud strings, root and fifth</small></button>
+  <button class="plain" data-s="notify">Notice<small>one small finger cymbal</small></button>
 </main>
-<script src="audio.js?v=12011400"></script>
+<script src="audio.js?v=egypt-ui2"></script>
 <script>
 let musicOff = false;
 const say = t => document.getElementById('state').textContent = t;
@@ -57,6 +66,14 @@ document.querySelectorAll('button').forEach(b => b.onclick = () => {
     else if (s === 'w4') AUDIO.escape(15, 10, .95, 3);
     else if (s === 'steps') AUDIO.run(1.25);
     else if (s === 'even') AUDIO.escape(10, 10, .95);
+    else if (s === 'tap') AUDIO.tap();
+    else if (s === 'betUp') [2, 3, 4, 5, 6].forEach((i, k) => setTimeout(() => AUDIO.bet(i, 14), k * 160));
+    else if (s === 'denied') AUDIO.denied();
+    else if (s === 'toggle') { AUDIO.toggle(true); setTimeout(() => AUDIO.toggle(false), 450); }
+    else if (s === 'card') { AUDIO.card(true); setTimeout(() => AUDIO.card(false), 650); }
+    else if (s === 'deeper') AUDIO.deeperPress();
+    else if (s === 'confirm') AUDIO.take(10, 10);
+    else if (s === 'notify') AUDIO.notify();
     else if (s === 'music') { musicOff = !musicOff; AUDIO._music(!musicOff); say(musicOff ? 'Music off' : 'Music on'); return; }
     say('Playing: ' + b.firstChild.textContent.trim());
   };

@@ -5,6 +5,7 @@
 #frame #dock {
   --gap:8px;
   --row:46px;          /* stake rows */
+  --step:36px;         /* − and + inside a stake row: narrow, so large stakes keep room */
   --chip:34px;         /* quick amounts */
   --lv:34px;           /* risk level tabs */
   --rim:rgba(217,179,106,.5);
@@ -44,7 +45,7 @@
 #frame #dock #bets { display:flex; flex-direction:column; gap:var(--gap); align-items:stretch; justify-content:flex-start }
 #frame #dock #bets .betbox:not(.live,.took) {
   /* Leave space for both steppers and the complete stake, including cents. */
-  --side:min(72px, calc(50% - var(--row) - 43px - var(--gap)));
+  --side:min(72px, calc(50% - var(--step) - 43px - var(--gap)));
   display:grid; grid-template-columns:var(--side) minmax(0,1fr) var(--side); align-items:center; gap:var(--gap);
   flex:none; width:auto; min-height:0; padding:0; border:0; background:none; box-shadow:none;
 }
@@ -61,7 +62,7 @@
 #frame #dock #bets .betbox:is(.live,.took) > :is(.blabel,.brow,.bdel,.addbet) { display:none }
 
 #frame #dock #bets .brow {
-  display:grid; grid-template-columns:var(--row) minmax(0,1fr) var(--row); align-items:stretch;
+  display:grid; grid-template-columns:var(--step) minmax(0,1fr) var(--step); align-items:stretch;
   height:var(--row); padding:0; gap:0; overflow:hidden;
   border:1px solid #c9a35c; border-radius:12px; background:linear-gradient(#26190e,#120b06);
 }
@@ -74,7 +75,7 @@
 #frame #dock #bets .bstep[data-d="1"] { --mark:url(art/ui/designer/plus.svg); border-left:1px solid #c9a35c }
 #frame #dock #bets .bstep[data-d]:hover { filter:brightness(1.25) }
 #frame #dock #bets .bstep[data-d]:active { background-color:rgba(255,213,26,.2) }
-#frame #dock #bets .bv .v { font:800 20px "Gilroy Balance",sans-serif; color:#fff; letter-spacing:0; text-shadow:none }
+#frame #dock #bets .bv .v { font:800 20px "Gilroy Balance",sans-serif; color:#fff; letter-spacing:0; text-shadow:none; white-space:nowrap }   /* fitStakes() shrinks it if needed */
 
 /* + Bet and ✕ share the third column */
 #frame #dock #addBet {
@@ -91,6 +92,8 @@
   border:1px solid rgba(201,163,92,.6); background:rgba(0,0,0,.3); color:#f4e2b8; font-size:15px; line-height:1; cursor:pointer;
 }
 #frame #dock #bets .bdel:hover { border-color:#f3cf82; color:#fff }
+/* bet 1 gets its own ✕ once there are two bets, in the spot + Bet used */
+#frame #dock #bets .bdel.hide { display:none }
 
 /* ---------- quick amounts ---------- */
 #frame #dock #chips { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:6px }
@@ -143,7 +146,7 @@
 /* ---------- phones and small tablets: one column, as in the mockup ---------- */
 @media (max-width:1050px), (max-height:540px) {
   #frame #dock {
-    --row:44px; --chip:32px; --lv:32px; --gap:7px;
+    --row:44px; --step:40px; --chip:32px; --lv:32px; --gap:7px;
     width:min(440px, calc(100% - 20px)); padding:9px; border-radius:18px;
     bottom:calc(var(--sheet-height,0px) + 6px);
     grid-template-columns:minmax(0,1fr);
@@ -160,7 +163,7 @@
 /* ---------- short landscape phones: back to two columns, everything a size smaller ---------- */
 @media (orientation:landscape) and (max-height:540px) {
   #frame #dock {
-    --row:38px; --chip:30px; --lv:28px; --gap:6px;
+    --row:38px; --step:34px; --chip:30px; --lv:28px; --gap:6px;
     width:min(560px, calc(100% - 20px)); padding:8px; border-radius:14px;
     grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);
     grid-template-areas:"bets bet" "chips bet" "levels levels" "steps steps";

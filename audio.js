@@ -33,8 +33,7 @@
     several: ['coins/Coins_Several_01.mp3', 'coins/Coins_Several_02.mp3', 'coins/Coins_Several_04.mp3', 'coins/Coins_Several_05.mp3', 'coins/Coins_Several_09.mp3', 'coins/Coins_Several_11.mp3'],
     pour0: ['coins/Coins_Pouring_13.mp3'], pour1: ['coins/Coins_Pouring_05.mp3'], pour2: ['coins/Coins_Pouring_06.mp3'], pour3: ['coins/Coins_Pouring_08.mp3'],
     latch: ['metalLatch'], door: ['doorOpen_1'], creak: ['creak1', 'creak2', 'creak3'], cloth: ['cloth1', 'cloth2', 'cloth3'],
-    click: ['click_001'], click2: ['click_002'], select: ['select_001'], sw: ['switch_001'], toggle: ['toggle_001'],
-    confirm: ['confirmation_001'], error: ['error_001'], uiTick: ['tick_001'], open: ['open_001'], close: ['close_001'],
+    // the interface no longer uses sampled clicks: its sounds are the synthesized instruments below (oud, darbuka, sistrum)
   };
   // the scale the game sings in: D "Phrygian dominant", the mode that reads as ancient Egypt
   const SCALE = [0, 1, 4, 5, 7, 8, 10], ROOT = 293.66;   // D4
@@ -71,7 +70,7 @@
   }
   async function load() {
     const all = [...new Set(Object.values(FILES).flat())];
-    const priority = new Set([...FILES.click, ...FILES.open, ...FILES.confirm, ...FILES.run, ...FILES.door]);
+    const priority = new Set([...FILES.run, ...FILES.door, ...FILES.latch]);   // the first round's sounds load first
     all.sort((a,b) => Number(priority.has(b))-Number(priority.has(a)));
     async function worker() {
       while (all.length) {
@@ -156,6 +155,36 @@
 
   // ---------- win motifs ----------
   function pluck(i, at, vol = .2, dur = .5) { tone(note(i), dur, { type: 'triangle', vol, at }); tone(note(i) * 2, dur * .6, { type: 'sine', vol: vol * .35, at, detune: 6 }); }
+
+  // ---------- the interface's voices: instruments of an Egyptian ensemble, synthesized, in the game's scale ----------
+  /** oud: a plucked string. Bright at the pluck, darkening fast through a closing filter, with the small pitch
+   *  bend a plectrum gives */
+  function oud(freq, { at = 0, vol = .16, dur = .45, to = 'ui' } = {}) {
+    if (!ctx) return;
+    const t = now() + at, o = ctx.createOscillator(), o2 = ctx.createOscillator(), f = ctx.createBiquadFilter(), g = ctx.createGain(), g2 = ctx.createGain();
+    o.type = 'sawtooth'; o.frequency.setValueAtTime(freq * 1.012, t); o.frequency.exponentialRampToValueAtTime(freq, t + .04);
+    o2.type = 'triangle'; o2.frequency.setValueAtTime(freq * 2, t); o2.detune.value = 5; g2.gain.value = .25;
+    f.type = 'lowpass'; f.Q.value = 2; f.frequency.setValueAtTime(Math.min(9000, freq * 10), t); f.frequency.exponentialRampToValueAtTime(freq * 1.4, t + dur * .6);
+    g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + .004); g.gain.exponentialRampToValueAtTime(.0001, t + dur);
+    o.connect(f); o2.connect(g2).connect(f); f.connect(g).connect(bus[to]);
+    o.start(t); o2.start(t); o.stop(t + dur + .05); o2.stop(t + dur + .05);
+  }
+  /** darbuka (goblet drum): 'tek' is the dry rim stroke, 'dum' the deep stroke in the middle of the skin */
+  function darbuka(kind, { at = 0, vol = .18, to = 'ui' } = {}) {
+    if (kind === 'dum') { tone(118, .2, { type: 'sine', vol, at, slide: 72, attack: .003, to }); noise(.04, { vol: vol * .35, freq: 380, at, attack: .001, to }); }
+    else { noise(.04, { vol, type: 'bandpass', freq: 3300, q: 1.4, at, attack: .001, to }); tone(820, .045, { type: 'sine', vol: vol * .3, at, slide: 610, attack: .001, to }); }
+  }
+  /** zill: one small finger cymbal (or one disc of a sistrum): partials out of tune with each other, ringing briefly */
+  function zill(at, vol, rate = 1, to = 'ui', dur = .32) {
+    for (const [r, v] of [[1, 1], [2.76, .45], [5.4, .2]]) tone(2300 * rate * r, dur / Math.pow(r, .4), { type: 'sine', vol: vol * v, at, attack: .001, to });
+    noise(.018, { vol: vol * .45, type: 'highpass', freq: 6500, at, attack: .001, to });
+  }
+  /** sistrum: the temple rattle, a few discs jingling on their rods one after another */
+  function sistrum({ at = 0, vol = .09, rate = 1, hits = 3, to = 'ui' } = {}) {
+    for (let k = 0; k < hits; k++) zill(at + k * rnd(.024, .036), vol * (1 - k * .25), rate * rnd(.97, 1.03), to, .16);
+  }
+  /** the acknowledgement of a committed choice (cash out, escape): two oud strings, root then fifth; never a fanfare */
+  function oudConfirm(vol = .15) { oud(note(0), { vol }); oud(note(4), { vol: vol * .8, at: .035 }); }
   // Coins. Each "ting" is a small metal disc ringing: a few partials that are not in tune with each other, dying fast,
   // with the click of metal on metal at the front. Ten of them are computed once and then played like samples.
   const tings = [], pendingTings = [];
@@ -285,24 +314,25 @@
     setHeat(h) { heat = Math.max(0, Math.min(1, h || 0)); applyBeds(.8); },
     setRound(on) { inRound = on; if (!on) heat = 0; applyBeds(.5); },
 
-    tap() { if (!play('click', { vol: .5, to: 'ui', vary: .02 })) tone(660, .05, { type: 'square', vol: .06, to: 'ui' }); },
+    /** any button: a soft rim stroke on the darbuka */
+    tap() { darbuka('tek', { vol: .14 }); },
     /** a switch (turbo, sound): higher for on, lower for off, so the direction is audible */
-    toggle(on = true) { if (!play('toggle', { vol: .5, to: 'ui', rate: on ? 1.12 : .86, vary: 0 })) tone(on ? 760 : 520, .05, { type: 'square', vol: .06, to: 'ui' }); },
+    toggle(on = true) { sistrum({ rate: on ? 1.15 : .82, hits: on ? 3 : 2 }); },
     /** stake changed: the pitch follows the stake level. moved=false means the press did nothing (already at the limit) */
-    bet(idx, max, moved = true) { if (!moved) return A.denied(); tone(note(idx - 2), .09, { type: 'triangle', vol: .22, to: 'ui' }); play('tick', { vol: .4, to: 'ui', rate: 1.4 }); },
+    bet(idx, max, moved = true) { if (!moved) return A.denied(); oud(note(idx - 2), { vol: .17, dur: .38 }); },
     /** the press was refused (not enough balance, control locked): short, low, neutral; never a win or loss sound */
-    denied() { if (!play('error', { vol: .22, to: 'ui', vary: .02 })) tone(180, .09, { type: 'square', vol: .05, to: 'ui' }); },
+    denied() { darbuka('dum', { vol: .13 }); },
     /** a panel opens or closes (help, verify) */
-    card(open) { if (!play(open ? 'open' : 'close', { vol: .42, to: 'ui' })) tone(open ? 520 : 390, .06, { type: 'triangle', vol: .08, to: 'ui' }); },
+    card(open) { const [a, b] = open ? [4, 7] : [7, 4]; oud(note(a), { vol: .1, dur: .35 }); oud(note(b), { vol: .1, dur: .4, at: .07 }); },
     /** a toast with plain information (credits topped up) */
-    notify() { if (!play('uiTick', { vol: .3, to: 'ui', rate: .9 })) tone(880, .05, { type: 'sine', vol: .06, to: 'ui' }); },
+    notify() { zill(0, .06, .9); },
     /** the result card is dismissed: the same plain click after a win or a loss, nothing that invites another round */
     dismiss() { A.tap(); },
 
     /** PLAY: the stake is committed — a stone latch, the torch flares */
     roundStart() { stopPours(); play('latch', { vol: .5, rate: .8 }); play('door', { vol: .25, rate: .7, at: .05 }); tone(ROOT / 2, .5, { type: 'sawtooth', vol: .05, slide: ROOT / 2 * 1.5 }); noise(.5, { vol: .07, type: 'bandpass', freq: 500, sweep: 1400, attack: .05 }); },
     /** GO DEEPER pressed: immediate confirm, then the run */
-    deeperPress() { play('select', { vol: .65, to: 'ui' }); play('cloth', { vol: .3 }); noise(.35, { vol: .06, type: 'bandpass', freq: 700, sweep: 1600, attack: .08 }); },
+    deeperPress() { darbuka('dum', { vol: .2 }); darbuka('tek', { vol: .13, at: .09 }); play('cloth', { vol: .3 }); noise(.35, { vol: .06, type: 'bandpass', freq: 700, sweep: 1600, attack: .08 }); },
     // Loud enough to sit above the music: at the old level (.3 to .42) a step measured about 2 dB under the track and
     // could not be heard; at this level it is about 6 dB over it.
     // A heavy running step is two real recordings together: a boot landing on stone (nearly all of it above 1 kHz, so a
@@ -369,7 +399,7 @@
      */
     escape(ret, stake, cardAt = .95, level = 1) {
       if (!ctx) return;
-      play('confirm', { vol: .5, to: 'ui' });
+      oudConfirm();
       if (!(ret > stake)) { outcomeUntil = now() + cardAt + .5; tone(note(4), .25, { type: 'sine', vol: .12, at: cardAt }); return; }
       pluck(7, 0, .14, .3);                                              // the ladder comes home to its root note: wins only
       const L = Math.max(0, Math.min(3, level | 0)), len = WIN_LEN[L];
@@ -384,10 +414,10 @@
      * One of two bets is taken out while the round goes on. A plain confirm; coins only once what has been
      * paid out already beats the whole round's stake, so a take at or below the total stake is never celebrated.
      */
-    take(paid, stake) { if (!ctx) return; play('confirm', { vol: .45, to: 'ui' }); if (paid > stake) { bus.win.gain.setValueAtTime(.5, now()); defBus = 'win'; coinsBurst(8, .5, .05); defBus = 'sfx'; } },
+    take(paid, stake) { if (!ctx) return; oudConfirm(.14); if (paid > stake) { bus.win.gain.setValueAtTime(.5, now()); defBus = 'win'; coinsBurst(8, .5, .05); defBus = 'sfx'; } },
     jackpot() { if (!ctx) return; outcomeUntil = now() + 4; duck(4); bus.win.gain.setValueAtTime(1, now()); for (let k = 0; k < 14; k++) pluck(7 + k, k * .08, .2, .5); for (let r = 0; r < 4; r++)[7, 11, 14, 18, 21].forEach(n => pluck(n, 1.2 + r * .6, .17, 1.8)); coinsBurst(80, 3, .2); },
     /** another player's result in the live feed: barely there, and never more than a few a second */
-    feedTick() { if (!ctx || now() - lastFeed < .35 || now() < outcomeUntil) return; lastFeed = now(); play('uiTick', { vol: .06, to: 'ui', rate: rnd(1.2, 1.5) }); },
+    feedTick() { if (!ctx || now() - lastFeed < .35 || now() < outcomeUntil) return; lastFeed = now(); zill(0, .015, rnd(1.1, 1.4), 'ui', .2); },
   };
 
   // the first gesture anywhere turns sound on; keep listening, because phones suspend it again
