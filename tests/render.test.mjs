@@ -8,6 +8,8 @@ import * as THREE from '../vendor/three/three.module.min.js';
 // Drive the actual resize and tick functions with a fake frame clock.
 const scene = readFileSync(new URL('../scene3d.js', import.meta.url),'utf8');
 const source = scene.slice(scene.indexOf('class VaultBloom'),scene.indexOf('// one step of the whole scene'));
+const gradeShader = vm.runInNewContext(
+  scene.slice(scene.indexOf('const GradeShader'),scene.indexOf('let composer'))+'\nGradeShader', {THREE});
 for (const dpr of [1,1.25,1.5,2]) {
   test('startup spike, resize, return and native effects at DPR '+dpr,()=>{
     const q=new Quality('AUTO',{limit:16384,pixels:1366*768,cores:8,memory:8,dpr});
@@ -19,17 +21,22 @@ for (const dpr of [1,1.25,1.5,2]) {
       runTween:null,collapsed:false,cheering:false,
       frame:{getBoundingClientRect:()=>({width,height}),classList:{contains:()=>true}},
       renderer:{setDrawingBufferSize(w,h,r){buffers++;canvas.width=Math.floor(w*r);canvas.height=Math.floor(h*r)}},
-      composer:{setSize(w,h){ctx.bloom.setSize(w,h)}},grade:{uniforms:{aspect:{}}},
-      UnrealBloomPass:class {setSize(w){bloomWidth=w;bloomSizes++}},camera:{updateProjectionMatrix:noop},cam:{fov:60},
+      composer:{setSize(w,h){ctx.bloom.setSize(w,h)}},grade:{uniforms:THREE.UniformsUtils.clone(gradeShader.uniforms)},
+      UnrealBloomPass:class {setSize(w){bloomWidth=w;bloomSizes++}},camera:new THREE.PerspectiveCamera(),cam:{fov:60},
       motes:{n:500,pts:{geometry:{setDrawRange(_,n){particles=n}}}}
     });
     vm.runInContext(source+'\nquality=q;globalThis.bloom=new VaultBloom();resize()',ctx);
+    // The filter must sample adjacent physical pixels even after AUTO rounds
+    // fractional buffer dimensions or the phone switches orientation.
+    const checkTexel=()=>assert.deepEqual(ctx.grade.uniforms.texel.value.toArray(),[1/canvas.width,1/canvas.height]);
+    checkTexel();
     function feed(n,ms){dt=ms/1000;for(let i=0;i<n;i++)ctx.tick(now+=ms)}
     const initial=q.profile;feed(1,210);feed(23,16.67);
     assert.equal(q.profile,initial);
     width=1200;vm.runInContext('resizePending=true',ctx);
     feed(24,32);
     assert.equal(q.profile,'LOW');
+    checkTexel();
     assert.equal(bloomSizes,3); // initial, width change, calibration to LOW
     feed(200,16.67);ctx.resetSampling();assert.equal(q.good,0);
     feed(24,16.67);
@@ -43,6 +50,7 @@ for (const dpr of [1,1.25,1.5,2]) {
       feed(450,16.67);assert.equal(buffers,before);
     }else feed(2700,16.67);
     assert.equal(canvas.dataset.quality,'HIGH');
+    checkTexel();
     assert.equal(bloomWidth,canvas.width);
     assert.ok(canvas.width<=width*dpr);
 
@@ -55,6 +63,7 @@ for (const dpr of [1,1.25,1.5,2]) {
       feed(1,16.67);
       assert.equal(ctx.camera.aspect,width/height);
       assert.deepEqual([canvas.width,canvas.height],[Math.floor(width*dpr),Math.floor(height*dpr)]);
+      checkTexel();
       ctx.document.hidden=true;feed(1,500);
       ctx.document.hidden=false;ctx.resetSampling();feed(1,16.67);
       assert.deepEqual([buffers,bloomSizes,draws],[before[0]+1,before[1]+1,before[2]+2]);
@@ -111,4 +120,40 @@ test('each brazier keeps one shaft and a separate flame with or without the impo
     assert.ok(group.getObjectById(fire.flame.id));
     assert.equal(fire.flame.material.depthWrite,false);
   }
+});
+
+test('the dock frames the explorer between rounds and never shifts the view on a cash-out',()=>{
+  const camera=new THREE.PerspectiveCamera();
+  let playing=false,cover=240;
+  const frame={getBoundingClientRect:()=>({width:1366,height:768,bottom:768}),classList:{contains:()=>playing}};
+  const dock={getBoundingClientRect:()=>({top:768-cover})};
+  const ctx=vm.createContext({camera,frame,document:{getElementById:id=>id==='dock'?dock:frame}});
+  vm.runInContext(source.slice(source.indexOf('let fovK'),source.indexOf('let lost =')),ctx);
+  ctx.frameAboveDock();
+  assert.equal(camera.view.offsetY,cover-768*.18);
+  cover=300;ctx.frameAboveDock();
+  assert.equal(camera.view.offsetY,768*.14);
+  playing=true;cover=120;ctx.frameAboveDock();
+  assert.equal(camera.view.offsetY,768*.14);
+  playing=false;ctx.frameAboveDock();
+  assert.equal(camera.view.enabled,false);
+});
+
+test('HDR multisampling respects device support and the startup resolution budget',()=>{
+  const {vaultSamples}=vm.runInNewContext(source+'\n;({vaultSamples})',{UnrealBloomPass:class {}});
+  const samples=(mode,dpr,counts=[4],webgl2=true)=>{
+    const quality=new Quality(mode,{limit:8192,pixels:390*844,cores:8,memory:8,dpr});
+    const renderer={capabilities:{isWebGL2:webgl2},getContext:()=>({
+      getInternalformatParameter:()=>new Int32Array(counts)
+    })};
+    return vaultSamples(renderer,quality,dpr);
+  };
+  for(const mode of ['LOW','MEDIUM'])assert.equal(samples(mode,1),0);
+  for(const mode of ['HIGH','ULTRA']){
+    assert.equal(samples(mode,2),4);
+    assert.equal(samples(mode,1,[2]),0);
+    assert.equal(samples(mode,1,[4],false),0);
+  }
+  assert.equal(samples('AUTO',1),4);
+  assert.equal(samples('AUTO',2),0);
 });

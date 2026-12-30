@@ -7,18 +7,22 @@ export class VaultLoader {
     this.active = 0;
     this.queue = [];
     this.jobs = new Map();
-    this.waiting = new Set();
+    this.waiting = new Map();
   }
   update() {
     const slots = [...this.jobs.values()].filter(s => !s.background);
     if (!slots.length) return;
     const decoding = slots.every(s => s.fetched);
     const value = slots.reduce((n, s) => n + s.progress, 0) / slots.length;
+    const stalled = this.waiting.size > 0;
+    // A single failed model can be retried while other downloads or decoders
+    // are still running. Don't offer a renderer switch during that work.
+    const canSwitch = stalled && slots.every(s => s.progress === 1 || this.waiting.has(s));
     this.report({ value: value * .92, unknown: slots.some(s => s.unknown),
-      stage: decoding ? 'Decoding models' : 'Downloading vault', stalled: !!this.waiting.size });
+      stage: decoding ? 'Decoding models' : 'Downloading vault', stalled, canSwitch });
   }
   retry() {
-    for (const resume of [...this.waiting]) resume();
+    for (const resume of [...this.waiting.values()]) resume();
   }
   load(name, urls, decode, { background = false, required = false, firstResponseMs = 0 } = {}) {
     if (this.jobs.has(name)) return this.jobs.get(name).promise;
@@ -55,19 +59,21 @@ export class VaultLoader {
         }
         // Each explicit retry restarts only failed resources, never the renderer.
         await new Promise((resolve, reject) => {
-          const cancel = () => { this.waiting.delete(resume); reject(this.signal.reason); };
+          const cancel = () => { this.waiting.delete(slot); reject(this.signal.reason); };
           const resume = () => {
             this.signal.removeEventListener('abort', cancel);
-            this.waiting.delete(resume);
+            this.waiting.delete(slot);
             this.update();
             resolve();
           };
-          this.waiting.add(resume);
+          this.waiting.set(slot, resume);
           this.signal.addEventListener('abort', cancel, { once: true });
           this.update();
         });
       }
     });
+    // A substitute model can be registered after a different job has stalled.
+    if (!background && this.waiting.size) this.update();
     return slot.promise;
   }
   async read(url, slot) {

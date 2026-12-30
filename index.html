@@ -6,7 +6,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <script type="importmap">{"imports":{"three":"./vendor/three/three.module.min.js"}}</script>
 <link rel="modulepreload" href="vendor/three/three.module.min.js">
-<link rel="modulepreload" href="scene3d.js?v=steady1">
+<link rel="modulepreload" href="scene3d.js?v=entry2">
 <link rel="modulepreload" href="vendor/three/loaders/GLTFLoader.js">
 <link rel="modulepreload" href="vendor/three/utils/BufferGeometryUtils.js">
 <link rel="preload" as="font" type="font/woff2" crossorigin href="art/fonts/NotoSansEgyptianHieroglyphs.woff2">
@@ -1625,7 +1625,7 @@
   }
 </style>
 <link rel="stylesheet" href="desktop-ledger.css?v=top1">
-<link rel="stylesheet" href="dock.css?v=dock1">
+<link rel="stylesheet" href="dock.css?v=dock2">
 </head>
 <body>
 <div class="loader" id="loader">
@@ -1733,7 +1733,7 @@
 
 <script src="desktop-ledger.js?v=top1"></script>
 <script src="audio.js?v=embers-v001-perf2"></script>
-<script type="module" id="vaultModule" src="scene3d.js?v=dock1"></script>
+<script type="module" id="vaultModule" src="scene3d.js?v=entry2"></script>
 <script>
 // true once the 3D scene (scene3d.js) has loaded and taken over from the 2D picture scene
 const S3D = () => !!(window.SCENE3D && window.SCENE3D.ready);
@@ -1904,16 +1904,23 @@ function initSceneGL(){
 }
 function glResize(){ if(!GLS.ok) return; const c=$('scenegl'),k=Math.min(devicePixelRatio||1,1.5);
   c.width=Math.max(2,Math.round(CW*1.08*k)); c.height=Math.max(2,Math.round(CH*1.08*k)); GLS.gl.viewport(0,0,c.width,c.height); }
-function glImage(url){ return new Promise((ok,no)=>{ const img=new Image(); img.onerror=no; img.onload=()=>{
+async function glImage(url,loaded){
+    const img=loaded||await new Promise((ok,no)=>{
+      const image=new Image();
+      image.onload=()=>ok(image);
+      image.onerror=no;
+      image.src=url;
+    });
     const gl=GLS.gl, tex=gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D,tex);
     gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,img);
     gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
-    ok({tex,aspect:img.naturalWidth/img.naturalHeight}); }; img.src=url; }); }
-function glScene(url){
+    return {tex,aspect:img.naturalWidth/img.naturalHeight};
+}
+function glScene(url,loaded){
   if(GLS.cache[url]) return GLS.cache[url];
   const m=SCENE_META[url]||{}, none=[.5,.7,.0001,.0001];
-  const plain=()=>glImage(url).then(b=>({bg:b.tex,he:b.tex,aspect:b.aspect,cut:0,hero:m.hero||none,box:[0,0,1,1],tgt:[.5,.5,1],fl:m.fl||[]}));
+  const plain=()=>glImage(url,loaded).then(b=>({bg:b.tex,he:b.tex,aspect:b.aspect,cut:0,hero:m.hero||none,box:[0,0,1,1],tgt:[.5,.5,1],fl:m.fl||[]}));
   // a sprite hero pack (art/hero) brings its own explorer, so keep the cut-out layer out of the way
   return GLS.cache[url] = (m.cut && !HERO.ready)
     ? Promise.all([glImage(m.cut.bg),glImage(m.cut.hero)]).then(([b,k])=>({bg:b.tex,he:k.tex,aspect:b.aspect,cut:1,hero:none,box:m.cut.box,tgt:m.cut.tgt,fl:m.fl||[]})).catch(plain)
@@ -2526,14 +2533,16 @@ function botFeed(){if(HAS_AUDIO())AUDIO.feedTick();const name=NAMES[Math.floor(M
 // That tap is also the gesture browsers need before sound may play, so the music starts as the vault appears.
 let LOADING=true, ldReady=false, ldShown=0;
 let ldTimer, ldStalled=false, sceneReady=false, gameReady=false, bootFailed=false;
-function ldRecovery(stalled){
+let ldCanSwitch=false, ldEntrance=null;
+function ldRecovery(stalled,canSwitch=false){
   clearTimeout(ldTimer);
   ldStalled=stalled;
-  const allow2D=stalled && gameReady;
+  ldCanSwitch=stalled && canSwitch;
+  ldEntrance=null; // invalidate a pending image on retry, completion or boot failure
   $('ldOptions').hidden=!stalled;
   $('ldRetry').hidden=!stalled;
-  $('ld2d').hidden=!allow2D;
-  $('ld2d').disabled=!allow2D;
+  $('ld2d').hidden=$('ld2d').disabled=true;
+  if(ldCanSwitch && gameReady)prepare2D();
 }
 function ldWatch(){
   // A silent module or decoder can be retried. Elapsed time alone must never unlock 2D.
@@ -2544,9 +2553,9 @@ function ldWatch(){
     }
   },30000);
 }
-function ldSet({value,stage,unknown=false,stalled=false}){
+function ldSet({value,stage,unknown=false,stalled=false,canSwitch=false}){
   if(bootFailed || sceneReady || $('frame').dataset.fallback)return;
-  if(stalled!==ldStalled || (!stalled && !$('ldOptions').hidden))ldRecovery(stalled);
+  if(stalled!==ldStalled || canSwitch!==ldCanSwitch || (!stalled && !$('ldOptions').hidden))ldRecovery(stalled,canSwitch);
   if(!stalled)ldWatch();
   ldShown=Math.max(ldShown,Math.min(.99,value));
   const pc=Math.floor(ldShown*100), bar=$('ldBar');
@@ -2565,7 +2574,7 @@ function ldSceneDone(){
 }
 function ldGameDone(){
   gameReady=true;
-  if(ldStalled)ldRecovery(true);
+  if(ldStalled)ldRecovery(true,ldCanSwitch);
   ldDone();
 }
 function ldBootFailed(){
@@ -2608,46 +2617,66 @@ $('ldRetry').onclick=()=>{
 };
 $('ldOptions').addEventListener('keydown',e=>e.stopPropagation());
 $('ld2d').onclick=()=>{
-  if(ldStalled && gameReady)useFallback();
+  if($('ld2d').disabled || bootFailed || sceneReady)return;
+  if(!ldEntrance){
+    $('ldMsg').textContent='Preparing 2D vault…';
+    return prepare2D(); // Retry the image without switching modes.
+  }
+  if(!gameReady || !ldCanSwitch || (pendingProgress && !pendingProgress.canSwitch))return;
+  useFallback(ldEntrance);
 };
 document.addEventListener('scene3d-ready',()=>{
   if(bootFailed || sceneReady || $('frame').dataset.fallback)return;
   $('frame').classList.add('s3d');
   ldSceneDone();
 });
-function useFallback(){
+// While 3D is recoverable, keep Retry 3D available and wait for the actual
+// DEEPER entrance before offering the switch. A late image cannot revive it.
+function prepare2D(){
+  const image=ldEntrance=new Image(), button=$('ld2d');
+  button.hidden=button.disabled=true;
+  image.onload=()=>{
+    if(ldEntrance!==image)return;
+    if($('frame').dataset.fallback)return start2D(image);
+    $('ldMsg').textContent='Download interrupted';
+    button.textContent='Continue in 2D';
+    button.hidden=button.disabled=false;
+  };
+  image.onerror=()=>{
+    if(ldEntrance!==image)return;
+    ldEntrance=null;
+    $('ldMsg').textContent='Vault image unavailable';
+    button.textContent='Retry 2D';
+    button.hidden=button.disabled=false;
+    $('ldOptions').hidden=false;
+  };
+  image.src=SCENES.entrance;
+}
+function useFallback(image){
   if(bootFailed || sceneReady || $('frame').dataset.fallback)return;
   $('frame').dataset.fallback='true';
   ldRecovery(false);
   document.dispatchEvent(new Event('scene3d-cancel'));
   $('ldMsg').textContent='Preparing 2D vault…';
   $('ldEnter').textContent='ENTER THE VAULT · 2D';
-  initSceneGL();glResize();curScene='';setScene(SCENES.entrance,false);
-  // Use the same texture promise as setScene, with the existing still as backup.
+  if(image)start2D(image);
+  else prepare2D();
+}
+function start2D(image){
+  initSceneGL();glResize();curScene=SCENES.entrance;
   const still=()=>{
     if(bootFailed || sceneReady)return;
-    $('ldOptions').hidden=true;
-    $('ld2d').disabled=true;
     GLS.ok=false;
     $('scenegl').style.display='none';
     $('scene').style.display='block';
-    const background=new Image();
-    background.onload=()=>{
-      $('scene').style.backgroundImage=`url('${SCENES.entrance}')`;
-      ldSceneDone();
-    };
-    background.onerror=()=>{
-      if(bootFailed)return;
-      $('ldMsg').textContent='Vault image unavailable';
-      $('ld2d').textContent='Retry 2D';
-      $('ld2d').onclick=still;
-      $('ldRetry').hidden=true;
-      $('ld2d').hidden=$('ld2d').disabled=false;
-      $('ldOptions').hidden=false;
-    };
-    background.src=SCENES.entrance;
+    $('scene').style.backgroundImage=`url('${SCENES.entrance}')`;
+    ldSceneDone();
   };
-  if(GLS.ok)glScene(SCENES.entrance).then(ldSceneDone,still);
+  if(GLS.ok)glScene(SCENES.entrance,image).then(texture=>{
+    if(bootFailed)return;
+    GLS.A=GLS.B=texture;
+    ldSceneDone();
+  },still);
   else still();
 }
 document.addEventListener('scene3d-lost',()=>{
@@ -2658,10 +2687,10 @@ document.addEventListener('scene3d-restored',()=>{
   $('frame').classList.remove('lost'); $('scene3d').style.display='block';
   $('scene').style.display=$('scene2').style.display='none';
 });
-document.addEventListener('scene3d-failed',useFallback);
+document.addEventListener('scene3d-failed',()=>useFallback());
 $('vaultModule').addEventListener('error',()=>{
   // A failed module import has no asset loader to receive a retry event.
-  ldSet({value:ldShown,stalled:true});
+  ldSet({value:ldShown,stalled:true,canSwitch:true});
   $('ldRetry').onclick=()=>location.reload();
 });
 ldWatch();                       // never trap the player behind the loader
@@ -2774,7 +2803,7 @@ document.querySelectorAll('.bstep').forEach(el=>el.onclick=()=>stepBet(+el.datas
 // Tap the amount itself to pick any stake in one go: every step of the ladder, plus MIN, half, double and MAX.
 function openBetPicker(i){
   if(betsLocked()) return sfx.denied();
-  activeBet=i;
+  if(activeBet!==i){ activeBet=i; refreshBets(); }
   const b=bets[i]; sfx.card(true); $('modal').classList.add('show');
   $('mcard').innerHTML=`<h2>${bets[1].on?'BET '+(i+1):'YOUR BET'}</h2>
     <div class="chips">${BETS.map((v,k)=>`<button class="chip${b.custom==null&&k===b.idx?' sel':''}" onclick="pickBet(${i},${k})">€${v}</button>`).join('')}</div>
@@ -2858,7 +2887,7 @@ document.querySelectorAll('#chips button').forEach(el=>{
   el.onclick=()=>chipBet(bets[activeBet].on?activeBet:0,+el.dataset.q);
 });
 document.querySelectorAll('.bv[data-pick]').forEach(el=>el.onclick=()=>openBetPicker(+el.dataset.pick));
-$('addBet').onclick=()=>{ if(betsLocked()) return sfx.denied(); bets[1].on=true; bets[1].idx=bets[0].idx; bets[1].custom=bets[0].custom; activeBet=1; sfx.toggle(true); refreshBets(); };
+$('addBet').onclick=()=>{ if(betsLocked()) return sfx.denied(); bets[1].on=true; bets[1].idx=bets[0].idx; bets[1].custom=bets[0].custom; bets[1].lastChip=0; activeBet=1; sfx.toggle(true); refreshBets(); };
 $('delBet').onclick=()=>{ if(betsLocked()) return sfx.denied(); bets[1].on=false; activeBet=0; sfx.toggle(false); refreshBets(); };
 // tapping a row's label also selects it for the quick amounts
 document.querySelectorAll('.blabel').forEach((el,i)=>el.onclick=()=>{ if(betsLocked()||!bets[i].on) return; activeBet=i; sfx.tap(); refreshBets(); });

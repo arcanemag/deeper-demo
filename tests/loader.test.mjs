@@ -55,9 +55,36 @@ test('stall offers recovery and 2D cancellation ends the pending job', async t =
   const job = loader.load('hero',['hero'],text,required);
   await new Promise(ok=>setTimeout(ok,30));
   assert.equal(events.at(-1).stalled,true);
+  assert.equal(events.at(-1).canSwitch,true);
   controller.abort();
   await assert.rejects(job,{name:'AbortError'});
   assert.equal(loader.waiting.size,0);
+});
+test('2D waits for active foreground transfers and decoders even after a required file fails', async t=>{
+  let release, decoded, blocked=true;
+  const {loader,events}=fixture(t,async url=>{
+    if(url==='moves' && blocked)return new Response(null,{status:503});
+    if(url==='explorer')await new Promise(ok=>release=ok);
+    return new Response(url);
+  });
+  const moves=loader.load('moves',['moves'],text,required);
+  const explorer=loader.load('explorer',['explorer'],()=>new Promise(ok=>decoded=ok),required);
+  await new Promise(ok=>setImmediate(ok));
+  assert.equal(events.at(-1).stalled,true);
+  assert.equal(events.at(-1).canSwitch,false);
+  release();
+  await new Promise(ok=>setImmediate(ok));
+  assert.equal(events.at(-1).canSwitch,false);
+  decoded('hero');await explorer;
+  assert.equal(events.at(-1).canSwitch,true);
+  const substitute=loader.load('statue',['substitute'],text);
+  assert.equal(events.at(-1).canSwitch,false);
+  await substitute;
+  assert.equal(events.at(-1).canSwitch,true);
+  blocked=false;loader.retry();
+  assert.equal(events.at(-1).canSwitch,false);
+  assert.equal(await moves,'moves');
+  assert.equal(events.at(-1).canSwitch,false);
 });
 test('background failures and slow assets do not gate the hero or progress', async t => {
   let finish;

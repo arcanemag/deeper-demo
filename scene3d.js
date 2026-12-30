@@ -1,4 +1,4 @@
-import { VaultLoader } from './vault-loader.js?v=4';
+import { VaultLoader } from './vault-loader.js?v=5';
 import { Quality } from './quality.js?v=3';
 // DEEPER — real-time 3D scene (three.js).
 // A torch-lit tomb corridor made of repeating rooms, and an animated 3D explorer who really runs
@@ -19,7 +19,6 @@ import { EffectComposer } from './vendor/three/postprocessing/EffectComposer.js'
 import { RenderPass } from './vendor/three/postprocessing/RenderPass.js';
 import { ShaderPass } from './vendor/three/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from './vendor/three/postprocessing/UnrealBloomPass.js';
-import { OutputPass } from './vendor/three/postprocessing/OutputPass.js';
 
 const ROOM = 14;            // length of one room (world units); the explorer is ~2.2 tall
 const HALF_W = 6.0;         // half-width of each hall, wall to wall
@@ -39,12 +38,33 @@ const HERO_SCALE = 1.28;    // the explorer model is 1.8 tall; the tomb is built
 // the frame falling away into a deep vignette. The grade runs on the linear HDR image before tone mapping:
 // saturation up, shadows pulled toward umber, highlights toward gold.
 const GradeShader = {
-  uniforms: { tDiffuse: { value: null }, vig: { value: .62 }, aspect: { value: 1.6 } },
+  uniforms: { tDiffuse: { value: null }, vig: { value: .62 }, aspect: { value: 1.6 }, texel: { value: new THREE.Vector2() } },
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
   fragmentShader: `uniform sampler2D tDiffuse; uniform float vig, aspect; varying vec2 vUv;
+    uniform vec2 texel;
+    const vec3 luma = vec3(.2126, .7152, .0722);
+    vec3 resolveDetail(vec3 c) {
+      // One texel of the current render target, including fractional AUTO scales.
+      vec3 n = texture2D(tDiffuse, vUv + vec2(0., texel.y)).rgb;
+      vec3 s = texture2D(tDiffuse, vUv - vec2(0., texel.y)).rgb;
+      vec3 e = texture2D(tDiffuse, vUv + vec2(texel.x, 0.)).rgb;
+      vec3 w = texture2D(tDiffuse, vUv - vec2(texel.x, 0.)).rgb;
+      float y = dot(c, luma);
+      vec2 delta = max(abs(vec2(dot(n,luma), dot(e,luma)) - y),
+                       abs(vec2(dot(s,luma), dot(w,luma)) - y));
+      // Stair steps cross both axes. Leave straight edges intact and restore
+      // a little contrast in softer textures. Bound the change near HDR flames.
+      float peak = max(delta.x, delta.y);
+      float edge = smoothstep(.12, .5, peak / (y + peak + .035));
+      float corner = min(delta.x, delta.y) / max(peak, .0001);
+      vec3 change = (.25 * (n + s + e + w) - c) * mix(-.22, .64 * corner, edge);
+      vec3 limit = .32 * c + .04;
+      return max(c + clamp(change, -limit, limit), 0.);
+    }
     void main(){
-      vec4 t = texture2D(tDiffuse, vUv); vec3 c = t.rgb;
-      float l = dot(c, vec3(.2126, .7152, .0722));
+      vec4 t = texture2D(tDiffuse, vUv);
+      vec3 c = resolveDetail(t.rgb);
+      float l = dot(c, luma);
       // vibrance: muted colours gain the most saturation, already-strong ones little; yellow-orange is held back so the
       // reds, teals, blues and greens come forward instead of the whole frame turning gold
       { float mx = max(c.r, max(c.g, c.b)), mn = min(c.r, min(c.g, c.b)), sat = (mx - mn) / max(mx, 1e-4);
@@ -55,6 +75,8 @@ const GradeShader = {
       vec2 d = (vUv - .5) * vec2(aspect, 1.); float r = length(d) / length(vec2(aspect, 1.) * .5);
       c *= mix(1., smoothstep(1.05, .32, r), vig);
       gl_FragColor = vec4(c, t.a);
+      #include <tonemapping_fragment>
+      #include <colorspace_fragment>
     }`,
 };
 let composer = null, bloom = null, grade = null;
@@ -1999,9 +2021,20 @@ class VaultBloom extends UnrealBloomPass {
   }
 }
 
+// Pick once at startup to avoid reallocating the HDR target during a round.
+// AUTO prioritizes resolution on high-DPI screens. The grade pass resolves
+// edges on every device, including those without multisampled half floats.
+function vaultSamples(renderer, quality, dpr) {
+  if (!renderer.capabilities.isWebGL2) return 0;
+  if (!quality.ultra && (quality.profile !== 'HIGH' || (quality.auto && dpr > 1))) return 0;
+  const gl = renderer.getContext();
+  const counts = gl.getInternalformatParameter(gl.RENDERBUFFER, gl.RGBA16F, gl.SAMPLES);
+  return counts?.includes(4) ? 4 : 0;
+}
+
 let quality, lastWidth, lastHeight, lastRatio, lastProfile, resizePending = false;
 function resize() {
-  const r = frame.getBoundingClientRect(); if (!r.width) return;
+  const r = frame.getBoundingClientRect(); if (!r.width || !r.height) return;
   // Keep oversized and rotated buffers inside hardware limits.
   const limit = renderer.capabilities?.maxTextureSize || 8192;
   const ratio = Math.min(quality.ratio(devicePixelRatio || 1), limit / Math.max(r.width,r.height),
@@ -2016,6 +2049,7 @@ function resize() {
     if (resized) composer.setSize(canvas.width, canvas.height);
     else bloom.setSize(canvas.width, canvas.height);
     grade.uniforms.aspect.value = r.width / r.height;
+    grade.uniforms.texel.value.set(1 / Math.max(1, canvas.width), 1 / Math.max(1, canvas.height));
   }
   motes.pts.geometry.setDrawRange(0, quality.profile === 'LOW' ? 160 : motes.n);
   canvas.dataset.quality = quality.profile;
@@ -2229,7 +2263,9 @@ async function init() {
   const mode = new URLSearchParams(location.search).get('quality')?.toUpperCase();
   if (mode === 'EMERGENCY') { document.dispatchEvent(new Event('scene3d-failed')); return; }
   if (frame.dataset.fallback) return;
-  renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+  // Geometry is drawn offscreen. Canvas MSAA only multisamples the final
+  // fullscreen triangle, so spend that bandwidth on resolving scene edges.
+  renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
   const loader = new GLTFLoader();
   const report = detail => document.dispatchEvent(new CustomEvent('scene3d-progress', { detail }));
   const assets = new VaultLoader(report, signal);
@@ -2319,12 +2355,15 @@ async function init() {
   scene.background = new THREE.Color(0x0f3436); scene.fog = new THREE.Fog(0x0f3436, 12, 34);
   camera = new THREE.PerspectiveCamera(50, 16 / 9, .1, 36); clock = new THREE.Clock();
   try {
-    // the composer renders into its own target, where the canvas's antialias does not apply: give that target MSAA,
-    // or every edge (columns, tiles, the explorer) comes out stair-stepped
-    const msaa = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: renderer.capabilities.isWebGL2 ? 4 : 0 });
+    const msaa = new THREE.WebGLRenderTarget(1, 1, {
+      type: THREE.HalfFloatType, samples: vaultSamples(renderer, quality, devicePixelRatio)
+    });
     composer = new EffectComposer(renderer, msaa); composer.addPass(new RenderPass(scene, camera));
     bloom = new VaultBloom(new THREE.Vector2(512, 512), .45, .55, 1.7); composer.addPass(bloom);
-    grade = new ShaderPass(GradeShader); composer.addPass(grade); composer.addPass(new OutputPass());
+    // Grade directly to the screen, avoiding a second full-size HDR write/read.
+    grade = new ShaderPass(GradeShader);
+    grade.needsSwap = false;
+    composer.addPass(grade);
   } catch (e) { console.warn('post-processing unavailable', e); composer = null; }
   scene.add(new THREE.HemisphereLight(0xece4dc, 0x5a3c2c, .17));             // warm fill: shadows stay readable, the edges sink into gloom
   rim = new THREE.DirectionalLight(0xffc880, 2.0); rim.position.set(-2, 5, -8); scene.add(rim, rim.target);   // warm golden rim light from ahead: backlights him, the statues and the props
@@ -2897,9 +2936,9 @@ async function finishHero() {
   step(0, 0);
   await new Promise(resolve => setTimeout(resolve, 0));
   if (renderer.compileAsync && renderer.extensions.has('KHR_parallel_shader_compile')) {
-    // Compile against the actual linear offscreen target to avoid a second
-    // set of tone-mapped screen variants for every scene material.
-    renderer.setRenderTarget(composer?.renderTarget1 ?? null);
+    // RenderPass writes to readBuffer. Warm that target only, leaving the
+    // unused full-size swap buffer unallocated on the GPU.
+    renderer.setRenderTarget(composer?.readBuffer ?? null);
     try { await renderer.compileAsync(scene, camera); }
     finally { renderer.setRenderTarget(null); }
   }

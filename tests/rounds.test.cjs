@@ -614,3 +614,27 @@ test('failed initialization keeps the saved seed for retry without charging',asy
   assert.equal(g.run('clientSeed'),'retry');
   assert.equal(g.state().balance,99990);
 });
+
+test('the shared quick amounts follow the highlighted row even when the picker is dismissed',()=>{
+  const g=game(), focus=[], chip={dataset:{q:'50'},setAttribute(){}};
+  g.drawLevels=()=>{};
+  g.document.querySelectorAll=selector=>selector==='#chips button'?[chip]:[];
+  for(const i of [0,1])g.el('bet'+i).classList.toggle=(name,on)=>{if(name==='focus')focus[i]=on};
+  g.run(section('function refreshBets(){','function refreshBet(){'));
+  g.run(section("document.querySelectorAll('#chips button')","document.querySelectorAll('.bv[data-pick]')"));
+  g.el('addBet').onclick();
+  assert.deepEqual(focus,[false,true]);
+  chip.onclick();chip.onclick();
+  assert.equal(g.el('betVal1').textContent,'€100');
+  g.openBetPicker(0);
+  assert.deepEqual(focus,[true,false]);
+  chip.onclick();
+  assert.equal(g.el('betVal0').textContent,'€50');
+  assert.equal(g.el('betVal1').textContent,'€100');
+  assert.equal(g.el('deeperSub').textContent,'€150.00');
+  g.el('delBet').onclick();g.el('addBet').onclick();
+  chip.onclick();
+  assert.equal(g.el('betVal1').textContent,'€50');
+  assert.equal(g.el('deeperSub').textContent,'€100.00');
+  assert.equal(g.state().balance,100000);
+});
