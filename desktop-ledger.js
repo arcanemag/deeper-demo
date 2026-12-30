@@ -21,7 +21,7 @@ function createDesktopLedger(ledger) {
     if (!rows.has(item)) rows.set(item, createRow(item));
     const {el, rank} = rows.get(item);
     // The same bet can change position or appear in an unranked tab.
-    const label = tab==='top' && desktop.matches ? '#'+(index+1) : '';
+    const label = tab==='top' ? '#'+(index+1) : '';
     if (rank.textContent!==label) rank.textContent=label;
     return el;
   }

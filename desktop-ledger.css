@@ -135,33 +135,43 @@
   .desktop-panel .scope {font-size:12px;text-align:center;color:#f4e2b8b0;padding:4px 0}
   .desktop-panel .headline {padding:14px 6px 6px;font-weight:600}
 
-/* Desktop Top only. The same row nodes are reused in All Bets and Previous. */
+/* Top on both the mobile sheet and desktop rail. The same row nodes are reused in All Bets and Previous. */
 .desktop-panel .rank {display:none}
-@media (min-width:1051px) and (min-height:541px) and (not (pointer:coarse)) {
+.desktop-panel:has(#topTab[aria-selected=true]) :is(.columns,.record) {
+  grid-template-columns:minmax(0,1fr) 54px 46px 70px;
+  column-gap:4px;padding-inline:6px;white-space:nowrap;
+}
+/* Match the list's thin scrollbar and its 2px right padding, even on short lists. */
+.desktop-panel:has(#topTab[aria-selected=true]) .columns {
+  overflow:hidden;scrollbar-width:thin;scrollbar-gutter:stable;padding-right:8px;
+}
+#deskRecords[aria-labelledby=topTab] {scrollbar-gutter:stable}
+#deskRecords[aria-labelledby=topTab] .record {font-size:13px}
+.desktop-panel:has(#topTab[aria-selected=true]) .columns > :first-child,
+#deskRecords[aria-labelledby=topTab] .who {display:flex;align-items:center;gap:3px}
+.desktop-panel:has(#topTab[aria-selected=true]) .columns > :first-child::before {
+  content:"#";flex:0 0 29px;text-align:center
+}
+#deskRecords[aria-labelledby=topTab] .rank {
+  display:block;flex:0 0 29px;text-align:center;font-size:12px;font-weight:700;
+  line-height:20px;color:#f4e2b8;border-radius:6px;
+}
+#deskRecords .record:nth-child(-n+3) .rank {color:#261606}
+#deskRecords .record:first-child .rank {background:#ffd45b}
+#deskRecords .record:nth-child(2) .rank {background:#d6dce5}
+#deskRecords .record:nth-child(3) .rank {background:#e6a16a}
+#deskRecords .record:nth-child(n+100) .rank {font-size:10px}
+
+/* Keep the rank, avatar and masked name together on narrow phones. */
+@media (max-width:350px), (orientation:landscape) and (max-height:540px) and (max-width:660px) {
   .desktop-panel:has(#topTab[aria-selected=true]) :is(.columns,.record) {
-    grid-template-columns:minmax(0,1fr) 54px 46px 70px;
-    column-gap:4px;padding-inline:6px;white-space:nowrap;
+    grid-template-columns:minmax(0,1fr) 50px 42px 70px;
+    column-gap:3px;font-size:12px;
   }
-  /* Match the list's thin scrollbar and its 2px right padding, even on short lists. */
-  .desktop-panel:has(#topTab[aria-selected=true]) .columns {
-    overflow:hidden;scrollbar-width:thin;scrollbar-gutter:stable;padding-right:8px;
-  }
-  #deskRecords[aria-labelledby=topTab] {scrollbar-gutter:stable}
-  #deskRecords[aria-labelledby=topTab] .record {font-size:13px}
-  .desktop-panel:has(#topTab[aria-selected=true]) .columns > :first-child,
-  #deskRecords[aria-labelledby=topTab] .who {display:flex;align-items:center;gap:3px}
-  .desktop-panel:has(#topTab[aria-selected=true]) .columns > :first-child::before {
-    content:"#";flex:0 0 29px;text-align:center
-  }
-  #deskRecords[aria-labelledby=topTab] .rank {
-    display:block;flex:0 0 29px;text-align:center;font-size:12px;font-weight:700;
-    line-height:20px;color:#f4e2b8;border-radius:6px;
-  }
-  #deskRecords .record:nth-child(-n+3) .rank {color:#261606}
-  #deskRecords .record:first-child .rank {background:#ffd45b}
-  #deskRecords .record:nth-child(2) .rank {background:#d6dce5}
-  #deskRecords .record:nth-child(3) .rank {background:#e6a16a}
-  #deskRecords .record:nth-child(n+100) .rank {font-size:10px}
+  #deskRecords[aria-labelledby=topTab] .avatar {width:20px;height:20px;font-size:11px}
+}
+@media (orientation:landscape) and (max-height:540px) {
+  .frame .ledger.expanded:has(#topTab[aria-selected=true]) {min-width:min(312px,var(--usable))}
 }
 
 /* ---------- Wide desktop: a two-column control deck instead of a six-row stack ----------

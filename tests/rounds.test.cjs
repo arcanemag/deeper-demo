@@ -63,9 +63,9 @@ function game(level=1,turbo=true) {
 function near(actual,expected){assert.ok(Math.abs(actual-expected)<1e-8,actual+' != '+expected)}
 function money(v){return '€'+v.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2})}
 
-test('desktop Top renumbers cached rows and clears ranks in other views',()=>{
+for(const desktop of [true,false]) test(`${desktop?'desktop':'mobile'} Top renumbers cached rows and clears ranks in other views`,()=>{
   const g=game();
-  g.desktop={matches:true};
+  g.desktop={matches:desktop};
   g.tab='top';
   g.createRow=item=>{
     const rank={textContent:''};
@@ -88,8 +88,8 @@ test('desktop Top renumbers cached rows and clears ranks in other views',()=>{
     g.tab='top';
     assert.equal(g.row(a,1).rank.textContent,'#2');
   }
-  g.desktop.matches=false;
-  assert.equal(g.row(a,1).rank.textContent,'');
+  g.desktop.matches=!desktop;
+  assert.equal(g.row(a,1).rank.textContent,'#2');
 });
 
 const maxBalances=['€199,513.91','€197,370.88','€192,148.76','€196,484.72'];
