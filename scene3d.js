@@ -2022,9 +2022,22 @@ function resize() {
   camera.aspect = r.width / r.height;
   // an upright phone sees a narrow slice of the corridor, so open the lens up to keep the walls and statues in view
   fovK = camera.aspect < 1 ? Math.min(1.5, 1 + (1 - camera.aspect) * .9) : 1;
-  camera.fov = cam.fov * fovK; camera.updateProjectionMatrix();
+  camera.fov = cam.fov * fovK;
+  frameAboveDock();
 }
-let fovK = 1;
+let fovK = 1, viewLift = 0;
+// Slide the picture up by part of what the bet dock covers, so the explorer's feet stay above it. Measured
+// between rounds, when the dock is tallest, and kept through the round so the view does not jump.
+function frameAboveDock() {
+  const r = frame.getBoundingClientRect(), dock = document.getElementById('dock');
+  if (!r.height) return;
+  if (dock && !document.getElementById('frame')?.classList.contains('playing')) {
+    const cover = r.bottom - dock.getBoundingClientRect().top;
+    viewLift = Math.max(0, Math.min(cover - r.height * .18, r.height * .14));
+  }
+  if (viewLift > 0) camera.setViewOffset(r.width, r.height, 0, viewLift, r.width, r.height); else camera.clearViewOffset();
+  camera.updateProjectionMatrix();
+}
 
 let lost = false, idleTime = 0, initialFrames = 0, initialTime = 0, peak = 0;
 function resetSampling() {
@@ -2306,7 +2319,10 @@ async function init() {
   scene.background = new THREE.Color(0x0f3436); scene.fog = new THREE.Fog(0x0f3436, 12, 34);
   camera = new THREE.PerspectiveCamera(50, 16 / 9, .1, 36); clock = new THREE.Clock();
   try {
-    composer = new EffectComposer(renderer); composer.addPass(new RenderPass(scene, camera));
+    // the composer renders into its own target, where the canvas's antialias does not apply: give that target MSAA,
+    // or every edge (columns, tiles, the explorer) comes out stair-stepped
+    const msaa = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: renderer.capabilities.isWebGL2 ? 4 : 0 });
+    composer = new EffectComposer(renderer, msaa); composer.addPass(new RenderPass(scene, camera));
     bloom = new VaultBloom(new THREE.Vector2(512, 512), .45, .55, 1.7); composer.addPass(bloom);
     grade = new ShaderPass(GradeShader); composer.addPass(grade); composer.addPass(new OutputPass());
   } catch (e) { console.warn('post-processing unavailable', e); composer = null; }
@@ -2875,6 +2891,8 @@ async function finishHero() {
     loot.visible = false; scene.add(loot); }
 
   resize();
+  const dockEl = document.getElementById('dock');   // a second bet row makes the dock taller: re-frame
+  if (dockEl) new ResizeObserver(frameAboveDock).observe(dockEl);
   API.reset();
   step(0, 0);
   await new Promise(resolve => setTimeout(resolve, 0));
